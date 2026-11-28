@@ -266,6 +266,10 @@ export function attemptsByRound(rounds: readonly StageRound[], attempts: readonl
   return { perRound, loose };
 }
 
+export function roundError(round: StageRound, stageKey: string, attempts: readonly AttemptRound[]): string {
+  return roundAttempts(round, stageKey, attempts).reverse().find(attempt => attempt.error?.trim())?.error ?? '';
+}
+
 /** The summed cost the attempts recorded; null when none recorded one. */
 export function roundCostUsd(attempts: readonly AttemptRound[]): number | null {
   let total: number | null = null;
@@ -320,18 +324,36 @@ const STOPPED_BY_WORD: Record<StoppedBy, string> = {
   gone: 'The supervisor is gone (killed or crashed)',
 };
 
+const LATER_ACTION: Record<RoundStartedBy, string> = {
+  resume: 'resumed',
+  retry: 'retried',
+  user: 'you started it again',
+  review: 'review asked for changes',
+  run: 'the run came back to it',
+};
+
 /** The end of a round: its cause and what came next. A stop names who stopped it when the run's record says so. */
-export function roundEndText(round: StageRound | undefined, stoppedBy?: StoppedBy): string {
+export function roundEndText(round: StageRound | undefined, stoppedBy?: StoppedBy, next?: StageRound, nextNumber?: number): string {
   const ended = round ? endedWord(round) : '';
   if (ended === 'passed') return 'Passed';
   if (ended) return `${ended[0].toUpperCase()}${ended.slice(1)} · the reason was not recorded (a run from before round records)`;
   if (!round?.cause || !round.ended) return '';
-  // A stop needs no "→ the run stopped" after it; who stopped it is the useful part.
-  if (round.cause === 'stopped') return (stoppedBy && STOPPED_BY_WORD[stoppedBy]) || 'Stopped';
   const cause = CAUSE_WORD[round.cause];
   if (!cause) return '';
-  const next = round.next ? (round.cause === 'questions' && round.next === 'pause' ? 'paused for your answers' : NEXT_WORD[round.next]) : '';
-  return `${cause[0].toUpperCase()}${cause.slice(1)}${next ? ` → ${next}` : ''}`;
+  const stopped = round.cause === 'stopped';
+  const parts = [stopped && stoppedBy ? STOPPED_BY_WORD[stoppedBy] : cause[0].toUpperCase() + cause.slice(1)];
+  const action = next?.startedBy && LATER_ACTION[next.startedBy];
+  if (!stopped && round.next && !(action && (round.next === 'retry' || round.next === 'pause'))) {
+    parts.push(round.cause === 'questions' && round.next === 'pause' ? 'paused for your answers' : NEXT_WORD[round.next]);
+  }
+  if (next && action) {
+    const switched = round.agent && round.model && next.agent && next.model
+      && (round.agent !== next.agent || round.model !== next.model);
+    const time = next.started?.slice(11, 16);
+    parts.push(`${switched ? `switched to ${next.agent} · ${next.model} and ` : ''}${action}${time ? ` at ${time}` : ''}`);
+    if (nextNumber !== undefined) parts.push(`round ${nextNumber}`);
+  }
+  return parts.filter(Boolean).join(' → ');
 }
 
 /**
