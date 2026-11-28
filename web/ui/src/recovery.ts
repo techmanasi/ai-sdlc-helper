@@ -73,9 +73,18 @@ export function billingUrlOf(view: RecoveryView): string {
   return '';
 }
 
+/** The latest attempt that recorded an error: the one the error disclosure shows. */
+const latestFailure = (view: RecoveryView) => [...(view.attempts || [])].reverse().find(a => (a.error || '').trim());
+
+/** The timeout (ms) the agent process ran out of, when the latest failed attempt recorded it; else null. */
+export function timeoutOf(view: RecoveryView): number | null {
+  const match = latestFailure(view)?.error?.match(/agent process timed out after (\d+)ms/);
+  return match ? Number(match[1]) : null;
+}
+
 /** The recorded error text to disclose, with the log file when the record names one. */
 export function errorDetailsOf(view: RecoveryView): { text: string; source: string } | null {
-  const failed = [...(view.attempts || [])].reverse().find(a => (a.error || '').trim());
+  const failed = latestFailure(view);
   if (failed) return { text: (failed.error || '').trim(), source: failed.log ? `logs/${failed.log}` : '' };
   const diagnosis = (view.recovery?.diagnosis || view.note || '').trim();
   return diagnosis ? { text: diagnosis, source: '' } : null;
@@ -180,6 +189,7 @@ export function wayOnStage(view: RecoveryView): string {
 /** One button on the stop card: a recovery option, the server's recommended fix, a log to open, or the error to show. */
 export type CardAction =
   | { do: 'option'; label: string; option: RecoveryOption }
+  | { do: 'raise-timeout'; label: 'Raise timeout'; ms: number; stage: string }
   | { do: 'auto'; label: string }
   | { do: 'open-log'; label: string; path: string }
   | { do: 'details'; label: string };
@@ -221,12 +231,21 @@ export function stopCard(kind: StopKind | null, options: readonly RecoveryOption
   const switchModel = byId('switch-model');
   if (switchModel) more.push({ do: 'option', label: switchModel.label, option: switchModel });
   if (kind === 'process' || kind === 'stage-check') {
-    const failed = [...(view.attempts || [])].reverse().find(a => (a.error || '').trim());
+    const failed = latestFailure(view);
     const log = failed?.log ? `logs/${failed.log}` : (view.docs || []).includes('logs/run.out') ? 'logs/run.out' : '';
     if (log) more.push({ do: 'open-log', label: 'Open log', path: log });
     if (failed) more.push({ do: 'details', label: kind === 'stage-check' ? 'Open details' : 'Show error' });
   }
   const later = byId('resume-at');
   if (later && kind === 'stage-check') more.push({ do: 'option', label: later.label, option: later });
+  const timeout = kind === 'process' ? timeoutOf(view) : null;
+  if (timeout !== null && resume) {
+    const ms = timeout * 2;
+    return {
+      primary: { do: 'raise-timeout', label: 'Raise timeout', ms, stage: resume.stage },
+      more: [primary, ...more],
+      note: `Retries with a ${Math.ceil(ms / 60000)} min timeout (was ${Math.ceil(timeout / 60000)} min).`,
+    };
+  }
   return { primary, more, note: CARD_NOTES[kind] || '' };
 }
