@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { RunView } from '../web/ui/src/api.js';
 import {
-  billingUrlOf, errorDetailsOf, recoveryCliLine, recoveryOptions, stopCard, timeoutOf, unansweredQuestions, wayOn, wayOnStage,
+  billingUrlOf, errorDetailsOf, isResumeCommand, recoveryCliLine, recoveryOptions, stopCard, timeoutOf, unansweredQuestions, wayOn, wayOnStage,
   type RecoveryOption,
 } from '../web/ui/src/recovery.js';
 import { stopKind } from '../web/ui/src/stopKind.js';
@@ -127,9 +127,51 @@ describe('the one way on', () => {
   });
 });
 
+test('resume commands name a starting stage or permit the run', () => {
+  expect(isResumeCommand('ai-sdlc-helper pipeline item --from implement')).toBe(true);
+  expect(isResumeCommand('ai-sdlc-helper permit item all')).toBe(true);
+  expect(isResumeCommand('git stash apply abc123')).toBe(false);
+  expect(isResumeCommand('ai-sdlc-helper pipeline item --from')).toBe(false);
+});
+
 describe('the stop card: one main way on and the kind\'s other ways', () => {
   const cardOf = (v: RunView) => stopCard(kindOf(v), recoveryOptions(kindOf(v), v), v);
   const labels = (v: RunView) => { const c = cardOf(v); return c ? [c.primary.label, ...c.more.map(a => a.label)] : null; };
+
+  const stashFix = { label: 'Apply my saved changes', command: 'git stash apply abc123' };
+  const conflict = { pr: 'https://github.com/org/repo/pull/7', prState: 'OPEN', prConflicts: 'conflicting' } as const;
+
+  test('a kept stash offers its recorded command with resume under more', () => {
+    const card = cardOf(view({ recovery: { stage: 'Implement', diagnosis: 'Stash kept', autoAction: stashFix } }))!;
+    expect(card.primary).toEqual({ do: 'copy-fix', ...stashFix });
+    expect(card.note).toBe(`Run this in the run's worktree, then resume: ${stashFix.command}`);
+    expect(card.more[0]).toMatchObject({ do: 'option', option: { action: 'resume' } });
+  });
+
+  test('a recorded repository retry takes precedence over a conflicting PR', () => {
+    const autoAction = { label: 'Restart at Implement', command: 'ai-sdlc-helper pipeline item --from implement' };
+    const card = cardOf(view({ ...conflict, recovery: { stage: 'Implement', diagnosis: 'Locked tests changed', autoAction } }))!;
+    expect(card.primary).toEqual({ do: 'auto', label: autoAction.label });
+  });
+
+  test('a conflicting PR offers Resolve conflicts and keeps resume first under more', () => {
+    const card = cardOf(view(conflict))!;
+    expect(card.primary).toEqual({ do: 'resolve-conflicts', label: 'Resolve conflicts' });
+    expect(card.more[0]).toMatchObject({ do: 'option', option: { action: 'resume' } });
+    expect(card.more.filter(a => a.do === 'option' && a.option.action === 'resume')).toHaveLength(1);
+  });
+
+  test.each([{ prState: 'MERGED' }, { prConflicts: 'none' }, { pr: null }] as const)(
+    'a repository stop with %o keeps its resume action', override => {
+      const card = cardOf(view({ ...conflict, ...override, recovery: { stage: 'Implement', diagnosis: 'Branch moved' } }))!;
+      expect(card.primary).toMatchObject({ do: 'option', label: 'Resume from Implement' });
+    },
+  );
+
+  test('another stop kind keeps its recorded auto action', () => {
+    const card = cardOf(view({ recovery: { stage: 'Implement', kind: 'process', diagnosis: 'Agent exited', autoAction: stashFix } }))!;
+    expect(card.primary).toEqual({ do: 'auto', label: stashFix.label });
+  });
 
   test('Stopped by you: one button, Resume where it stopped, and a neutral note', () => {
     const v = view({ state: 'interrupted', record: { stoppedBy: 'you' } as RunView['record'] });

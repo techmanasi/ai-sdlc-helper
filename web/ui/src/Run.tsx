@@ -13,9 +13,9 @@ import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
 import { PrCi } from './PrCi';
 import { agentChanged, defaultChoiceLabel, pickProblem } from './stageAgent';
-import { Cli, CopyButton, ErrorBox, GLYPH, Markdown, Panel, Spinner, stateClass, useApp } from './ui';
+import { Cli, copy, CopyButton, ErrorBox, GLYPH, Markdown, Panel, Spinner, stateClass, useApp } from './ui';
 import { defaultPick, needsResumeConfirm, resumeCommand, resumeOptions } from './resume';
-import { errorDetailsOf, recoveryOptions, stopCard, unansweredQuestions, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
+import { errorDetailsOf, isResumeCommand, recoveryOptions, stopCard, unansweredQuestions, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
 import { handoffBlocks, noteError, noteToSend } from './handoff';
 import { isMarkdownPath } from './markdown';
 import { addEnvKey, quickKeys, reviewLimitOptions, setEnvValue } from './env';
@@ -422,13 +422,16 @@ export function Run({ slug }: { slug: string }) {
     }
     launch(o.label, () => startRun(o.stage || resumeKey, envObj));
   };
-  /** The server's recommended fix: a permit, or a resume at the stage its command names. */
+  const copyFix = async (command: string) => {
+    toast(await copy(command) ? `Copied: ${command}` : `Could not copy: ${command}`);
+  };
   const runAuto = () => {
     const auto = v.recovery?.autoAction;
     if (!auto) return;
+    if (!isResumeCommand(auto.command)) { void copyFix(auto.command); return; }
     const customEnv = auto.env ? { ...envObj, ...auto.env } : envObj;
     if (auto.command.includes(' permit ')) { launch(auto.label, () => api.permit(project, slug, 'all', 'allow', envObj)); return; }
-    const from = auto.command.match(/--from (\S+)/)?.[1];
+    const from = auto.command.match(/(?:^|\s)--from\s+(\S+)/)?.[1];
     launch(auto.label, () => startRun(from || v.resumeFrom || undefined, customEnv));
   };
   const acceptAllSuggestions = () => launch('Accept all suggestions', async () => {
@@ -458,6 +461,8 @@ export function Run({ slug }: { slug: string }) {
       launch(a.label, () => startRun(a.stage, { ...envObj, SDLC_RETRY_TIMEOUT: `${a.stage}:${a.ms}` }));
       return;
     }
+    if (a.do === 'resolve-conflicts') { launch(a.label, () => startRun('resolve-conflicts', envObj)); return; }
+    if (a.do === 'copy-fix') { void copyFix(a.command); return; }
     if (a.do === 'auto') { runAuto(); return; }
     if (a.do === 'open-log') { void openFile(a.path); return; }
     if (a.do === 'details') { setCardErrorOpen(open => !open); return; }
