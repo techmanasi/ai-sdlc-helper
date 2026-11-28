@@ -132,10 +132,13 @@ describe('the rounds in the pane', () => {
     expect(roundEndText(round({ cause: 'check-failed', next: 'retry' }))).toBe('Check failed → retry');
     expect(roundEndText(round({ cause: 'passed', next: 'next-stage' }))).toBe('Passed → next stage');
     expect(roundEndText(round({ cause: 'review-changes', next: 'retry' }))).toBe('Review changes → retry');
-    expect(roundEndText(round({ cause: 'stopped', next: 'stop' }))).toBe('Stopped → stop');
+    expect(roundEndText(round({ cause: 'stopped', next: 'stop' }))).toBe('Stopped');
+    expect(roundEndText(round({ cause: 'stopped', next: 'stop' }), 'you')).toBe('Stopped by you');
+    expect(roundEndText(round({ cause: 'stopped', next: 'stop' }), 'signal')).toBe('Killed from outside, not by Stop');
+    expect(roundEndText(round({ cause: 'stopped', next: 'stop' }), 'gone')).toBe('The supervisor is gone (killed or crashed)');
     expect(roundEndText(round({ cause: 'permission', next: 'pause' }))).toBe('Permission → pause');
     expect(roundEndText(round({ cause: 'limit', next: 'retry' }))).toBe('Limit → retry');
-    expect(roundEndText(round({ cause: 'error', next: 'stop' }))).toBe('Error → stop');
+    expect(roundEndText(round({ cause: 'error', next: 'stop' }))).toBe('Error → the run stopped');
   });
   test('a round with no cause says how it ended from the end row, and that the reason was not recorded', () => {
     expect(roundEndText(round({ status: 'failed' }))).toBe('Failed · the reason was not recorded (a run from before round records)');

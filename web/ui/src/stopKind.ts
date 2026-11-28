@@ -43,6 +43,8 @@ export interface StopKindView {
   glyph: string;
   /** The colour token of web/ui/src/styles.css (s-paused, s-failed, s-running, s-not-started). */
   tone: string;
+  /** The design's group line for the kind: is it waiting on you, on purpose, or not a code problem. */
+  group: string;
   /** One line from the record: the diagnosis, the note or the round's outcome. Never written here. */
   cause: string;
   /** The ways on, in the order they help most. */
@@ -50,16 +52,16 @@ export interface StopKindView {
 }
 
 /** The glyph and the colour of each kind; the label is the kind's name. */
-const KINDS: Record<StopKind, { label: StopKindName; glyph: string; tone: string }> = {
-  questions: { label: 'Questions', glyph: '?', tone: 's-paused' },
-  permission: { label: 'Permission', glyph: 'P', tone: 's-paused' },
-  account: { label: 'Account', glyph: '$', tone: 's-paused' },
-  waiting: { label: 'Waiting', glyph: '◷', tone: 's-running' },
-  stopped: { label: 'Stopped by you', glyph: '■', tone: 's-not-started' },
-  repository: { label: 'Repository', glyph: 'R', tone: 's-paused' },
-  'stage-check': { label: 'Stage check', glyph: '✗', tone: 's-failed' },
-  loop: { label: 'Loop', glyph: '↻', tone: 's-running' },
-  process: { label: 'Process', glyph: '!', tone: 's-failed' },
+const KINDS: Record<StopKind, { label: StopKindName; glyph: string; tone: string; group: string }> = {
+  questions: { label: 'Questions', glyph: '?', tone: 's-paused', group: "Needs you · paused" },
+  permission: { label: 'Permission', glyph: 'P', tone: 's-paused', group: "Needs you · paused" },
+  account: { label: 'Account', glyph: '$', tone: 's-paused', group: "Stopped · not a code problem" },
+  waiting: { label: 'Waiting', glyph: '◷', tone: 's-running', group: "Not a stop" },
+  stopped: { label: 'Stopped by you', glyph: '■', tone: 's-not-started', group: "Stopped · on purpose" },
+  repository: { label: 'Repository', glyph: 'R', tone: 's-paused', group: "Stopped · before the stage" },
+  'stage-check': { label: 'Stage check', glyph: '✗', tone: 's-failed', group: "Stopped · the stage's own gate" },
+  loop: { label: 'Loop', glyph: '↻', tone: 's-running', group: "Not a stop · a new round" },
+  process: { label: 'Process', glyph: '!', tone: 's-failed', group: "Stopped" },
 };
 
 /** The states a run can be in when it has stopped and needs a way on. */
@@ -172,6 +174,7 @@ export function stopKind(v: RunView): StopKindView | null {
       label: k.label,
       glyph: k.glyph,
       tone: k.tone,
+      group: k.group,
       cause: cause !== undefined ? cause : causeOf(),
       actions: actionsOf(v, kind, unanswered),
     };

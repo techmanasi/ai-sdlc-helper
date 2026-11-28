@@ -7,7 +7,7 @@ import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
 import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from './stages';
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
-import { answeredBetween, backBar, followNote, followedStage, phoneOpens, pickRound, prBadge, roundEndText, roundStartText, roundsOf, shownStage, waitsFor } from './stagePane';
+import { answeredBetween, backBar, followNote, followedStage, phoneOpens, pickRound, prBadge, roundEndText, roundStartText, roundsOf, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
 import { waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
@@ -15,7 +15,7 @@ import { PrCi } from './PrCi';
 import { agentChanged, defaultChoiceLabel, pickProblem } from './stageAgent';
 import { Cli, CopyButton, ErrorBox, GLYPH, Markdown, Panel, Spinner, stateClass, useApp } from './ui';
 import { defaultPick, needsResumeConfirm, resumeCommand, resumeOptions } from './resume';
-import { recoveryOptions, wayOn, wayOnStage, type RecoveryOption } from './recovery';
+import { errorDetailsOf, recoveryOptions, stopCard, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
 import { handoffBlocks, noteError, noteToSend } from './handoff';
 import { isMarkdownPath } from './markdown';
 import { addEnvKey, quickKeys, reviewLimitOptions, setEnvValue } from './env';
@@ -211,6 +211,10 @@ export function Run({ slug }: { slug: string }) {
   /** The user's optional instruction for the agent of the stage picked (kept apart from the pipeline's finding). */
   const [note, setNote] = useState('');
   const [resumeAsk, setResumeAsk] = useState<{ key: string; name: string } | null>(null);
+  /** The stop card's own confirmation (Resume at a later stage), model pick and error disclosure. */
+  const [cardAsk, setCardAsk] = useState<RecoveryOption | null>(null);
+  const [cardSwitch, setCardSwitch] = useState('');
+  const [cardErrorOpen, setCardErrorOpen] = useState(false);
   const [file, setFile] = useState<{ path: string; text: string } | null>(null);
   const [fileView, setFileView] = useState<'rendered' | 'source'>('rendered');
   const [openDirs, setOpenDirs] = useState<Record<string, boolean>>({});
@@ -391,8 +395,10 @@ export function Run({ slug }: { slug: string }) {
   const options = resumeOptions({ redCommit: v.redCommit, hasTestIssues: v.testIssues != null, resumeFrom: v.resumeFrom });
   // The one way on: only the kinds recoveryOptions recovers get options; each acts on a call already in this file.
   const recover = recoveryOptions(stop?.kind ?? null, v);
-  const way = wayOn(recover, v.recovery, v.state);
+  const card = stopCard(stop?.kind ?? null, recover, v);
+  const cardError = errorDetailsOf(v);
   const wayStage = wayOnStage(v) || resumeKey;
+  const stoppedBy = (v.record as { stoppedBy?: StoppedBy } | null)?.stoppedBy;
 
   const onRecoveryOption = (o: RecoveryOption) => {
     if (o.action === 'top-up') {
@@ -415,16 +421,57 @@ export function Run({ slug }: { slug: string }) {
     const from = auto.command.match(/--from (\S+)/)?.[1];
     launch(auto.label, () => startRun(from || v.resumeFrom || undefined, customEnv));
   };
-  const onWayOn = () => { if (!way) return; if (way.from === 'auto') runAuto(); else onRecoveryOption(way.option); };
-  /** Under the stopped stage's last round: why it stopped, and the one way on. */
-  const wayOnBlock = (stageKey: string) => (way && stageKey === wayStage && ['paused', 'failed', 'refused'].includes(v.state)) ? (
-    <div class="round-way" id="way-on">
-      {(stop?.cause || v.recovery?.diagnosis) && <p class="small round-way-cause" id="stop-cause">{stop?.glyph && <span class={`stop-kind-glyph ${stop.tone}`} aria-hidden="true">{stop.glyph}</span>} {stop?.cause || v.recovery?.diagnosis}</p>}
-      <button class="btn btn-p" type="button" id="way-on-button" disabled={!!busy} onClick={onWayOn}>{busy === way.label ? <Spinner /> : null} {way.label}</button>
+  /** A press on the stop card: a later stage asks first, Switch model opens the stage's picks, the rest act at once. */
+  const onCardAction = (a: CardAction) => {
+    if (a.do === 'auto') { runAuto(); return; }
+    if (a.do === 'open-log') { void openFile(a.path); return; }
+    if (a.do === 'details') { setCardErrorOpen(open => !open); return; }
+    if (a.option.action === 'resume-at') { setCardAsk(a.option); return; }
+    if (a.option.action === 'switch-model') { setCardSwitch(s => (s === a.option.stage ? '' : a.option.stage)); return; }
+    if (a.option.action === 'top-up') { onRecoveryOption(a.option); return; }
+    launch(a.label, () => startRun(a.option.stage || resumeKey, envObj));
+  };
+  /** Under the stopped stage's last round: the kind, why it stopped, one main way on and the kind's other ways. */
+  const wayOnBlock = (stageKey: string) => (card && stageKey === wayStage) ? (
+    <div class={`round-way stop-card stop-card-${stop?.kind || 'process'}`} id="way-on" role="group" aria-label={`Stopped: ${stop?.label || 'the run stopped'}`}>
+      {stop && (
+        <p class="stop-card-head small" id="stop-card-kind">
+          <span class={`stop-kind-glyph ${stop.tone}`} aria-hidden="true">{stop.glyph}</span> <strong>{stop.label}</strong>
+          <span class="muted stop-card-group">{stop.group}</span>
+        </p>
+      )}
+      {(stop?.cause || v.recovery?.diagnosis) && <p class="small round-way-cause" id="stop-cause">{stop?.cause || v.recovery?.diagnosis}</p>}
+      <div class="row stop-card-actions" style={{ gap: '8px', flexWrap: 'wrap' }}>
+        <button class="btn btn-p" type="button" id="way-on-button" disabled={!!busy} onClick={() => onCardAction(card.primary)}>{busy === card.primary.label ? <Spinner /> : null} {card.primary.label}</button>
+        {card.more.map(a => (
+          <button class="btn stop-card-more" type="button" key={a.label} disabled={!!busy && a.do === 'option'}
+            aria-expanded={a.do === 'details' ? cardErrorOpen : a.do === 'option' && a.option.action === 'switch-model' ? cardSwitch === a.option.stage : undefined}
+            aria-controls={a.do === 'details' ? 'stop-card-error' : undefined}
+            onClick={() => onCardAction(a)}>{a.do === 'details' && cardErrorOpen ? 'Hide error' : a.label}</button>
+        ))}
+      </div>
+      {cardSwitch && (
+        <div class="col stop-card-switch" id="stop-card-switch" style={{ gap: '8px' }}>
+          {stagePickers({ key: cardSwitch, name: STAGES.find(s => s.key === cardSwitch)?.name || cardSwitch })}
+          <button class="btn btn-p" type="button" disabled={!!busy} onClick={() => { const key = cardSwitch; setCardSwitch(''); launch('Retry with it', () => startRun(key, envObj)); }}>Retry with it</button>
+        </div>
+      )}
+      {cardAsk && (
+        <div class="col stop-card-confirm" id="stop-card-confirm" style={{ gap: '6px' }}>
+          <strong>{cardAsk.label}?</strong>
+          <p class="small" style={{ margin: 0 }}>The run resumes on its existing branch from <strong>{cardAsk.stageName || cardAsk.stage}</strong>. The earlier stages do not run again.</p>
+          <div class="row" style={{ gap: '8px' }}>
+            <button class="btn" type="button" onClick={() => setCardAsk(null)}>Keep it</button>
+            <button class="btn btn-p" type="button" disabled={!!busy} onClick={() => { const o = cardAsk; setCardAsk(null); launch(o.label, () => startRun(o.stage, envObj)); }}>{cardAsk.label}</button>
+          </div>
+        </div>
+      )}
+      {cardErrorOpen && cardError && <pre class="code stop-card-error" id="stop-card-error">{cardError.text}</pre>}
+      {card.note && <p class="small muted stop-card-note" id="stop-card-note">{card.note}</p>}
     </div>
   ) : null;
-  // The one way on below already resumes the stopped run: the toolbar does not offer it twice.
-  const primaryDuplicated = !!way && ['paused', 'failed'].includes(v.state);
+  // The stop card below already resumes the stopped run: the toolbar does not offer it twice.
+  const primaryDuplicated = !!card && ['paused', 'failed', 'stopped', 'interrupted'].includes(v.state);
   // The reviewers of a resolution the agent doubts: how many (0 to 5, 3 by default), and each one's agent, model and effort.
   const reviewerConfig = () => {
     const count = /^\d+$/.test(envObj.SDLC_RESOLVE_REVIEWERS || '') ? Math.min(5, Number(envObj.SDLC_RESOLVE_REVIEWERS)) : 3;
@@ -871,7 +918,7 @@ export function Run({ slug }: { slug: string }) {
                   <div class="round-list">
                    {rounds.map((r, idx) => {
                      const start = roundStartText(r);
-                     const end = roundEndText(r);
+                     const end = roundEndText(r, idx === rounds.length - 1 ? stoppedBy : undefined);
                      // Between rounds: only an answer time the earlier round actually recorded. The run does not
                      // record a questions count per round, so no count is shown here.
                      const answered = idx > 0 ? answeredBetween(rounds[idx - 1], r) : '';
