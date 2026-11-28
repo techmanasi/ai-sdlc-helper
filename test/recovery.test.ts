@@ -143,8 +143,8 @@ describe('the stop card: one main way on and the kind\'s other ways', () => {
 
   test('a kept stash offers its recorded command with resume under more', () => {
     const card = cardOf(view({ recovery: { stage: 'Implement', diagnosis: 'Stash kept', autoAction: stashFix } }))!;
-    expect(card.primary).toEqual({ do: 'copy-fix', ...stashFix });
-    expect(card.note).toBe(`Run this in the run's worktree, then resume: ${stashFix.command}`);
+    expect(card.primary).toEqual({ do: 'copy-fix', label: 'Copy the command', command: stashFix.command });
+    expect(card.note).toBe(`${stashFix.label}: run this in the run's worktree, then resume: ${stashFix.command}`);
     expect(card.more[0]).toMatchObject({ do: 'option', option: { action: 'resume' } });
   });
 
