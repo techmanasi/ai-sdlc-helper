@@ -30,13 +30,15 @@ export function writePrefs(set: (key: string, value: string) => void, p: NotifyP
 export type AttentionKind = 'paused' | 'failed' | 'done';
 export interface Attention { slug: string; kind: AttentionKind; title: string; body: string }
 
-const FAILED = new Set(['failed', 'refused', 'interrupted', 'stopped']);
+const FAILED = new Set(['failed', 'refused']);
+const HALTED = new Set(['interrupted', 'stopped']);
+const HALTED_BODY: Record<string, string> = { signal: 'Killed from outside at', gone: 'Supervisor gone at' };
 const stageName = (s?: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'the pipeline');
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /** The runs whose state just changed into one that needs the user. A slug absent from `prev` is not a change. */
 export function attentionFrom(prev: Record<string, string>,
-  next: Array<{ slug: string; state: string; stage?: string; questions?: number; permissions?: number }>): Attention[] {
+  next: Array<{ slug: string; state: string; stage?: string; questions?: number; permissions?: number; stoppedBy?: string }>): Attention[] {
   const out: Attention[] = [];
   for (const r of next) {
     const was = prev[r.slug];
@@ -47,6 +49,10 @@ export function attentionFrom(prev: Record<string, string>,
       const what = [q ? plural(q, 'question') : '', p ? plural(p, 'permission request') : ''].filter(Boolean).join(' and ');
       out.push({ slug: r.slug, kind: 'paused', title: `${r.slug} needs ${q || p ? 'your answer' : 'you'}`,
         body: what ? `Paused at ${at}: ${what} to answer` : `Paused at ${at}` });
+    } else if (HALTED.has(r.state)) {
+      // You pressed Stop: nothing to tell you. Anything else stopped it, so it needs you like a failure does.
+      if (r.stoppedBy === 'you') continue;
+      out.push({ slug: r.slug, kind: 'failed', title: `${r.slug} stopped`, body: `${HALTED_BODY[r.stoppedBy || ''] || 'Stopped at'} ${at}` });
     } else if (FAILED.has(r.state)) {
       out.push({ slug: r.slug, kind: 'failed', title: `${r.slug} failed`, body: `${r.state === 'failed' ? 'Failed' : r.state.charAt(0).toUpperCase() + r.state.slice(1)} at ${at}` });
     } else if (r.state === 'done') {
