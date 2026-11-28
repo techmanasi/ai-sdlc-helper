@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { AttemptRound, LockOpen, LockView, RunView, StageRound, Timeline, UsageTotals } from './api';
 import { cacheShare, costCell, costModeShown, costNotes, durationText, hasUsage, lockSentence, openSentence, readCostMode, saveCostMode, tileCostText, tileLine, tokensText, usageText, type CostMode, type TileState, totalCells } from './insights';
-import { attemptMarks, attemptMarksLabel, backToImplementText, doneFoldLabel, edgeScrollTarget, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, stepPills, type AttemptMark } from './stagePane';
+import { attemptGroups, attemptGroupsLabel, backToImplementText, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, stepPills, type AttemptGroup, type AttemptMark } from './stagePane';
 import { popoverPosition } from './stageAgent';
 import { CopyButton, Panel, Spinner } from './ui';
 
@@ -44,11 +44,16 @@ function RoundMarks({ rounds, label }: { rounds: readonly StageRound[]; label: s
   );
 }
 
-/** The Implement tile's attempt marks, in the same pattern as a stage's round marks. */
-function AttemptMarks({ attempts, max, label }: { attempts: readonly AttemptRound[]; max?: number; label: string }) {
+/** Implement attempts and the recorded end of each round share a group. */
+function AttemptMarks({ groups, label }: { groups: AttemptGroup[]; label: string }) {
+  const mark = (m: AttemptMark) => <span class={`tile-mark mark-${m.tone}`} aria-hidden="true">{ATTEMPT_GLYPH[m.tone]}</span>;
   return (
     <span class="tile-marks" role="img" aria-label={label} title={label}>
-      {attemptMarks(attempts, max).map(m => <span class={`tile-mark mark-${m.tone}`} aria-hidden="true">{ATTEMPT_GLYPH[m.tone]}</span>)}
+      {groups.map(group => <span class="tile-mark-group">
+        {group.marks.filter(m => m.tone !== 'idle').map(mark)}
+        {group.end && <span class={`tile-mark tile-mark-end mark-${group.end}`} aria-hidden="true">{MARK_GLYPH[group.end]}</span>}
+        {group.marks.filter(m => m.tone === 'idle').map(mark)}
+      </span>)}
     </span>
   );
 }
@@ -159,7 +164,7 @@ export function CostModeToggle({ mode, onPick }: { mode: CostMode; onPick(m: Cos
  * wider than the window folds leading done stages and scrolls sideways, with an arrow at an edge that hides tiles;
  * on a phone it is a column and the pane opens under the tile.
  */
-export function StageRail({ stages, timeline, step, attempts, attemptMax, locked, lockOpen, shown, followed, pr, phone, phoneOpen, onSelect, agentStages, stageEditor, children }: {
+export function StageRail({ stages, timeline, step, attempts, attemptMax, reviewRounds, locked, lockOpen, shown, followed, pr, phone, phoneOpen, onSelect, agentStages, stageEditor, children }: {
   stages: RailStage[];
   timeline?: Timeline;
   step?: RunView['step'];
@@ -167,6 +172,7 @@ export function StageRail({ stages, timeline, step, attempts, attemptMax, locked
   attempts?: readonly AttemptRound[];
   /** The iteration limit from the run's status, when it recorded one. */
   attemptMax?: number;
+  reviewRounds?: RunView['reviewRounds'];
   /** The test lock is recorded and confirmed (see verifiedLock): only then does Red tests carry the lock mark. */
   locked: boolean;
   /** Tests that were locked are being changed on purpose: Red tests carries an open lock instead. */
@@ -302,9 +308,9 @@ export function StageRail({ stages, timeline, step, attempts, attemptMax, locked
             // Only recorded rounds: a stage with one pass and no recorded cause has nothing to mark on the tile.
             const recorded = sp?.rounds ?? [];
             const marks = recorded.length >= 2 || recorded.some(r => r.cause) ? roundMarksLabel(recorded) : '';
-            // Implement's tile shows attempts instead of stage rounds: both are recorded in logs/attempts.jsonl.
-            const shownAttempts = s.key === 'implement' ? attempts || [] : [];
-            const attemptLabel = shownAttempts.length ? attemptMarksLabel(shownAttempts, attemptMax) : '';
+            const groups = s.key === 'implement' ? attemptGroups(recorded, attempts ?? [], attemptMax) : [];
+            const attemptLabel = attemptGroupsLabel(groups, recorded.length);
+            const badge = fixLoopBadge(recorded, reviewRounds);
             const tile = (
               <div class="tile-wrap" data-key={s.key}>
                 <button
@@ -317,12 +323,13 @@ export function StageRail({ stages, timeline, step, attempts, attemptMax, locked
                     <span class="tile-icon" aria-hidden="true">{s.state === 'active' ? <Spinner /> : ICON[s.state]}</span>
                     <span class="tile-name">{s.name}</span>
                     {round && <span class="tile-round">{round}</span>}
+                    {badge && <span class="tile-badge">{badge}</span>}
                     {s.name === 'Red tests' && lockOpen && <span class="tile-lock tile-lock-open" role="img" aria-label="Test lock open" title={openSentence(lockOpen)}><LockIcon open /> unlocked</span>}
                     {s.name === 'Red tests' && locked && !lockOpen && <span class="tile-lock" role="img" aria-label="Tests locked" title="The tests are committed and locked: a later stage that changes them is stopped"><LockIcon /> locked</span>}
                     {s.key === 'finalise' && pr && <span class={`tile-pr tile-pr-${pr.tone}`} title={pr.title}>{pr.text}</span>}
                   </span>
                   <span class="tile-model mono">{s.model || (s.key === 'finalise' ? 'no agent' : 'default')}</span>
-                  {attemptLabel ? <AttemptMarks attempts={shownAttempts} max={attemptMax} label={attemptLabel} /> : marks && <RoundMarks rounds={recorded} label={marks} />}
+                  {attemptLabel ? <AttemptMarks groups={groups} label={attemptLabel} /> : marks && <RoundMarks rounds={recorded} label={marks} />}
                   <span class="tile-line">{tileLine(s.state, sp, s.files, s.state === 'active' ? step?.label || '' : '', now)}</span>
                   {cost && <span class="tile-cost mono">{cost}</span>}
                   <span class="sr">{s.state}</span>

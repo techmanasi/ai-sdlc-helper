@@ -7,7 +7,7 @@ import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
 import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from './stages';
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
-import { answeredBetween, backBar, followNote, followedStage, phoneOpens, pickRound, prBadge, roundEndText, roundHeaderParts, roundStartTone, roundStartText, roundsOf, shownStage, waitsFor, type StoppedBy } from './stagePane';
+import { agentNote, answeredBetween, backBar, followNote, followedStage, phoneOpens, pickRound, prBadge, roundEndText, roundHeaderParts, roundStartTone, roundStartText, roundsOf, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
@@ -819,7 +819,7 @@ export function Run({ slug }: { slug: string }) {
 
       <Panel title="Stages" extra={<span class="small muted">Pick a stage to see its steps and set its agent, model and effort (they apply when the run starts or resumes)</span>}>
         <StageRail
-          stages={railStages} timeline={v.timeline} step={v.state === 'running' ? v.step : undefined} attempts={implementAttempts} attemptMax={attemptMax} locked={!!lock} lockOpen={lockOpen}
+          stages={railStages} timeline={v.timeline} step={v.state === 'running' ? v.step : undefined} attempts={implementAttempts} attemptMax={attemptMax} reviewRounds={v.reviewRounds} locked={!!lock} lockOpen={lockOpen}
           shown={shownKey} followed={followedKey} pr={prBadge(v)} phone={phone} phoneOpen={phoneIsOpen} onSelect={pickStage}
           agentStages={catalog?.stages || []}
           stageEditor={stage => <div class="col" style={{ gap: '8px' }}>
@@ -834,6 +834,7 @@ export function Run({ slug }: { slug: string }) {
               const locked = running && st !== 'pending';
               const span = spanOf(s.name);
               const rounds = roundsOf(span);
+              const previousAgent = agentNote(rounds, v.attempts ?? [], s.key);
               const roundNo = pickRound(rounds, pickedRound);
               const round = rounds[roundNo - 1];
               const latest = roundNo === rounds.length;
@@ -905,6 +906,7 @@ export function Run({ slug }: { slug: string }) {
                         {st === 'pending' && <span class="small muted">You can change these now. {s.name} uses them when it starts.</span>}
                       </div>
                     ))}
+                  {s.key !== 'finalise' && previousAgent && <span class="small muted" id="agent-note">{previousAgent}</span>}
                   {s.key === 'test-repair' && v.models['test-audit'] && <span class="row small" style={{ gap: '4px', alignItems: 'center' }}>{overrideBadge}<span class="mono small muted">audit: {v.models['test-audit'].model} · {v.models['test-audit'].effort}</span></span>}
                   {v.stageFiles[s.name] && <span class="small muted">{v.stageFiles[s.name].length} files</span>}
                   {s.key && s.key !== 'finalise' && s.name === (v.discardable ?? v.stage) && !running && v.state !== 'not started' && v.state !== 'done' && (v.stageFiles[s.name]?.length || st === 'paused' || st === 'failed') && (

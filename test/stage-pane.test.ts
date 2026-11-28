@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { answeredBetween, attemptMarksLabel, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndText, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundStartText, roundStartTone, roundsOf, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
+import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndText, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundStartText, roundStartTone, roundsOf, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
 import type { AttemptRound, StageRound } from '../web/ui/src/api.js';
 
 const attempt = (over: Partial<AttemptRound> = {}): AttemptRound => ({
@@ -121,6 +121,51 @@ describe('round marks on the tile', () => {
 describe('the rounds in the pane', () => {
   const round = (extra: Partial<StageRound> = {}): StageRound => ({ started: '2026-11-28T10:00:00Z', ended: '2026-11-28T10:01:00Z', steps: [], ...extra });
   const usage = (costUsd: number | null) => ({ input: null, output: null, cacheRead: null, cacheWrite: null, costUsd });
+
+  test('Implement marks keep their attempt numbers and end each recorded round', () => {
+    const rounds = [round({ cause: 'limit' }), round({ started: '2026-11-28T10:02:00Z', ended: null })];
+    const attempts = [attempt(), attempt({ at: rounds[0].ended! }), attempt({ stage: 'plan' }), attempt({ at: rounds[1].started, running: true })];
+    const groups = attemptGroups(rounds, attempts, 5);
+    expect(groups.map(g => [g.end, g.cause, g.marks.map(m => [m.n, m.label])])).toEqual([
+      ['stop', 'limit', [[1, 'failed'], [2, 'failed']]],
+      [null, 'running', [[3, 'running'], [4, 'left'], [5, 'left']]],
+    ]);
+    expect(attemptGroupsLabel(groups, rounds.length)).toBe('Round 1: attempt 1 failed, attempt 2 failed, limit. Round 2: attempt 3 running, 2 left');
+    expect(attemptGroups([round({ cause: 'passed' })], [])).toEqual([{ marks: [], end: 'done', cause: 'passed' }]);
+  });
+
+  test('unmatched attempts share an unnumbered group and older runs keep their label', () => {
+    const rows = [attempt(), attempt({ at: '2026-11-28T10:02:00Z', running: true })];
+    const older = attemptGroups([], rows, 3);
+    expect(older).toHaveLength(1);
+    expect(older[0].end).toBeNull();
+    expect(attemptGroupsLabel(older, 0)).toBe('Attempts: 1 failed, 2 running, 1 left');
+    expect(attemptGroupsLabel(attemptGroups([], [], 3), 0)).toBe('');
+    const partial = attemptGroups([round({ status: 'completed' })], rows, 3);
+    expect(attemptGroupsLabel(partial, 1)).toBe('Round 1: attempt 1 failed, passed. Attempts: 2 running, 1 left');
+  });
+
+  test('only a latest review-started round gets the last recorded fix loop', () => {
+    const review = round({ startedBy: 'review' });
+    const outcomes = ['fix loop 1 of 3', 'changes: fix loop 2 of 3', 'pass'].map(outcome => ({ outcome }));
+    expect(fixLoopBadge([round(), review], outcomes)).toBe('fix loop 2 of 3');
+    expect(fixLoopBadge([review, round({ startedBy: 'resume' })], outcomes)).toBe('');
+    expect(fixLoopBadge([], outcomes)).toBe('');
+    expect(fixLoopBadge([review], [{ outcome: 'changes' }])).toBe('');
+    expect(fixLoopBadge([review])).toBe('');
+  });
+
+  test('the first-round agent note needs a later round and a recorded difference or cost', () => {
+    const first = round({ agent: 'claude', model: 'sonnet' });
+    const latest = round({ agent: 'claude', model: 'opus', started: '2026-11-28T10:02:00Z', ended: null });
+    const rows = [attempt({ usage: usage(0.27) }), attempt({ at: latest.started, usage: usage(1) }), attempt({ stage: 'review', usage: usage(2) })];
+    expect(agentNote([first], rows, 'implement')).toBe('');
+    expect(agentNote([first, latest], rows, 'implement')).toBe('Round 1 used claude · sonnet · $0.27');
+    expect(agentNote([first, latest], [], 'implement')).toBe('Round 1 used claude · sonnet');
+    expect(agentNote([first, latest, first], rows, 'implement')).toBe('Round 1 used $0.27');
+    expect(agentNote([first, round()], [], 'implement')).toBe('');
+    expect(agentNote([round(), latest], [attempt({ usage: usage(0) })], 'implement')).toBe('Round 1 used $0.00');
+  });
 
   test('attempts match the stage and inclusive round bounds, with an open end while running', () => {
     const start = attempt();

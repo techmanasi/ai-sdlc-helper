@@ -89,6 +89,9 @@
     costModeButton: '.cost-modes .seg',
     tileLock: '.tile-lock',
     tileRound: '.tile-round',
+    tileBadge: '.tile-badge',
+    tileMarkGroup: '.tile-mark-group',
+    agentNote: '#agent-note',
     tileMarks: '.tile-marks',
     tileMark: '.tile-mark',
     tilePr: '.tile-pr',
@@ -305,6 +308,7 @@
       line: text($(SELECTORS.tileLine, t)),
       cost: text($(SELECTORS.tileCost, t)),
       round: text($(SELECTORS.tileRound, t)),
+      badge: text($(SELECTORS.tileBadge, t)),
       pr: text($(SELECTORS.tilePr, t)),
       lock: ($(SELECTORS.tileLock, t) || { getAttribute: () => '' }).getAttribute('aria-label') || '',
       selected: t.getAttribute('aria-selected') === 'true',
@@ -413,6 +417,7 @@
     const marks = $(SELECTORS.tileMarks, t);
     return marks ? marks.getAttribute('aria-label') || '' : '';
   }
+  function agentNoteText() { return text($(SELECTORS.agentNote)); }
   /** The rounds in the shown pane: each heading, start and end line, and the answer hand-off before it. */
   function rounds() {
     const d = $(SELECTORS.stageDetail);
@@ -850,7 +855,7 @@
     board, boardShow, boardFilter, pick, rowAction,
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
-    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, rounds, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, openDoc, closeDialog,
+    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, openDoc, closeDialog,
     permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,
