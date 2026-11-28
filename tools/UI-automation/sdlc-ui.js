@@ -116,6 +116,7 @@
     roundMeta: '.round-meta',
     roundStart: '.round-start',
     roundEnd: '.round-end',
+    roundFindings: '.round-findings',
     roundErrorToggle: '.round-error-toggle',
     roundError: '.round-error',
     roundAnswered: '.round-answered',
@@ -430,10 +431,19 @@
       meta: text($(SELECTORS.roundMeta, e)),
       start: text($(SELECTORS.roundStart, e)),
       end: text($(SELECTORS.roundEnd, e)),
+      findings: !!$(SELECTORS.roundFindings, e),
       answered: text($(SELECTORS.roundAnswered, e)),
       attempts: $$(SELECTORS.attemptRow, e).map(text),
       error: $(SELECTORS.roundError, e)?.textContent || '',
     }));
+  }
+  function showFindings(n) {
+    const pane = $(SELECTORS.stageDetail);
+    const entry = pane && $$(SELECTORS.roundEntry, pane)[n - 1];
+    if (!entry) throw new Error(`sdlcUI.showFindings: no round ${n}`);
+    const button = $(SELECTORS.roundFindings, entry);
+    if (!button) throw new Error(`sdlcUI.showFindings: round ${n} has no findings button`);
+    button.click();
   }
   async function toggleRoundError(n) {
     const pane = $(SELECTORS.stageDetail);
@@ -870,7 +880,7 @@
     board, boardShow, boardFilter, pick, rowAction,
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
-    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, toggleRoundError, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, openDoc, closeDialog,
+    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, openDoc, closeDialog,
     permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,
