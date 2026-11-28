@@ -172,11 +172,57 @@ export function attemptMarks(attempts: readonly AttemptRound[], maxAttempts?: nu
 
 /** The tile's accessible name: one entry per recorded attempt, plus the remaining attempts when a max is known. */
 export function attemptMarksLabel(attempts: readonly AttemptRound[], maxAttempts?: number): string {
-  if (!attempts.length) return '';
-  const marks = attemptMarks(attempts, maxAttempts);
-  const parts = marks.filter(m => m.tone !== 'idle').map(m => `${m.n} ${m.label}`);
-  const left = marks.filter(m => m.tone === 'idle').length;
-  return `Attempts: ${left ? [...parts, `${left} left`].join(', ') : parts.join(', ')}`;
+  return attemptGroupsLabel([{ marks: attemptMarks(attempts, maxAttempts), end: null, cause: '' }], 0);
+}
+
+export interface AttemptGroup {
+  marks: AttemptMark[];
+  end: RoundMark['tone'] | null;
+  cause: string;
+}
+
+export function attemptGroups(rounds: readonly StageRound[], attempts: readonly AttemptRound[], maxAttempts?: number): AttemptGroup[] {
+  const rows = attempts.filter(a => a.stage === 'implement');
+  const marks = attemptMarks(rows, maxAttempts);
+  const remaining = new Map(rows.map((row, i) => [row, marks[i]]));
+  const ends = roundMarks(rounds);
+  const groups = rounds.map((round, i): AttemptGroup => {
+    const members: AttemptMark[] = [];
+    for (const row of roundAttempts(round, 'implement', rows)) {
+      const mark = remaining.get(row);
+      if (mark) {
+        members.push(mark);
+        remaining.delete(row);
+      }
+    }
+    return { marks: members, end: round.ended ? ends[i].tone : null, cause: ends[i].label };
+  });
+  if (remaining.size || !rounds.length) groups.push({ marks: [...remaining.values()], end: null, cause: '' });
+  groups[groups.length - 1].marks.push(...marks.slice(rows.length));
+  return groups;
+}
+
+export function attemptGroupsLabel(groups: readonly AttemptGroup[], roundCount: number): string {
+  return groups.map((group, i) => {
+    const recorded = group.marks.filter(m => m.tone !== 'idle');
+    const left = group.marks.length - recorded.length;
+    const numbered = i < roundCount;
+    if (!numbered && !recorded.length) return '';
+    const parts = recorded.map(m => `${numbered ? 'attempt ' : ''}${m.n} ${m.label}`);
+    if (group.cause && (group.end || !parts.length)) parts.push(group.cause);
+    if (left) parts.push(`${left} left`);
+    const title = numbered ? `Round ${i + 1}` : 'Attempts';
+    return parts.length ? `${title}: ${parts.join(', ')}` : title;
+  }).filter(Boolean).join('. ');
+}
+
+export function fixLoopBadge(rounds: readonly StageRound[], reviewRounds: readonly { outcome: string }[] = []): string {
+  if (rounds[rounds.length - 1]?.startedBy !== 'review') return '';
+  for (let i = reviewRounds.length - 1; i >= 0; i--) {
+    const match = /fix loop (\d+) of (\d+)/.exec(reviewRounds[i].outcome);
+    if (match) return match[0];
+  }
+  return '';
 }
 
 /** Why an attempt went back to Implementing, only from the gate result or the recorded error's first line. */
@@ -210,6 +256,18 @@ export function roundCostUsd(attempts: readonly AttemptRound[]): number | null {
     if (typeof cost === 'number' && Number.isFinite(cost)) total = (total ?? 0) + cost;
   }
   return total;
+}
+
+export function agentNote(rounds: readonly StageRound[], attempts: readonly AttemptRound[], stageKey: string): string {
+  if (rounds.length < 2) return '';
+  const first = rounds[0];
+  const latest = rounds[rounds.length - 1];
+  const changed = (first.agent && latest.agent && first.agent !== latest.agent)
+    || (first.model && latest.model && first.model !== latest.model);
+  const identity = changed ? [first.agent, first.model].filter(Boolean).join(' · ') : '';
+  const cost = roundCostUsd(roundAttempts(first, stageKey, attempts));
+  const details = [identity, cost === null ? '' : costText(cost)].filter(Boolean);
+  return details.length ? `Round 1 used ${details.join(' · ')}` : '';
 }
 
 /** "agent · model", how long it ran, what it cost: only the parts the record has. */
