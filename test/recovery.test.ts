@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { RunView } from '../web/ui/src/api.js';
 import {
-  billingUrlOf, errorDetailsOf, recoveryCliLine, recoveryOptions, stopCard, wayOn, wayOnStage,
+  billingUrlOf, errorDetailsOf, recoveryCliLine, recoveryOptions, stopCard, timeoutOf, wayOn, wayOnStage,
   type RecoveryOption,
 } from '../web/ui/src/recovery.js';
 import { stopKind } from '../web/ui/src/stopKind.js';
@@ -144,6 +144,26 @@ describe('the stop card: one main way on and the kind\'s other ways', () => {
     expect(labels(view({ state: 'interrupted', record: { stoppedBy: 'signal' } as RunView['record'] }))).toEqual(['Retry Implement', 'Switch model']);
   });
 
+  test('a timed-out process retries the same stage with twice its recorded timeout', () => {
+    const v = view({ recovery: { stage: 'Implement', kind: 'process', diagnosis: 'agent exited 1' },
+      attempts: [{ stage: 'implement', error: 'agent process timed out after 1800000ms' } as never] });
+    const card = cardOf(v)!;
+    expect(card.primary).toEqual({ do: 'raise-timeout', label: 'Raise timeout', ms: 3600000, stage: 'implement' });
+    expect(card.more.map(a => a.label)).toEqual(['Retry Implement', 'Switch model', 'Show error']);
+    expect(card.note).toBe('Retries with a 60 min timeout (was 30 min).');
+  });
+
+  test('timeoutOf reads the latest failed attempt only: an older timeout does not count', () => {
+    expect(timeoutOf(view())).toBeNull();
+    const older = { stage: 'implement', error: 'agent process timed out after 1800000ms' };
+    expect(timeoutOf(view({ attempts: [older, { stage: 'implement', error: 'process exited with code 1' }] as RunView['attempts'] }))).toBeNull();
+    expect(timeoutOf(view({ attempts: [older, { stage: 'implement', error: '' }] as RunView['attempts'] }))).toBe(1800000);
+  });
+  test('a process stop with another error keeps its usual buttons', () => {
+    const v = view({ recovery: { stage: 'Implement', kind: 'process', diagnosis: 'agent exited 1' }, attempts: [{ stage: 'implement', error: 'boom' } as never] });
+    expect(cardOf(v)!.primary.label).toBe('Retry Implement');
+  });
+
   test('a process crash with a recorded attempt error offers its log and Show error', () => {
     const v = view({ recovery: { stage: 'Implement', diagnosis: 'agent exited 1' }, attempts: [{ stage: 'implement', error: 'boom', log: 'impl-2.log' } as never] });
     expect(kindOf(v)).toBe('process');
@@ -152,7 +172,7 @@ describe('the stop card: one main way on and the kind\'s other ways', () => {
   });
 
   test('a stage check offers its details and, behind a confirmation, a later stage', () => {
-    const v = view({ recovery: { stage: 'Implement', diagnosis: 'GREEN GATE FAILED: 2 failing tests' }, attempts: [{ stage: 'implement', error: '2 failing', log: '' } as never] });
+    const v = view({ recovery: { stage: 'Implement', diagnosis: 'GREEN GATE FAILED: 2 failing tests' }, attempts: [{ stage: 'implement', error: 'agent process timed out after 1800000ms', log: '' } as never] });
     expect(kindOf(v)).toBe('stage-check');
     const c = cardOf(v)!;
     expect(c.primary.label).toBe('Retry Implement');

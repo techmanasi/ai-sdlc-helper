@@ -423,6 +423,12 @@ export function Run({ slug }: { slug: string }) {
   };
   /** A press on the stop card: a later stage asks first, Switch model opens the stage's picks, the rest act at once. */
   const onCardAction = (a: CardAction) => {
+    if (a.do === 'raise-timeout') {
+      const timeout = String(a.ms);
+      setEnvVar('SDLC_AGENT_TIMEOUT_MS', timeout);
+      launch(a.label, () => startRun(a.stage, { ...envObj, SDLC_AGENT_TIMEOUT_MS: timeout }));
+      return;
+    }
     if (a.do === 'auto') { runAuto(); return; }
     if (a.do === 'open-log') { void openFile(a.path); return; }
     if (a.do === 'details') { setCardErrorOpen(open => !open); return; }
