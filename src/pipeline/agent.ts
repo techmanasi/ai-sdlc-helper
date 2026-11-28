@@ -176,6 +176,9 @@ export function extractAgentFailure(base: string, rc: number): AgentFailureInfo 
   }
 
   if (structuredSummary) summary = structuredSummary;
+  // A timeout is why the agent stopped, whatever it printed before: the line leads, so the stored excerpt always keeps it.
+  const timedOut = details.find(d => /^agent process timed out after \d+ms$/.test(d));
+  if (timedOut) summary = timedOut;
 
   if (fs.existsSync(logFile) && (!summary || details.length === 0)) {
     try {

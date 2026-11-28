@@ -248,3 +248,19 @@ describe('a run that has not stopped', () => {
     }
   });
 });
+
+describe('a timeout', () => {
+  test('a timeout in Implement is a Process stop although the red tests still fail', () => {
+    const timedOut = { stage: 'implement', error: 'agent process timed out after 1800000ms\nReading prompt from stdin...' };
+    const v = view({
+      tests: { passed: 0, failed: 3 } as RunView['tests'],
+      attempts: [{ stage: 'implement', error: 'process exited with code 1', gate: { failing: ['a.test.ts'] } }, timedOut] as never,
+      recovery: { stage: 'Implement', kind: 'process', diagnosis: "agent 'impl-2' failed: agent process timed out after 1800000ms" },
+    });
+    expect(kindOf(v)).toBe('process');
+    // An older timeout, or a diagnosis that blames the gate, does not make it a Process stop.
+    expect(kindOf(view({ tests: { passed: 0, failed: 3 } as RunView['tests'], attempts: [timedOut, { stage: 'implement', error: 'boom' }] as never }))).toBe('stage-check');
+    expect(kindOf(view({ tests: { passed: 0, failed: 3 } as RunView['tests'], attempts: [timedOut] as never,
+      recovery: { stage: 'Implement', diagnosis: 'GREEN GATE FAILED: 3 failing tests' } }))).toBe('stage-check');
+  });
+});
