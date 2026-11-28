@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { answeredBetween, attemptMarksLabel, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundEndText, roundLabel, roundMarks, roundMarksLabel, roundStartText, roundsOf, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
+import { answeredBetween, attemptMarksLabel, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndText, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundStartText, roundStartTone, roundsOf, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
 import type { AttemptRound, StageRound } from '../web/ui/src/api.js';
 
 const attempt = (over: Partial<AttemptRound> = {}): AttemptRound => ({
@@ -120,6 +120,41 @@ describe('round marks on the tile', () => {
 
 describe('the rounds in the pane', () => {
   const round = (extra: Partial<StageRound> = {}): StageRound => ({ started: '2026-11-28T10:00:00Z', ended: '2026-11-28T10:01:00Z', steps: [], ...extra });
+  const usage = (costUsd: number | null) => ({ input: null, output: null, cacheRead: null, cacheWrite: null, costUsd });
+
+  test('attempts match the stage and inclusive round bounds, with an open end while running', () => {
+    const start = attempt();
+    const end = attempt({ at: round().ended! });
+    const later = attempt({ at: '2026-11-28T10:01:01Z' });
+    const attempts = [attempt({ at: '2026-11-28T09:59:59Z' }), start, attempt({ stage: 'review' }), end, later];
+    expect(roundAttempts(round(), 'implement', attempts)).toEqual([start, end]);
+    expect(roundAttempts(round({ ended: null }), 'implement', attempts)).toEqual([start, end, later]);
+  });
+  test('the Review round takes its parallel reviewers and summariser; Resolve conflicts its reviewers and judge', () => {
+    const reviewers = ['review', 'review-2', 'review-summary'].map(stage => attempt({ stage }));
+    expect(roundAttempts(round(), 'review', [...reviewers, attempt({ stage: 'resolve-review-1' })])).toEqual(reviewers);
+    const resolve = ['resolve-conflicts', 'resolve-review-1', 'resolve-judge'].map(stage => attempt({ stage }));
+    expect(roundAttempts(round(), 'resolve-conflicts', [...resolve, attempt({ stage: 'review' })])).toEqual(resolve);
+  });
+  test('only recorded costs contribute, including a recorded zero', () => {
+    const unknown = [attempt(), attempt({ usage: usage(null) })];
+    expect(roundCostUsd(unknown)).toBeNull();
+    expect(roundCostUsd([...unknown, attempt({ usage: usage(0) })])).toBe(0);
+    expect(roundCostUsd([...unknown, attempt({ usage: usage(0.4) }), attempt({ usage: usage(0.02) })])).toBeCloseTo(0.42);
+  });
+  test('the header shows recorded agent, model, duration and cost for this round', () => {
+    const now = Date.parse('2026-11-28T10:03:05Z');
+    const attempts = [attempt({ usage: usage(0.42) }), attempt({ stage: 'plan', usage: usage(1) })];
+    expect(roundHeaderParts(round({ agent: 'claude', model: 'sonnet', ended: null }), 'implement', attempts, now))
+      .toEqual(['claude · sonnet', '3m 05s', '$0.42']);
+    expect(roundHeaderParts(round({ agent: 'claude' }), 'implement', [], now)).toEqual(['claude', '1m 00s']);
+    expect(roundHeaderParts(round({ started: '' }), 'implement', attempts, now)).toEqual([]);
+  });
+  test('the start tone follows the recorded reason', () => {
+    expect((['run', 'resume', 'retry', 'review', 'user'] as const).map(startedBy => roundStartTone(round({ startedBy }))))
+      .toEqual(['muted', 's-paused', 's-failed', 's-running', 's-paused']);
+    expect(roundStartTone(round())).toBe('');
+  });
   test('the start line uses only a recorded reason', () => {
     expect((['run', 'resume', 'retry', 'review', 'user'] as const).map(startedBy => roundStartText(round({ startedBy })))).toEqual([
       'started: the run reached this stage', 'started: resumed', 'started: retry', 'started: review asked for changes', 'started: you started it',

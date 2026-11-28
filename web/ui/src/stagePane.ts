@@ -2,7 +2,7 @@
 // not started waits for, which round of a stage is on view, the pull request badge on Finalise, and when the rail may
 // scroll a stage into view by itself. Pure, so the decisions are tested without a browser; RunInsights.tsx draws them.
 import type { AttemptRound, CiState, RoundCause, RoundNext, RoundStartedBy, StageRound, StageSpan } from './api.js';
-import { durationText, spanSeconds, type TileState } from './insights.js';
+import { costText, durationText, spanSeconds, type TileState } from './insights.js';
 
 export interface PaneStage { key: string; name: string; state: TileState }
 
@@ -186,6 +186,47 @@ export function backToImplementText(attempt: AttemptRound): string {
     ? `${failing.length} test${failing.length === 1 ? '' : 's'} failing`
     : (attempt.error || '').split('\n').map(l => l.trim()).find(Boolean) || '';
   return reason ? `↩ Back to Implementing: ${reason}` : '';
+}
+
+/** An attempt's stage is the pane's stage, or one of its parallel agents (review-2…, review-summary; resolve-review-…, resolve-judge). */
+const inStage = (attemptStage: string, key: string): boolean =>
+  attemptStage === key || (key === 'review' && attemptStage.startsWith('review-')) || (key === 'resolve-conflicts' && attemptStage.startsWith('resolve-'));
+
+/** The attempts that ran in this round: of this stage, recorded between the round's start and end (open while it runs). */
+export function roundAttempts(round: StageRound, stageKey: string, attempts: readonly AttemptRound[]): AttemptRound[] {
+  const start = Date.parse(round.started);
+  const end = round.ended === null ? Infinity : Date.parse(round.ended);
+  return attempts.filter(attempt => {
+    const at = Date.parse(attempt.at);
+    return inStage(attempt.stage, stageKey) && at >= start && at <= end;
+  });
+}
+
+/** The summed cost the attempts recorded; null when none recorded one. */
+export function roundCostUsd(attempts: readonly AttemptRound[]): number | null {
+  let total: number | null = null;
+  for (const attempt of attempts) {
+    const cost = attempt.usage?.costUsd;
+    if (typeof cost === 'number' && Number.isFinite(cost)) total = (total ?? 0) + cost;
+  }
+  return total;
+}
+
+/** "agent · model", how long it ran, what it cost: only the parts the record has. */
+export function roundHeaderParts(round: StageRound, stageKey: string, attempts: readonly AttemptRound[], now: number): string[] {
+  const agentModel = [round.agent, round.model].filter(Boolean).join(' · ');
+  const duration = durationText(spanSeconds(round.started, round.ended, now));
+  const cost = roundCostUsd(roundAttempts(round, stageKey, attempts));
+  return [agentModel, duration, cost === null ? '' : costText(cost)].filter(Boolean);
+}
+
+const START_TONE: Record<RoundStartedBy, string> = {
+  run: 'muted', resume: 's-paused', retry: 's-failed', review: 's-running', user: 's-paused',
+};
+
+/** The tone of "started: <reason>", by what started the round. */
+export function roundStartTone(round: StageRound): string {
+  return round.startedBy ? START_TONE[round.startedBy] : '';
 }
 
 /** Why a round began, only when the run recorded a reason. */

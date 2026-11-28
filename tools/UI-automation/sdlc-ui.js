@@ -110,6 +110,7 @@
     roundEntry: '.round-entry',
     roundSection: '.round-section',
     roundHeading: '.round-heading',
+    roundMeta: '.round-meta',
     roundStart: '.round-start',
     roundEnd: '.round-end',
     roundAnswered: '.round-answered',
@@ -417,7 +418,8 @@
     const d = $(SELECTORS.stageDetail);
     if (!d) return [];
     return $$(SELECTORS.roundEntry, d).map(e => ({
-      heading: text($(SELECTORS.roundHeading, e)),
+      heading: $(SELECTORS.roundSection, e)?.getAttribute('aria-label') || '',
+      meta: text($(SELECTORS.roundMeta, e)),
       start: text($(SELECTORS.roundStart, e)),
       end: text($(SELECTORS.roundEnd, e)),
       answered: text($(SELECTORS.roundAnswered, e)),
