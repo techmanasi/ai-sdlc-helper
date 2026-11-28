@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { AttemptRound, LockOpen, LockView, RunView, StageRound, Timeline, UsageTotals } from './api';
 import { cacheShare, costCell, costModeShown, costNotes, durationText, hasUsage, lockSentence, openSentence, readCostMode, saveCostMode, tileCostText, tileLine, tokensText, usageText, type CostMode, type TileState, totalCells } from './insights';
-import { attemptGroups, attemptGroupsLabel, backToImplementText, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, stepPills, type AttemptGroup, type AttemptMark } from './stagePane';
+import { attemptGroups, attemptGroupsLabel, backToImplementText, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, stepPills, type AttemptGroup, type AttemptMark, type NumberedAttempt } from './stagePane';
 import { popoverPosition } from './stageAgent';
 import { CopyButton, Panel, Spinner } from './ui';
 
@@ -64,22 +64,22 @@ const firstLine = (text: string): string => text.split('\n').map(l => l.trim()).
  * One row per recorded Implement attempt: what its record says about the agent and exit code, why it went back, and
  * its recorded error behind Show error. No row claims an error the run did not write.
  */
-export function AttemptRows({ attempts, max, onOpenLog }: { attempts: readonly AttemptRound[]; max?: number; onOpenLog(path: string): void }) {
+export function AttemptRows({ items, max, onOpenLog, label = 'Implement attempts' }: { items: readonly NumberedAttempt[]; max?: number; label?: string; onOpenLog(path: string): void }) {
   const [expanded, setExpanded] = useState<number | null>(null);
   return (
-    <ol class="attempt-list" aria-label="Implement attempts">
-      {attempts.map((a, i) => {
-        const open = expanded === i;
+    <ol class="attempt-list" aria-label={label}>
+      {items.map(({ attempt: a, n }) => {
+        const open = expanded === n;
         const back = backToImplementText(a);
         const failed = !a.running && (a.exitCode !== 0 || (a.gate?.failing?.length ?? 0) > 0);
         const tone = a.running ? 'running' : failed ? 'failed' : 'done';
-        const errId = `attempt-error-${i}`;
+        const errId = `attempt-error-${n}`;
         const log = a.log;
         return (
-          <li class={`attempt-row attempt-${tone}`} key={`${i}-${a.at}`}>
+          <li class={`attempt-row attempt-${tone}`} key={`${n}-${a.at}`} data-attempt-number={n}>
             <div class="attempt-head">
               <div class="attempt-id">
-                <strong>Attempt {i + 1}{max ? ` of ${max}` : ''}</strong>
+                <strong>Attempt {n}{max ? ` of ${max}` : ''}</strong>
                 <span class="small muted">{a.at.slice(11, 16)}</span>
               </div>
               <div class="attempt-meta">
@@ -89,7 +89,7 @@ export function AttemptRows({ attempts, max, onOpenLog }: { attempts: readonly A
               </div>
               {a.error && (
                 <button type="button" class="btn btn-s attempt-toggle" aria-expanded={open} aria-controls={errId}
-                  onClick={() => setExpanded(open ? null : i)}>
+                  onClick={() => setExpanded(open ? null : n)}>
                   {open ? 'Hide error' : 'Show error'}
                   <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={open ? { transform: 'rotate(180deg)' } : undefined}><path d="M4 6l4 4 4-4" /></svg>
                 </button>

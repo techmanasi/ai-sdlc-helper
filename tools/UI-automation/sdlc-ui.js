@@ -119,6 +119,7 @@
     roundAnswered: '.round-answered',
     // implement attempts
     attemptRow: '.attempt-row',
+    numberedAttempt: '[data-attempt-number]',
     attemptHead: '.attempt-head',
     attemptBack: '.attempt-back',
     attemptToggle: '.attempt-toggle',
@@ -428,6 +429,7 @@
       start: text($(SELECTORS.roundStart, e)),
       end: text($(SELECTORS.roundEnd, e)),
       answered: text($(SELECTORS.roundAnswered, e)),
+      attempts: $$(SELECTORS.attemptRow, e).map(text),
     }));
   }
   /** The accessible label of the Implement tile's attempt marks, or '' when the tile shows none. */
@@ -440,7 +442,7 @@
   /** Opens or closes the recorded error of the <n>th attempt (1-based); fails loudly when that row has none. */
   async function toggleError(n) {
     const d = $(SELECTORS.stageDetail);
-    const row = d ? $$(SELECTORS.attemptRow, d)[n - 1] : null;
+    const row = d ? $$(SELECTORS.numberedAttempt, d).find(e => e.dataset.attemptNumber === String(n)) : null;
     if (!row) throw new Error(`sdlcUI.toggleError: no attempt ${n}; ${attempts().length} attempt(s) shown`);
     const b = $(SELECTORS.attemptToggle, row);
     if (!b) throw new Error(`sdlcUI.toggleError: attempt ${n} has no recorded error`);

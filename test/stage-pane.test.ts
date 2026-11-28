@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndText, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundStartText, roundStartTone, roundsOf, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
+import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptsByRound, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndText, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
 import type { AttemptRound, StageRound } from '../web/ui/src/api.js';
 
 const attempt = (over: Partial<AttemptRound> = {}): AttemptRound => ({
@@ -165,6 +165,35 @@ describe('the rounds in the pane', () => {
     expect(agentNote([first, latest, first], rows, 'implement')).toBe('Round 1 used $0.27');
     expect(agentNote([first, round()], [], 'implement')).toBe('');
     expect(agentNote([round(), latest], [attempt({ usage: usage(0) })], 'implement')).toBe('Round 1 used $0.00');
+  });
+
+  test('Implement attempt numbers continue across rounds', () => {
+    const first = attempt();
+    const second = attempt({ at: round().ended! });
+    const third = attempt({ at: '2026-11-28T10:02:00Z' });
+    const rounds = [round(), round({ started: third.at, ended: null })];
+    expect(attemptsByRound(rounds, [first, second, third])).toEqual({
+      perRound: [[{ attempt: first, n: 1 }, { attempt: second, n: 2 }], [{ attempt: third, n: 3 }]],
+      loose: [],
+    });
+  });
+
+  test('unmatched attempts keep their numbers and other stages are ignored', () => {
+    const outside = attempt({ at: '2026-11-28T09:59:59Z' });
+    const inside = attempt();
+    expect(attemptsByRound([round()], [outside, attempt({ stage: 'review' }), inside])).toEqual({
+      perRound: [[{ attempt: inside, n: 3 }]], loose: [{ attempt: outside, n: 1 }],
+    });
+    expect(attemptsByRound([], [outside, inside])).toEqual({
+      perRound: [], loose: [{ attempt: outside, n: 1 }, { attempt: inside, n: 2 }],
+    });
+  });
+
+  test('an attempt on a shared boundary is shown once without guessing its round', () => {
+    const shared = attempt({ at: round().ended! });
+    expect(attemptsByRound([round(), round({ started: shared.at, ended: null })], [shared])).toEqual({
+      perRound: [[], []], loose: [{ attempt: shared, n: 1 }],
+    });
   });
 
   test('attempts match the stage and inclusive round bounds, with an open end while running', () => {
