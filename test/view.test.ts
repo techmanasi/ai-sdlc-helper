@@ -386,6 +386,13 @@ describe('the board card', () => {
   }
   const perRun = (calls: string[]) => calls.filter(l => !l.includes('for-each-ref') && !l.includes('worktree list') && !l.includes('rev-parse'));
 
+  test('a board card says who stopped an interrupted run', () => {
+    const { root } = repoWithRun('stopped-one', { state: 'exited', exit_code: '130', interrupted: true, stoppedBy: 'you' } as never, { 'logs/status.json': { state: 'running', stage: 'Implement' } });
+    const card = boardView(runContext(root, { ...GIT_ENV })).runs.find(r => r.slug === 'stopped-one')!;
+    expect(card.state).toBe('interrupted');
+    expect(card.stoppedBy).toBe('you');
+  });
+
   test('a second read of a board that did not move runs no git command for its runs, and the cards are the same', () => {
     const { root, wt } = repoWithRun('add-tokens', { state: 'exited', exit_code: '2' }, { 'questions.md': QUESTIONS, 'logs/status.json': { state: 'paused', stage: 'Spec', attempt: '2/5' } });
     write(wt, 'src/new.js', 'export const a = 1;\n');
@@ -397,6 +404,7 @@ describe('the board card', () => {
     expect(c.calls('git').some(l => l.includes('--grep'))).toBe(true);
     expect(first.runs[0]).toEqual(expect.objectContaining({ slug: 'add-tokens', state: 'paused', stage: 'Spec', questions: 2, permissions: 0, deniedPermissions: 0 }));
     expect(first.runs[0].changes!.uncommitted).toBeGreaterThan(0);
+    expect(first.runs[0]).not.toHaveProperty('stoppedBy');
     const second = boardView(ctx);
     expect(perRun(c.calls('git').slice(afterFirst))).toEqual([]);
     // Nothing the board is made from changed, so the second read asked git for nothing at all.

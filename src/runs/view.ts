@@ -552,6 +552,8 @@ export type RunCard = Pick<RunView, 'slug' | 'state' | 'stage' | 'agent' | 'mode
   usage: UsageTotals | null;
   /** Where each stage that began stands (started, completed, failed, paused, stopped) and when, oldest first: the board strip reads it, not the order of the stages. */
   stages: Array<{ stage: string; status: StageStatus; started: string; ended: string | null }>;
+  /** Who ended an interrupted or stopped run, as its record says; absent when the record does not say. */
+  stoppedBy?: 'you' | 'signal' | 'gone';
 };
 
 export interface PrCard {
@@ -676,6 +678,7 @@ export function boardView(ctx: RunContext, opts: { changes?: boolean } = {}): Bo
       pullRequest: pr ? prCard(v.pr || null, pr) : null,
       usage: v.timeline?.usage ?? null,
       stages: (v.timeline?.stages ?? []).map(t => ({ stage: t.stage, status: t.status, started: t.started, ended: t.ended })),
+      ...(v.record?.stoppedBy ? { stoppedBy: v.record.stoppedBy } : {}),
     };
   });
   // A backlog item's PR link: the pipeline commits it on the run's branch and never writes the main checkout, whose brief has

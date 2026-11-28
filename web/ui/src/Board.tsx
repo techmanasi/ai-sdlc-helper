@@ -9,7 +9,7 @@ import { awaitsMerge } from './stages';
 import { PIPELINE, boardCost, currentStage, stageName } from './insights';
 import { PrCi } from './PrCi';
 import { Cli, ErrorBox, GLYPH, Notices, Panel, PrIcon, Spinner, stateClass, useApp } from './ui';
-import { segments, segmentLabel, boardStageText, relativeTime } from './boardStages';
+import { segments, segmentLabel, boardStageText, needsFixing, relativeTime } from './boardStages';
 
 export const COLUMNS = ['Backlog', 'Spec', 'Plan', 'Red tests', 'Implement', 'Test repair', 'Review', 'Finalise'];
 
@@ -181,7 +181,7 @@ export function Board({ board, error, onRefresh }: { board: BoardData | null; er
   const f = filter.trim().toLowerCase();
   const match = (...s: (string | null)[]) => !f || s.some(x => x && x.toLowerCase().includes(f));
   const runSlugs = new Set(board.runs.map(r => r.slug));
-  const isFailed = (r: RunCard) => ['failed', 'stopped', 'refused', 'interrupted'].includes(r.state);
+  const isFailed = (r: RunCard) => needsFixing(r);
   const shown = (r: RunCard) => show === 'all' || (show === 'running' && r.state === 'running') || (show === 'needs' && needsYou(r)) || (show === 'failed' && isFailed(r));
   const items = show === 'all' ? (board.items || []).filter(i => !runSlugs.has(i.slug) && (showDone || i.status !== 'completed') && match(i.slug, i.title, i.type)) : [];
   const live = board.runs.filter(r => showDone || r.state !== 'done' || awaitsMerge(r));

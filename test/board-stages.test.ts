@@ -6,7 +6,7 @@ import {
   segments,
   segStateOf,
   segmentLabel,
-  boardStageText,
+  boardStageText, needsFixing, stoppedByYou,
   relativeTime,
 } from '../web/ui/src/boardStages.js';
 
@@ -253,6 +253,24 @@ describe('boardStageText', () => {
         mark('Red tests', 'failed', 'T5', 'T6'),
       ],
     })).toBe('Failed at Red tests');
+  });
+
+  test('a stopped run says who stopped it, never "Failed at"', () => {
+    const marks = [mark('Spec', 'completed', 'T1', 'T2'), mark('Implement', 'stopped', 'T3', 'T4')];
+    expect(boardStageText({ state: 'interrupted', stage: 'Implement', stages: marks, stoppedBy: 'you' })).toBe('Stopped by you at Implement');
+    expect(boardStageText({ state: 'interrupted', stage: 'Implement', stages: marks, stoppedBy: 'signal' })).toBe('Killed from outside at Implement');
+    expect(boardStageText({ state: 'stopped', stage: 'Implement', stages: marks, stoppedBy: 'gone' })).toBe('Supervisor gone at Implement');
+    expect(boardStageText({ state: 'interrupted', stage: 'Implement', stages: marks })).toBe('Stopped at Implement');
+    expect(boardStageText({ state: 'interrupted', stage: 'Implement' })).toBe('Stopped at Implement');
+  });
+
+  test('only a run you stopped leaves the failed filter', () => {
+    expect(stoppedByYou({ state: 'interrupted', stoppedBy: 'you' })).toBe(true);
+    expect(needsFixing({ state: 'interrupted', stoppedBy: 'you' })).toBe(false);
+    expect(needsFixing({ state: 'interrupted', stoppedBy: 'signal' })).toBe(true);
+    expect(needsFixing({ state: 'interrupted' })).toBe(true);
+    expect(needsFixing({ state: 'failed' })).toBe(true);
+    expect(needsFixing({ state: 'paused' })).toBe(false);
   });
 
   test('paused before Review', () => {

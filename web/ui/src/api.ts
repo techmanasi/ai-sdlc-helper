@@ -58,6 +58,8 @@ export interface RunCard {
   usage?: UsageTotals | null;
   /** Each stage that began, with how it stands and when (absent from an older server). */
   stages?: Array<{ stage: string; status: StageStatus; started: string; ended: string | null }>;
+  /** Who ended an interrupted or stopped run, as its record says (absent when it does not say, or from an older server). */
+  stoppedBy?: 'you' | 'signal' | 'gone';
 }
 export type CiState = 'in progress' | 'passed' | 'failed' | 'none';
 export interface PrCard { url: string | null; state: 'OPEN' | 'MERGED' | 'CLOSED' | null; number?: number; isDraft: boolean; checkedAt: string | null; failed: boolean; ci: CiState | null; failing: string[]; conflicts: 'none' | 'conflicting' | 'unknown' | null }
