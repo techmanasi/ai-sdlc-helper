@@ -82,6 +82,9 @@ const GATE_WORDS = /RED GATE FAILED|green gate|red gate|GATE FAILED|GUARD FAILED
 /** The recorded outcome of a Review round whose fix loop ran out (src/pipeline/review-gate.ts). */
 const LOOP_EXHAUSTED = /stopped:.*fix loop\(s\) used/i;
 
+/** The line src/pipeline/agent-process.ts writes when it kills an agent that ran out of time. */
+const TIMED_OUT = /agent process timed out after \d+ms/;
+
 /** The note the status keeps while a run waits for a usage limit (src/pipeline/agent.ts). */
 const WAIT_NOTE = /usage limit|rate limit|quota|reset/i;
 
@@ -208,6 +211,12 @@ export function stopKind(v: RunView): StopKindView | null {
         : `Interrupted${during}: by Stop or by a signal (this run's record does not say which)`;
     return { ...build('process', cause), actions: actionsOf(v, 'stopped', unanswered).concat({ label: 'Open log', verb: 'open-log' }) };
   }
+
+  // A timeout ends the stage at once, so when the run's latest attempt is the one that timed out, the agent process is
+  // what stopped it: a Process stop, even while the stage's tests still fail (they do during Implement, by design).
+  // A diagnosis that names a failed gate still wins below: then the gate, not the timeout, is what the record blames.
+  const attempts = v.attempts || [];
+  if (TIMED_OUT.test(attempts[attempts.length - 1]?.error || '') && !GATE_WORDS.test(diagnosis)) return build('process');
 
   // 6. Repository: the stop was about the branch, the merge or the conflict, not the code. The structured marks come
   // first; the text is only read when the record names no kind, and then only for clearly git-specific words.
