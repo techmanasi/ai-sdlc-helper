@@ -397,6 +397,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pri); }
 .round-way-cause { margin: 0; color: var(--tx); overflow-wrap: anywhere; }
 /* The stop card takes the kind's tone: neutral for a stop on purpose, never red. */
 .stop-card-stopped, .stop-card-waiting, .stop-card-loop { border-color: var(--ln); background: transparent; }
+/* A pause that waits on an answer or a decision takes the paused tone, not a failure's red. */
+.stop-card-questions, .stop-card-permission { border-color: color-mix(in srgb, var(--wait) 45%, var(--ln)); background: var(--wait-bg); }
 .stop-card-head { margin: 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .stop-card-group { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
 .stop-card-note { margin: 0; }
