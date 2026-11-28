@@ -66,6 +66,7 @@
     resumeWithout: '[data-sdlc="resume-without"]',
     waitPanel: '.wait-panel section.pn',
     waitText: '#wait-text',
+    waitSince: '#wait-since',
     stopWaiting: '[data-sdlc="stop-waiting"]',
     wayOn: '#way-on',
     wayOnButton: '#way-on-button',
@@ -467,6 +468,8 @@
   function resumeWithout() { return click('Resume without them', $(SELECTORS.permissionPanel)); }
   /** The wait panel's own text (from status.json's wait record), or '' when there is no record. */
   function waitPanelText() { return text($(SELECTORS.waitText, $(SELECTORS.waitPanel))); }
+  /** How long the run has waited so far (from status.json's wait.since), or '' when not shown. */
+  function waitSinceText() { return text($(SELECTORS.waitSince, $(SELECTORS.waitPanel))); }
   function stopWaiting() { return click('Stop waiting', $(SELECTORS.waitPanel)); }
   function questions() {
     return $$(SELECTORS.question, main()).filter(t => /^q\d+$/.test(t.id)).map(t => {
@@ -846,7 +849,7 @@
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
     run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, rounds, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, openDoc, closeDialog,
-    permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, stopWaiting,
+    permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,
     // code search setup
