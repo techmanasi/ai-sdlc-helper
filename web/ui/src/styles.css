@@ -388,6 +388,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pri); }
 .round-section { display: flex; flex-direction: column; gap: 7px; border: 1px solid var(--ln); border-left: 3px solid var(--ln2); border-radius: 8px; padding: 10px 12px; background: var(--pn); }
 .round-current { border-left-color: var(--run); background: var(--pn2); }
 .round-heading { margin: 0; font-size: 13px; font-weight: 600; }
+.round-meta { font-size: 12px; font-weight: normal; }
 .round-start, .round-end, .round-answered { margin: 0; font-size: 12px; }
 .round-end { color: var(--tx); }
 .round-way { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-top: 4px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--fail) 45%, var(--ln)); border-radius: 8px; background: var(--fail-bg); }
