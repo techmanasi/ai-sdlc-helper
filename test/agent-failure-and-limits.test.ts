@@ -128,6 +128,17 @@ describe('Universal Agent Error & Quota Handling', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
+  it('leads with the timeout line, so a long stderr cannot push it out of the stored excerpt', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-fail-'));
+    const base = path.join(tmp, 'impl-1');
+    const chatter = Array.from({ length: 30 }, (_, i) => `progress line ${i}`);
+    fs.writeFileSync(`${base}.err`, [...chatter, 'agent process timed out after 1800000ms', ''].join('\n'));
+    fs.writeFileSync(`${base}.json`, JSON.stringify({ error: { message: 'stream closed' } }));
+    const failure = extractAgentFailure(base, 1);
+    expect(failure.summary).toBe('agent process timed out after 1800000ms');
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
   it('prefers a structured Codex error over incidental stderr output', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-fail-'));
     const base = path.join(tmp, 'impl-1');
