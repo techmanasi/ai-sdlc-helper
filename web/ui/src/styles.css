@@ -392,6 +392,13 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pri); }
 .round-end { color: var(--tx); }
 .round-way { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-top: 4px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--fail) 45%, var(--ln)); border-radius: 8px; background: var(--fail-bg); }
 .round-way-cause { margin: 0; color: var(--tx); overflow-wrap: anywhere; }
+/* The stop card takes the kind's tone: neutral for a stop on purpose, never red. */
+.stop-card-stopped, .stop-card-waiting, .stop-card-loop { border-color: var(--ln); background: transparent; }
+.stop-card-head { margin: 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.stop-card-group { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.stop-card-note { margin: 0; }
+.stop-card-error { margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; width: 100%; }
+.stop-card-confirm, .stop-card-switch { width: 100%; padding: 8px 10px; border: 1px solid var(--ln); border-radius: 6px; }
 .round-answered { color: var(--fut); }
 /* Implement attempts: the pane's rows mirror the design's attempt list, using the app's own tokens. */
 .attempt-eyebrow { color: var(--fail); margin-top: 14px; }

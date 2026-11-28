@@ -112,7 +112,7 @@ const NEXT_WORD: Record<RoundNext, string> = {
   'next-stage': 'next stage',
   retry: 'retry',
   pause: 'pause',
-  stop: 'stop',
+  stop: 'the run stopped',
 };
 const START_WORD: Record<RoundStartedBy, string> = {
   run: 'the run reached this stage',
@@ -195,11 +195,22 @@ export function roundStartText(round: StageRound | undefined): string {
 }
 
 /** How a round ended and what came next, only when the run recorded an end cause; a running round has no end. */
-export function roundEndText(round: StageRound | undefined): string {
+/** Who ended an interrupted run, as its record says (src/runs/records.ts). */
+export type StoppedBy = 'you' | 'signal' | 'gone';
+const STOPPED_BY_WORD: Record<StoppedBy, string> = {
+  you: 'Stopped by you',
+  signal: 'Killed from outside, not by Stop',
+  gone: 'The supervisor is gone (killed or crashed)',
+};
+
+/** The end of a round: its cause and what came next. A stop names who stopped it when the run's record says so. */
+export function roundEndText(round: StageRound | undefined, stoppedBy?: StoppedBy): string {
   const ended = round ? endedWord(round) : '';
   if (ended === 'passed') return 'Passed';
   if (ended) return `${ended[0].toUpperCase()}${ended.slice(1)} · the reason was not recorded (a run from before round records)`;
   if (!round?.cause || !round.ended) return '';
+  // A stop needs no "→ the run stopped" after it; who stopped it is the useful part.
+  if (round.cause === 'stopped') return (stoppedBy && STOPPED_BY_WORD[stoppedBy]) || 'Stopped';
   const cause = CAUSE_WORD[round.cause];
   if (!cause) return '';
   const next = round.next ? (round.cause === 'questions' && round.next === 'pause' ? 'paused for your answers' : NEXT_WORD[round.next]) : '';

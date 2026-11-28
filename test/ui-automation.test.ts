@@ -127,9 +127,12 @@ describe('tools/UI-automation/sdlc-ui.js', () => {
 
   test('exposes the one way on under the stopped round', () => {
     const { api } = load();
-    for (const f of ['recovery', 'wayOn']) expect(api.help()).toContain(f);
+    for (const f of ['recovery', 'wayOn', 'stopCardAction']) expect(api.help()).toContain(f);
     expect(api.SELECTORS.wayOn).toBe('#way-on');
     expect(api.SELECTORS.wayOnButton).toBe('#way-on-button');
+    expect(api.SELECTORS.stopCardKind).toBe('#stop-card-kind');
+    expect(api.SELECTORS.stopCardMore).toBe('.stop-card-more');
+    expect(api.SELECTORS.stopCardNote).toBe('#stop-card-note');
     for (const gone of ['recoveryOptions', 'recoveryConfirm', 'recoveryErrorButton', 'guarantee']) expect(Object.keys(api.SELECTORS)).not.toContain(gone);
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { RunView } from '../web/ui/src/api.js';
 import {
-  billingUrlOf, errorDetailsOf, recoveryCliLine, recoveryOptions, wayOn, wayOnStage,
+  billingUrlOf, errorDetailsOf, recoveryCliLine, recoveryOptions, stopCard, wayOn, wayOnStage,
   type RecoveryOption,
 } from '../web/ui/src/recovery.js';
 import { stopKind } from '../web/ui/src/stopKind.js';
@@ -124,5 +124,52 @@ describe('the one way on', () => {
   test('it sits under the stage the record names', () => {
     expect(wayOnStage(view({ stage: 'Implement' }))).toBe('implement');
     expect(wayOnStage(view({ stage: 'Red tests' }))).toBe('red-tests');
+  });
+});
+
+describe('the stop card: one main way on and the kind\'s other ways', () => {
+  const cardOf = (v: RunView) => stopCard(kindOf(v), recoveryOptions(kindOf(v), v), v);
+  const labels = (v: RunView) => { const c = cardOf(v); return c ? [c.primary.label, ...c.more.map(a => a.label)] : null; };
+
+  test('Stopped by you: one button, Resume where it stopped, and a neutral note', () => {
+    const v = view({ state: 'interrupted', record: { stoppedBy: 'you' } as RunView['record'] });
+    expect(labels(v)).toEqual(['Resume where it stopped']);
+    expect(cardOf(v)!.note).toBe('Nothing to fix: it resumes on the same branch.');
+  });
+
+  test('killed from outside: retry, then the run log when the run wrote one', () => {
+    const v = view({ state: 'interrupted', record: { stoppedBy: 'signal' } as RunView['record'], docs: ['logs/run.out'] });
+    expect(labels(v)).toEqual(['Retry Implement', 'Switch model', 'Open log']);
+    expect(cardOf(v)!.more.find(a => a.do === 'open-log')).toMatchObject({ path: 'logs/run.out' });
+    expect(labels(view({ state: 'interrupted', record: { stoppedBy: 'signal' } as RunView['record'] }))).toEqual(['Retry Implement', 'Switch model']);
+  });
+
+  test('a process crash with a recorded attempt error offers its log and Show error', () => {
+    const v = view({ recovery: { stage: 'Implement', diagnosis: 'agent exited 1' }, attempts: [{ stage: 'implement', error: 'boom', log: 'impl-2.log' } as never] });
+    expect(kindOf(v)).toBe('process');
+    expect(labels(v)).toEqual(['Retry Implement', 'Switch model', 'Open log', 'Show error']);
+    expect(cardOf(v)!.more.find(a => a.do === 'open-log')).toMatchObject({ path: 'logs/impl-2.log' });
+  });
+
+  test('a stage check offers its details and, behind a confirmation, a later stage', () => {
+    const v = view({ recovery: { stage: 'Implement', diagnosis: 'GREEN GATE FAILED: 2 failing tests' }, attempts: [{ stage: 'implement', error: '2 failing', log: '' } as never] });
+    expect(kindOf(v)).toBe('stage-check');
+    const c = cardOf(v)!;
+    expect(c.primary.label).toBe('Retry Implement');
+    expect(c.more.map(a => a.label)).toEqual(['Open details', 'Resume at Review']);
+    expect(c.note).toBe('Skipping ahead is a bailout, behind a confirmation.');
+  });
+
+  test('an account stop with a recorded billing link puts Open billing first and keeps Retry', () => {
+    const v = view({ recovery: { stage: 'Implement', kind: 'account', diagnosis: 'Insufficient balance. Top up at https://opencode.ai/console/billing?credits=1' } });
+    const c = cardOf(v)!;
+    expect(c.primary.label).toBe('Open billing');
+    expect(c.more.map(a => a.label)).toEqual(['Retry Implement', 'Switch model']);
+  });
+
+  test('no card while the run runs, is done, or waits on its own questions', () => {
+    expect(cardOf(view({ state: 'running' }))).toBeNull();
+    expect(cardOf(view({ state: 'done' }))).toBeNull();
+    expect(cardOf(view({ state: 'paused', questions: [{ n: 1, title: 'TTL', body: '', suggested: '', answer: '' }] }))).toBeNull();
   });
 });
