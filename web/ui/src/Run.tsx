@@ -424,9 +424,8 @@ export function Run({ slug }: { slug: string }) {
   /** A press on the stop card: a later stage asks first, Switch model opens the stage's picks, the rest act at once. */
   const onCardAction = (a: CardAction) => {
     if (a.do === 'raise-timeout') {
-      const timeout = String(a.ms);
-      setEnvVar('SDLC_AGENT_TIMEOUT_MS', timeout);
-      launch(a.label, () => startRun(a.stage, { ...envObj, SDLC_AGENT_TIMEOUT_MS: timeout }));
+      // Sent with this retry only, never saved: the retried stage's next agent gets the longer limit, later ones the usual.
+      launch(a.label, () => startRun(a.stage, { ...envObj, SDLC_RETRY_TIMEOUT: `${a.stage}:${a.ms}` }));
       return;
     }
     if (a.do === 'auto') { runAuto(); return; }
