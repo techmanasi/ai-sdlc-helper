@@ -266,6 +266,18 @@ export function attemptsByRound(rounds: readonly StageRound[], attempts: readonl
   return { perRound, loose };
 }
 
+export function findingsDoc(
+  rounds: readonly StageRound[], roundIndex: number,
+  reviewRounds: readonly { round: number; verdict: 'pass' | 'changes' }[], docs: readonly string[],
+): string {
+  if (rounds[roundIndex]?.cause !== 'review-changes') return '';
+  const priorChanges = rounds.slice(0, roundIndex).filter(r => r.cause === 'review-changes').length;
+  const review = reviewRounds.filter(r => r.verdict === 'changes')[priorChanges];
+  if (!review) return '';
+  const path = `review-${review.round}.md`;
+  return docs.includes(path) ? path : '';
+}
+
 export function roundError(round: StageRound, stageKey: string, attempts: readonly AttemptRound[]): string {
   return roundAttempts(round, stageKey, attempts).reverse().find(attempt => attempt.error?.trim())?.error ?? '';
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptsByRound, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
+import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptsByRound, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, findingsDoc, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
 import type { AttemptRound, StageRound } from '../web/ui/src/api.js';
 
 const attempt = (over: Partial<AttemptRound> = {}): AttemptRound => ({
@@ -235,6 +235,17 @@ describe('the rounds in the pane', () => {
     ]);
     expect(roundStartText(round())).toBe('');
     expect(roundStartText(undefined)).toBe('');
+  });
+  test('findings use the matching changes verdict and a listed review document', () => {
+    const rounds = [round({ cause: 'limit' }), round({ cause: 'review-changes' }), round({ cause: 'review-changes' })];
+    const reviews = [{ round: 1, verdict: 'changes' }, { round: 2, verdict: 'pass' }, { round: 5, verdict: 'changes' }] as const;
+    const docs = ['review-1.md', 'review-2.md', 'review-5.md'];
+    expect(findingsDoc(rounds, 1, reviews, docs)).toBe('review-1.md');
+    expect(findingsDoc(rounds, 2, reviews, docs)).toBe('review-5.md');
+    expect(findingsDoc(rounds, 0, reviews, docs)).toBe('');
+    expect(findingsDoc(rounds, 1, [], docs)).toBe('');
+    expect(findingsDoc(rounds, 2, reviews.slice(0, 2), docs)).toBe('');
+    expect(findingsDoc(rounds, 2, reviews, ['review-2.md'])).toBe('');
   });
   test('the end line names the cause and what came next, in words', () => {
     expect(roundEndText(round({ cause: 'questions', next: 'pause' }))).toBe('Questions → paused for your answers');

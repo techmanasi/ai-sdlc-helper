@@ -7,7 +7,7 @@ import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
 import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from './stages';
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
-import { agentNote, answeredBetween, attemptsByRound, backBar, followedStage, followNote, phoneOpens, pickRound, prBadge, roundEndText, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
+import { agentNote, answeredBetween, attemptsByRound, backBar, findingsDoc, followedStage, followNote, phoneOpens, pickRound, prBadge, roundEndText, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
@@ -189,13 +189,16 @@ function ciRounds(tail: string[]): string[][] {
   return blocks;
 }
 
-function RoundError({ error, number }: { error: string; number: number }) {
+function RoundActions({ error, number, onFindings }: { error: string; number: number; onFindings?: () => void }) {
   const [open, setOpen] = useState(false);
   const id = `round-error-${number}`;
   return <>
-    <button type="button" class="btn btn-s round-error-toggle" aria-expanded={open} aria-controls={id}
-      onClick={() => setOpen(value => !value)}>{open ? 'Hide error' : 'Show error'}</button>
-    {open && <pre class="code round-error" id={id}>{error}</pre>}
+    <div class="row">
+      {onFindings && <button type="button" class="btn btn-s round-findings" onClick={onFindings}>Show findings</button>}
+      {error && <button type="button" class="btn btn-s round-error-toggle" aria-expanded={open} aria-controls={id}
+        onClick={() => setOpen(value => !value)}>{open ? 'Hide error' : 'Show error'}</button>}
+    </div>
+    {error && open && <pre class="code round-error" id={id}>{error}</pre>}
   </>;
 }
 
@@ -964,6 +967,7 @@ export function Run({ slug }: { slug: string }) {
                      const meta = roundHeaderParts(r, s.key, v.attempts ?? [], Date.now()).join(' · ');
                      const start = roundStartText(r);
                      const end = roundEndText(r, idx === rounds.length - 1 ? stoppedBy : undefined, rounds[idx + 1], idx + 2);
+                     const path = findingsDoc(rounds, idx, v.reviewRounds ?? [], v.docs);
                      const error = s.key === 'implement' ? '' : roundError(r, s.key, v.attempts ?? []);
                      // Between rounds: only an answer time the earlier round actually recorded. The run does not
                      // record a questions count per round, so no count is shown here.
@@ -977,7 +981,8 @@ export function Run({ slug }: { slug: string }) {
                            <StepList round={r} state={idx + 1 === roundNo && latest ? st : 'done'} plan={idx + 1 === roundNo ? plan : []} updated={v.updated} />
                            {items && items.length > 0 && <AttemptRows items={items} max={attemptMax} label={`Round ${idx + 1} attempts`} onOpenLog={log => openFile(`logs/${log}`)} />}
                            {end && <p class="round-end small">{end}</p>}
-                           {error && <RoundError key={`${project}/${slug}/${s.key}`} number={idx + 1} error={error} />}
+                           {(path || error) && <RoundActions key={`${project}/${slug}/${s.key}`} number={idx + 1} error={error}
+                             onFindings={path ? () => openFile(path) : undefined} />}
                            {idx === rounds.length - 1 && wayOnBlock(s.key)}
                          </section>
                        </div>
