@@ -287,8 +287,9 @@ export function stopCard(kind: StopKind | null, options: readonly RecoveryOption
     const auto = view.recovery?.autoAction;
     if (auto && !isResumeCommand(auto.command)) {
       if (primary.do === 'option' && primary.option === resume) more.unshift(primary);
-      primary = { do: 'copy-fix', label: auto.label, command: auto.command };
-      note = `Run this in the run's worktree, then resume: ${auto.command}`;
+      // The page cannot run git, so the button copies the command; its label says so, not that it applies the fix.
+      primary = { do: 'copy-fix', label: 'Copy the command', command: auto.command };
+      note = `${auto.label}: run this in the run's worktree, then resume: ${auto.command}`;
     } else if (!auto && view.pr && view.prState !== 'MERGED' && view.prConflicts === 'conflicting') {
       more.unshift(primary);
       primary = { do: 'resolve-conflicts', label: 'Resolve conflicts' };
