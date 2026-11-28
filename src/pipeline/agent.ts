@@ -282,6 +282,22 @@ function harnessSelection(
   }) || { model: configuredModel || '', effort: configuredEffort };
 }
 
+/** The variable a "Raise timeout" retry sets: `<stage>:<ms>`, a longer limit for that stage's next agent only. */
+export const RETRY_TIMEOUT_ENV = 'SDLC_RETRY_TIMEOUT';
+const retryTimeoutUsed = new WeakSet<object>();
+/**
+ * The longer limit (ms) the retry asked for <stage>, once per pipeline: the retried stage's first agent gets it, and later
+ * rounds and stages keep the usual limit. Undefined when not asked for, for another stage, or already used.
+ */
+export function takeRetryTimeout(ctx: { env: NodeJS.ProcessEnv }, stage: string): number | undefined {
+  const m = /^([a-z0-9-]+):(\d+)$/.exec(ctx.env[RETRY_TIMEOUT_ENV] || '');
+  if (!m || m[1] !== stage || retryTimeoutUsed.has(ctx)) return undefined;
+  const ms = Number(m[2]);
+  if (!(ms > 0)) return undefined;
+  retryTimeoutUsed.add(ctx);
+  return ms;
+}
+
 /**
  * Runs the agent of <stage>, logged as <name> (<log>/<name>.json, .err and .log). Exits 2 when it was refused an action
  * (recorded in permissions.json), 1 when it failed.
@@ -333,8 +349,10 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
   const before = snapshot(ctx.git);
   let waited = 0;
   let rc: number;
+  const timeoutMs = takeRetryTimeout(ctx, stage);
   for (;;) {
     rc = await ctx.spawnAgent({
+      ...(timeoutMs ? { timeoutMs } : {}),
       command: invocation.command,
       args: invocation.args,
       cwd: ctx.root, env: withOwnCli(ctx, { ...ctx.env, ...flags.env, ...invocation.env }), stdout: `${base}.json`, stderr: `${base}.err`, signal: ctx.signal,
