@@ -46,6 +46,16 @@ describe('attentionFrom', () => {
     expect(out[1]).toMatchObject({ title: 'b failed', body: 'Failed at Implement' });
     expect(out[2]).toMatchObject({ title: 'c is done', body: 'Finished at Finalise' });
   });
+  test('a run you stopped tells you nothing; one stopped from outside says so', () => {
+    const out = attentionFrom({ a: 'running', b: 'running', c: 'running' }, [
+      { slug: 'a', state: 'interrupted', stage: 'implement', stoppedBy: 'you' },
+      { slug: 'b', state: 'interrupted', stage: 'implement', stoppedBy: 'signal' },
+      { slug: 'c', state: 'interrupted', stage: 'review' },
+    ]);
+    expect(out.map(o => o.slug)).toEqual(['b', 'c']);
+    expect(out[0]).toMatchObject({ kind: 'failed', title: 'b stopped', body: 'Killed from outside at Implement' });
+    expect(out[1]).toMatchObject({ title: 'c stopped', body: 'Stopped at Review' });
+  });
   test('a pause without questions just needs you; one question is singular', () => {
     const p = attentionFrom({ a: 'running', b: 'running' }, [{ slug: 'a', state: 'paused', stage: 'plan' }, { slug: 'b', state: 'paused', stage: 'plan', questions: 1, permissions: 2 }]);
     expect(p[0]).toMatchObject({ title: 'a needs you', body: 'Paused at Plan' });

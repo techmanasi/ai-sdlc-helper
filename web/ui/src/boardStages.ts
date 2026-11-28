@@ -54,14 +54,27 @@ export function segmentLabel(seg: Segment): string {
   return `${seg.name} · ${status}`;
 }
 
+/** Who ended an interrupted or stopped run, as its record says (src/runs/records.ts). */
+export type StoppedBy = 'you' | 'signal' | 'gone';
+/** The states of a run that something stopped, as opposed to one whose stage failed. */
+const HALTED = ['interrupted', 'stopped'];
+/** A run you stopped with Stop: nothing failed, so it is neither a failure on the board nor a failure notification. */
+export const stoppedByYou = (r: { state: string; stoppedBy?: StoppedBy }): boolean => HALTED.includes(r.state) && r.stoppedBy === 'you';
+/** A failed stage, or a run stopped by anything but you (a kill from outside, a crash, an older record that does not say). */
+export const needsFixing = (r: { state: string; stoppedBy?: StoppedBy }): boolean =>
+  ['failed', 'refused'].includes(r.state) || (HALTED.includes(r.state) && !stoppedByYou(r));
+const STOPPED_AT: Record<StoppedBy, string> = { you: 'Stopped by you at', signal: 'Killed from outside at', gone: 'Supervisor gone at' };
+const stoppedAt = (name: string, by?: StoppedBy): string => `${(by && STOPPED_AT[by]) || 'Stopped at'} ${name}`;
+
 /**
  * The stage text under the strip on the board row: e.g. "Implement · running", "Failed at Red tests",
  * "Paused before Review". From the record when available, else from status.json's stage. Never invents a stage
  * the record does not name.
  */
-export function boardStageText(r: { state: string; stage: string; stages?: readonly StageMark[] | null }): string {
+export function boardStageText(r: { state: string; stage: string; stages?: readonly StageMark[] | null; stoppedBy?: StoppedBy }): string {
   if (r.state === 'done') return 'All stages done';
   if (r.state === 'not started') return 'Not started';
+  const halted = HALTED.includes(r.state);
 
   const marks = r.stages;
   if (marks?.length) {
@@ -70,6 +83,7 @@ export function boardStageText(r: { state: string; stage: string; stages?: reado
     if (active) {
       const name = active.stage === '6/6 Finalise' ? 'Finalise' : active.stage;
       if (r.state === 'running' && (active.status === 'started' || !active.status)) return `${name} · running`;
+      if (halted) return stoppedAt(name, r.stoppedBy);
       if (r.state === 'paused' || active.status === 'paused') return `Paused before ${name}`;
       if (r.state === 'failed' || active.status === 'failed' || active.status === 'stopped') return `Failed at ${name}`;
     }
@@ -80,7 +94,8 @@ export function boardStageText(r: { state: string; stage: string; stages?: reado
     const name = r.stage === '6/6 Finalise' ? 'Finalise' : r.stage;
     if (r.state === 'running') return `${name} · running`;
     if (r.state === 'paused') return `Paused before ${name}`;
-    if (['failed', 'stopped', 'interrupted', 'refused'].includes(r.state)) return `Failed at ${name}`;
+    if (halted) return stoppedAt(name, r.stoppedBy);
+    if (['failed', 'refused'].includes(r.state)) return `Failed at ${name}`;
   }
 
   return r.state;
