@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptsByRound, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndText, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
+import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptsByRound, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
 import type { AttemptRound, StageRound } from '../web/ui/src/api.js';
 
 const attempt = (over: Partial<AttemptRound> = {}): AttemptRound => ({
@@ -248,6 +248,47 @@ describe('the rounds in the pane', () => {
     expect(roundEndText(round({ cause: 'permission', next: 'pause' }))).toBe('Permission → pause');
     expect(roundEndText(round({ cause: 'limit', next: 'retry' }))).toBe('Limit → retry');
     expect(roundEndText(round({ cause: 'error', next: 'stop' }))).toBe('Error → the run stopped');
+  });
+  test.each([
+    ['resume', 'resumed'], ['retry', 'retried'], ['user', 'you started it again'],
+    ['review', 'review asked for changes'], ['run', 'the run came back to it'],
+  ] as const)('uses the next round started by %s', (startedBy, action) => {
+    const next = round({ startedBy, started: '2026-11-29T01:15:00Z' });
+    expect(roundEndText(round({ cause: 'limit', next: 'retry' }), undefined, next, 2))
+      .toBe(`Limit → ${action} at 01:15 → round 2`);
+  });
+  test('names a switch only when both identities are fully recorded and differ', () => {
+    const current = round({ cause: 'limit', next: 'retry', agent: 'claude', model: 'sonnet' });
+    const next = round({ startedBy: 'retry', agent: 'claude', model: 'sonnet', started: '' });
+    for (const changed of [{ agent: 'codex' }, { model: 'opus' }]) {
+      const later = { ...next, ...changed };
+      expect(roundEndText(current, undefined, later, 2))
+        .toBe(`Limit → switched to ${later.agent} · ${later.model} and retried → round 2`);
+    }
+    expect(roundEndText(current, undefined, next)).toBe('Limit → retried');
+    for (const missing of [{ agent: undefined, model: 'other' }, { agent: 'other', model: undefined }]) {
+      expect(roundEndText({ ...current, ...missing }, undefined, next)).toBe('Limit → retried');
+      expect(roundEndText(current, undefined, { ...next, ...missing })).toBe('Limit → retried');
+    }
+  });
+  test('keeps the recorded cause, stop attribution and distinct outcomes', () => {
+    const next = round({ startedBy: 'resume', started: '2026-11-29T09:40:00Z' });
+    const suffix = ' → resumed at 09:40 → round 3';
+    expect(roundEndText(round({ cause: 'stopped', next: 'stop' }), 'you', next, 3)).toBe('Stopped by you' + suffix);
+    expect(roundEndText(round({ cause: 'questions', next: 'pause' }), undefined, next, 3)).toBe('Questions' + suffix);
+    expect(roundEndText(round({ cause: 'passed', next: 'next-stage' }), undefined, next, 3)).toBe('Passed → next stage' + suffix);
+    expect(roundEndText(round({ cause: 'error', next: 'stop' }), undefined, next, 3)).toBe('Error → the run stopped' + suffix);
+    expect(roundEndText(round({ cause: 'limit', next: 'retry' }), undefined, round(), 3)).toBe('Limit → retry');
+    expect(roundEndText(round({ status: 'completed' }), undefined, next, 3)).toBe('Passed');
+  });
+  test('returns the last non-empty error from attempts in this stage and round', () => {
+    const attempts = [
+      attempt({ stage: 'plan', error: 'first' }), attempt({ stage: 'plan', error: 'last\nline' }),
+      attempt({ stage: 'plan', error: '' }), attempt({ stage: 'plan' }), attempt({ error: 'another stage' }),
+      attempt({ stage: 'plan', at: '2026-11-28T11:00:00Z', error: 'later round' }),
+    ];
+    expect(roundError(round(), 'plan', attempts)).toBe('last\nline');
+    expect(roundError(round(), 'plan', attempts.slice(2))).toBe('');
   });
   test('a round with no cause says how it ended from the end row, and that the reason was not recorded', () => {
     expect(roundEndText(round({ status: 'failed' }))).toBe('Failed · the reason was not recorded (a run from before round records)');
