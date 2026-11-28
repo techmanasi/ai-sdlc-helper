@@ -393,6 +393,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pri); }
 .round-meta { font-size: 12px; font-weight: normal; }
 .round-start, .round-end, .round-answered { margin: 0; font-size: 12px; }
 .round-end { color: var(--tx); }
+.round-error-toggle { align-self: flex-start; }
+.round-error { margin: 0; max-height: 160px; overflow: auto; border: 1px solid var(--fail); background: var(--fail-bg); color: var(--fail); }
 .round-way { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-top: 4px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--fail) 45%, var(--ln)); border-radius: 8px; background: var(--fail-bg); }
 .round-way-cause { margin: 0; color: var(--tx); overflow-wrap: anywhere; }
 /* The stop card takes the kind's tone: neutral for a stop on purpose, never red. */
