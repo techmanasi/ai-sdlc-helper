@@ -115,12 +115,13 @@ describe('tools/UI-automation/sdlc-ui.js', () => {
     const keys = Object.keys(api.SELECTORS);
     for (const name of [
       'permissionPanel', 'permissionAsk', 'denyPermission', 'allowAllAndResume', 'resumeWithout',
-      'waitPanel', 'waitText', 'stopWaiting',
+      'waitPanel', 'waitText', 'waitSince', 'stopWaiting',
     ]) expect(keys).toContain(name);
     expect(api.SELECTORS.waitText).toBe('#wait-text');
+    expect(api.SELECTORS.waitSince).toBe('#wait-since');
     expect(api.SELECTORS.denyPermission).toContain('data-sdlc="deny-permission"');
     expect(api.SELECTORS.stopWaiting).toContain('data-sdlc="stop-waiting"');
-    for (const f of ['permissions', 'denyPermission', 'allowAllAndResume', 'resumeWithout', 'waitPanelText', 'stopWaiting']) {
+    for (const f of ['permissions', 'denyPermission', 'allowAllAndResume', 'resumeWithout', 'waitPanelText', 'waitSinceText', 'stopWaiting']) {
       expect(api.help()).toContain(f);
     }
   });
