@@ -33,6 +33,8 @@ export interface RecoveryView {
   note?: string;
   recovery?: RunView['recovery'];
   attempts?: RunView['attempts'];
+  questions?: RunView['questions'];
+  permissions?: RunView['permissions'];
   tail?: string[];
   /** The item's files (logs/run.out among them when the run wrote one). */
   docs?: string[];
@@ -186,8 +188,12 @@ export function wayOnStage(view: RecoveryView): string {
   return stoppedStageOf(view).key;
 }
 
-/** One button on the stop card: a recovery option, the server's recommended fix, a log to open, or the error to show. */
+/** The action behind a stop-card button. */
 export type CardAction =
+  | { do: 'answer-here'; label: 'Answer here' }
+  | { do: 'accept-all'; label: 'Accept all suggestions' }
+  | { do: 'allow-once'; label: 'Allow once' }
+  | { do: 'resume-without'; label: 'Resume without them' }
   | { do: 'option'; label: string; option: RecoveryOption }
   | { do: 'raise-timeout'; label: 'Raise timeout'; ms: number; stage: string }
   | { do: 'auto'; label: string }
@@ -211,14 +217,34 @@ const CARD_NOTES: Partial<Record<StopKind, string>> = {
   account: 'The run cannot check your balance: retry once the account can run the model.',
 };
 
+/** Questions whose current draft or saved answer is blank, in panel order. */
+export function unansweredQuestions(questions: RunView['questions'], drafts: Record<number, string>) {
+  return questions.filter(q => !(drafts[q.n] ?? q.answer).trim());
+}
+
 /**
- * The card for this stop, or null when it needs no press (running, done, questions and permissions, which have their
- * own panels). The main button is the one way on (wayOn); the others follow the design's list for the kind, each only
- * when a record backs it: Open log with a recorded log, Show error with a recorded attempt error, a later stage only
- * for a stage check.
+ * The card for this stop, or null when it needs no press (running, done). A questions pause offers Answer here, plus
+ * Accept all suggestions only when every question carries one; a permission pause offers Allow once (this run only) or
+ * Resume without them. Every other stop's main button is the one way on (wayOn); the others follow the design's list
+ * for the kind, each only when a record backs it: Open log with a recorded log, Show error with a recorded attempt
+ * error, a later stage only for a stage check.
  */
 export function stopCard(kind: StopKind | null, options: readonly RecoveryOption[], view: RecoveryView): StopCard | null {
   if (!kind || !CARD_STATES.includes(view.state || '')) return null;
+  if (kind === 'questions' && view.state === 'paused' && view.questions?.length) {
+    return {
+      primary: { do: 'answer-here', label: 'Answer here' },
+      more: view.questions.every(q => q.suggested?.trim()) ? [{ do: 'accept-all', label: 'Accept all suggestions' }] : [],
+      note: '',
+    };
+  }
+  if (kind === 'permission' && view.state === 'paused' && view.permissions?.length) {
+    return {
+      primary: { do: 'allow-once', label: 'Allow once' },
+      more: [{ do: 'resume-without', label: 'Resume without them' }],
+      note: '',
+    };
+  }
   const way = wayOn(options, view.recovery, view.state || '');
   if (!way) return null;
   let primary: CardAction = way.from === 'auto' ? { do: 'auto', label: way.label } : { do: 'option', label: way.label, option: way.option };

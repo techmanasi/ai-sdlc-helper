@@ -15,7 +15,7 @@ import { PrCi } from './PrCi';
 import { agentChanged, defaultChoiceLabel, pickProblem } from './stageAgent';
 import { Cli, CopyButton, ErrorBox, GLYPH, Markdown, Panel, Spinner, stateClass, useApp } from './ui';
 import { defaultPick, needsResumeConfirm, resumeCommand, resumeOptions } from './resume';
-import { errorDetailsOf, recoveryOptions, stopCard, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
+import { errorDetailsOf, recoveryOptions, stopCard, unansweredQuestions, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
 import { handoffBlocks, noteError, noteToSend } from './handoff';
 import { isMarkdownPath } from './markdown';
 import { addEnvKey, quickKeys, reviewLimitOptions, setEnvValue } from './env';
@@ -388,7 +388,7 @@ export function Run({ slug }: { slug: string }) {
     output.focus({ preventScroll: true });
     output.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  const unanswered = v.questions.filter(q => !(answers[q.n] !== undefined ? answers[q.n] : q.answer).trim()).length;
+  const unanswered = unansweredQuestions(v.questions, answers);
   // A run with no recorded stage resumes at Spec, named and sent as such: no button starts without saying where.
   const resumeKey = v.resumeFrom || 'spec';
   const startLabel = v.state === 'not started' || v.state === 'refused' ? 'Start' : `Resume from ${STAGES.find(s => s.key === resumeKey)?.name || resumeKey}`;
@@ -421,8 +421,28 @@ export function Run({ slug }: { slug: string }) {
     const from = auto.command.match(/--from (\S+)/)?.[1];
     launch(auto.label, () => startRun(from || v.resumeFrom || undefined, customEnv));
   };
+  const acceptAllSuggestions = () => launch('Accept all suggestions', async () => {
+    const payload: Record<number, string> = {};
+    for (const q of v.questions) payload[q.n] = 'accept';
+    setEnvVar('SDLC_AUTO_ACCEPT', '1');
+    const effectiveEnv = { ...envObj, SDLC_AUTO_ACCEPT: '1' };
+    const r = await api.answers(project, slug, payload, effectiveEnv);
+    setAnswers({});
+    toast(r.resumed ? (r.resumed.ok ? 'All suggestions accepted; the run resumed' : `Suggestions accepted; resume refused: ${r.resumed.err.join(' ')}`) : `Accepted all suggestions (${r.answered} of ${r.total})`);
+    return {};
+  });
   /** A press on the stop card: a later stage asks first, Switch model opens the stage's picks, the rest act at once. */
   const onCardAction = (a: CardAction) => {
+    if (a.do === 'answer-here') {
+      const question = unanswered[0] ?? v.questions[0];
+      const input = document.getElementById(`q${question.n}`);
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (a.do === 'accept-all') { acceptAllSuggestions(); return; }
+    if (a.do === 'allow-once') { decideAndResume(a.label, 'all', 'allow'); return; }
+    if (a.do === 'resume-without') { decideAndResume(a.label, 'all', 'deny'); return; }
     if (a.do === 'raise-timeout') {
       // Sent with this retry only, never saved: the retried stage's next agent gets the longer limit, later ones the usual.
       launch(a.label, () => startRun(a.stage, { ...envObj, SDLC_RETRY_TIMEOUT: `${a.stage}:${a.ms}` }));
@@ -449,10 +469,10 @@ export function Run({ slug }: { slug: string }) {
       <div class="row stop-card-actions" style={{ gap: '8px', flexWrap: 'wrap' }}>
         <button class="btn btn-p" type="button" id="way-on-button" disabled={!!busy} onClick={() => onCardAction(card.primary)}>{busy === card.primary.label ? <Spinner /> : null} {card.primary.label}</button>
         {card.more.map(a => (
-          <button class="btn stop-card-more" type="button" key={a.label} disabled={!!busy && a.do === 'option'}
+          <button class="btn stop-card-more" type="button" key={a.label} disabled={!!busy && (a.do === 'option' || a.do === 'accept-all' || a.do === 'resume-without')}
             aria-expanded={a.do === 'details' ? cardErrorOpen : a.do === 'option' && a.option.action === 'switch-model' ? cardSwitch === a.option.stage : undefined}
             aria-controls={a.do === 'details' ? 'stop-card-error' : undefined}
-            onClick={() => onCardAction(a)}>{a.do === 'details' && cardErrorOpen ? 'Hide error' : a.label}</button>
+            onClick={() => onCardAction(a)}>{busy === a.label && <Spinner />} {a.do === 'details' && cardErrorOpen ? 'Hide error' : a.label}</button>
         ))}
       </div>
       {cardSwitch && (
@@ -987,18 +1007,9 @@ export function Run({ slug }: { slug: string }) {
                     setAnswers({});
                     toast(r.resumed ? (r.resumed.ok ? 'Answers saved; the run resumed' : `Answers saved; resume refused: ${r.resumed.err.join(' ')}`) : `Saved ${r.answered} of ${r.total} answers`);
                     return {};
-                  })}>{busy === 'Answers' ? <><Spinner /> Saving…</> : (unanswered ? 'Save answers' : 'Submit answers and resume')}</button>
-                  <button class="btn" type="button" disabled={!!busy} onClick={() => launch('Auto-accept', async () => {
-                    const payload: Record<number, string> = {};
-                    for (const q of v.questions) payload[q.n] = 'accept';
-                    setEnvVar('SDLC_AUTO_ACCEPT', '1');
-                    const effectiveEnv = { ...envObj, SDLC_AUTO_ACCEPT: '1' };
-                    const r = await api.answers(project, slug, payload, effectiveEnv);
-                    setAnswers({});
-                    toast(r.resumed ? (r.resumed.ok ? 'All suggestions accepted; the run resumed' : `Suggestions accepted; resume refused: ${r.resumed.err.join(' ')}`) : `Accepted all suggestions (${r.answered} of ${r.total})`);
-                    return {};
-                  })}>{busy === 'Auto-accept' ? <><Spinner /> Resuming…</> : 'Auto-accept all suggestions and resume'}</button>
-                  <span class="small muted">{v.questions.length - unanswered} of {v.questions.length} answered · the run resumes once every question has an answer</span>
+                  })}>{busy === 'Answers' ? <><Spinner /> Saving…</> : (unanswered.length ? 'Save answers' : 'Submit answers and resume')}</button>
+                  <button class="btn" type="button" disabled={!!busy} onClick={acceptAllSuggestions}>{busy === 'Accept all suggestions' ? <><Spinner /> Resuming…</> : 'Auto-accept all suggestions and resume'}</button>
+                  <span class="small muted">{v.questions.length - unanswered.length} of {v.questions.length} answered · the run resumes once every question has an answer</span>
                 </div>
               </div>
             </Panel>

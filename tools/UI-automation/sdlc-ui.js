@@ -500,9 +500,9 @@
       note: text($(SELECTORS.stopCardNote, r)),
     };
   }
-  /** Presses one of the stop card's other buttons by its label (Switch model, Open log, Show error, Resume at …). */
+  /** Presses a primary or secondary stop-card button by its label. */
   async function stopCardAction(label) {
-    const all = $$(SELECTORS.stopCardMore);
+    const all = $$(`${SELECTORS.wayOnButton}, ${SELECTORS.stopCardMore}`);
     const b = all.find(e => text(e) === label);
     if (!b) throw new Error(`sdlcUI.stopCardAction: no "${label}" on the stop card; it has: ${all.map(text).join(', ')}`);
     if (b.disabled) throw new Error('sdlcUI.stopCardAction: the button is disabled');
