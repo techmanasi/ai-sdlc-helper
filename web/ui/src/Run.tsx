@@ -7,7 +7,7 @@ import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
 import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from './stages';
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
-import { answeredBetween, backBar, followNote, followedStage, phoneOpens, pickRound, prBadge, roundEndText, roundStartText, roundsOf, shownStage, waitsFor, type StoppedBy } from './stagePane';
+import { answeredBetween, backBar, followNote, followedStage, phoneOpens, pickRound, prBadge, roundEndText, roundHeaderParts, roundStartTone, roundStartText, roundsOf, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
@@ -917,6 +917,7 @@ export function Run({ slug }: { slug: string }) {
                   {rounds.length === 0 && wayOnBlock(s.key)}
                   <div class="round-list">
                    {rounds.map((r, idx) => {
+                     const meta = roundHeaderParts(r, s.key, v.attempts ?? [], Date.now()).join(' · ');
                      const start = roundStartText(r);
                      const end = roundEndText(r, idx === rounds.length - 1 ? stoppedBy : undefined);
                      // Between rounds: only an answer time the earlier round actually recorded. The run does not
@@ -926,8 +927,8 @@ export function Run({ slug }: { slug: string }) {
                        <div class="round-entry" key={`${idx}-${r.started}`}>
                          {answered && <p class="round-answered small">{answered}</p>}
                          <section class={`round-section ${idx + 1 === roundNo ? 'round-current' : ''}`} aria-label={`Round ${idx + 1}`}>
-                           <h4 class="round-heading">Round {idx + 1}</h4>
-                           {start && <p class="round-start small muted">{start}</p>}
+                           <h4 class="round-heading">Round {idx + 1}{meta && <> · <span class="round-meta muted">{meta}</span></>}</h4>
+                           {start && <p class={`round-start small ${roundStartTone(r)}`}>{start}</p>}
                            <StepList round={r} state={idx + 1 === roundNo && latest ? st : 'done'} plan={idx + 1 === roundNo ? plan : []} updated={v.updated} />
                            {end && <p class="round-end small">{end}</p>}
                            {idx === rounds.length - 1 && wayOnBlock(s.key)}
