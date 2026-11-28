@@ -69,6 +69,10 @@
     stopWaiting: '[data-sdlc="stop-waiting"]',
     wayOn: '#way-on',
     wayOnButton: '#way-on-button',
+    stopCardKind: '#stop-card-kind',
+    stopCardMore: '.stop-card-more',
+    stopCardNote: '#stop-card-note',
+    stopCardConfirm: '#stop-card-confirm',
     discardedStage: '#discarded-stage',
     panel: 'section.pn',
     panelHead: '.ph h2',
@@ -474,11 +478,27 @@
     });
   }
   function answer(n, value) { return setValue($(`#q${n}`), value); }
-  /** The one way on a stopped run, under the stopped stage's last round: the cause and the button's label. */
+  /** The stop card under the stopped stage's last round: its kind, the cause, the main button, the other buttons, the note. */
   function recovery() {
     const r = $(SELECTORS.wayOn);
     if (!r) return null;
-    return { cause: text($(SELECTORS.stopCause, r)).slice(0, 800), button: text($(SELECTORS.wayOnButton, r)) };
+    return {
+      kind: text($(SELECTORS.stopCardKind, r)),
+      cause: text($(SELECTORS.stopCause, r)).slice(0, 800),
+      button: text($(SELECTORS.wayOnButton, r)),
+      more: $$(SELECTORS.stopCardMore, r).map(text),
+      note: text($(SELECTORS.stopCardNote, r)),
+    };
+  }
+  /** Presses one of the stop card's other buttons by its label (Switch model, Open log, Show error, Resume at …). */
+  async function stopCardAction(label) {
+    const all = $$(SELECTORS.stopCardMore);
+    const b = all.find(e => text(e) === label);
+    if (!b) throw new Error(`sdlcUI.stopCardAction: no "${label}" on the stop card; it has: ${all.map(text).join(', ')}`);
+    if (b.disabled) throw new Error('sdlcUI.stopCardAction: the button is disabled');
+    b.click();
+    await sleep(50);
+    return label;
   }
   /** Presses the one way on (open the stopped stage first, so its last round is in view). */
   async function wayOn() {
@@ -825,7 +845,7 @@
     board, boardShow, boardFilter, pick, rowAction,
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
-    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, rounds, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, openDoc, closeDialog,
+    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, rounds, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, openDoc, closeDialog,
     permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, stopWaiting,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,

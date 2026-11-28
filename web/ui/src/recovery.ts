@@ -34,6 +34,8 @@ export interface RecoveryView {
   recovery?: RunView['recovery'];
   attempts?: RunView['attempts'];
   tail?: string[];
+  /** The item's files (logs/run.out among them when the run wrote one). */
+  docs?: string[];
 }
 
 /** The stages of a stop that need a way on. Questions and permissions have their own controls on the run page. */
@@ -173,4 +175,58 @@ export function wayOn(options: readonly RecoveryOption[], recovery: RecoveryView
 /** The stage the way on belongs under: the one the record names, matched by name or key. */
 export function wayOnStage(view: RecoveryView): string {
   return stoppedStageOf(view).key;
+}
+
+/** One button on the stop card: a recovery option, the server's recommended fix, a log to open, or the error to show. */
+export type CardAction =
+  | { do: 'option'; label: string; option: RecoveryOption }
+  | { do: 'auto'; label: string }
+  | { do: 'open-log'; label: string; path: string }
+  | { do: 'details'; label: string };
+
+/** The stop card under the stopped round: one main way on, the other ways the kind offers, and a note when one is true. */
+export interface StopCard {
+  primary: CardAction;
+  more: CardAction[];
+  note: string;
+}
+
+/** The states a stop card is shown for: every stop that needs a press to go on. */
+const CARD_STATES = ['paused', 'failed', 'refused', 'stopped', 'interrupted'];
+
+/** The notes the design gives each kind, kept only where the run page makes them true. */
+const CARD_NOTES: Partial<Record<StopKind, string>> = {
+  stopped: 'Nothing to fix: it resumes on the same branch.',
+  'stage-check': 'Skipping ahead is a bailout, behind a confirmation.',
+  account: 'The run cannot check your balance: retry once the account can run the model.',
+};
+
+/**
+ * The card for this stop, or null when it needs no press (running, done, questions and permissions, which have their
+ * own panels). The main button is the one way on (wayOn); the others follow the design's list for the kind, each only
+ * when a record backs it: Open log with a recorded log, Show error with a recorded attempt error, a later stage only
+ * for a stage check.
+ */
+export function stopCard(kind: StopKind | null, options: readonly RecoveryOption[], view: RecoveryView): StopCard | null {
+  if (!kind || !CARD_STATES.includes(view.state || '')) return null;
+  const way = wayOn(options, view.recovery, view.state || '');
+  if (!way) return null;
+  let primary: CardAction = way.from === 'auto' ? { do: 'auto', label: way.label } : { do: 'option', label: way.label, option: way.option };
+  if (kind === 'stopped' && primary.do === 'option' && primary.option.action === 'resume') primary = { ...primary, label: 'Resume where it stopped' };
+
+  const more: CardAction[] = [];
+  const byId = (id: string) => options.find(o => o.id === id);
+  const resume = byId('resume');
+  if (resume && !(primary.do === 'option' && primary.option === resume)) more.push({ do: 'option', label: resume.label, option: resume });
+  const switchModel = byId('switch-model');
+  if (switchModel) more.push({ do: 'option', label: switchModel.label, option: switchModel });
+  if (kind === 'process' || kind === 'stage-check') {
+    const failed = [...(view.attempts || [])].reverse().find(a => (a.error || '').trim());
+    const log = failed?.log ? `logs/${failed.log}` : (view.docs || []).includes('logs/run.out') ? 'logs/run.out' : '';
+    if (log) more.push({ do: 'open-log', label: 'Open log', path: log });
+    if (failed) more.push({ do: 'details', label: kind === 'stage-check' ? 'Open details' : 'Show error' });
+  }
+  const later = byId('resume-at');
+  if (later && kind === 'stage-check') more.push({ do: 'option', label: later.label, option: later });
+  return { primary, more, note: CARD_NOTES[kind] || '' };
 }
