@@ -9,7 +9,7 @@ import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
 import { answeredBetween, backBar, followNote, followedStage, phoneOpens, pickRound, prBadge, roundEndText, roundStartText, roundsOf, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
-import { waitText } from './waitPanel';
+import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
 import { PrCi } from './PrCi';
 import { agentChanged, defaultChoiceLabel, pickProblem } from './stageAgent';
@@ -1044,22 +1044,26 @@ export function Run({ slug }: { slug: string }) {
             </Panel>
           )}
 
-          {v.wait && v.state === 'running' && (
-            <div class="wait-panel">
-              <Panel title={<span class="s-paused" id="wait-text">{waitText(v.wait)}</span>} extra={<span class="mono small muted">status.json · wait</span>}>
-                <div class="pb col" style={{ gap: '10px' }}>
-                  <p class="small muted" style={{ margin: 0 }}>Stop waiting ends the wait and pauses the run; resume when you are ready.</p>
-                  <div class="row">
-                    <button class="btn btn-s btn-d" data-sdlc="stop-waiting" type="button" disabled={!!busy} onClick={() => launch('Stop waiting', async () => {
-                      const r = await api.stopWait(project, slug);
-                      toast('Stop waiting: the run will pause at its next check');
-                      return r;
-                    })}>{busy === 'Stop waiting' ? <><Spinner /> Stopping wait…</> : 'Stop waiting'}</button>
+          {v.wait && v.state === 'running' && (() => {
+            const sinceText = waitedText(v.wait, Date.now());
+            return (
+              <div class="wait-panel">
+                <Panel title={<span class="s-paused" id="wait-text">{waitText(v.wait)}</span>} extra={<span class="mono small muted">status.json · wait</span>}>
+                  <div class="pb col" style={{ gap: '10px' }}>
+                    {sinceText && <p class="small muted" id="wait-since" style={{ margin: 0 }}>{sinceText}</p>}
+                    <p class="small muted" style={{ margin: 0 }}>Stop waiting ends the wait and pauses the run; resume when you are ready.</p>
+                    <div class="row">
+                      <button class="btn btn-s btn-d" data-sdlc="stop-waiting" type="button" disabled={!!busy} onClick={() => launch('Stop waiting', async () => {
+                        const r = await api.stopWait(project, slug);
+                        toast('Stop waiting: the run will pause at its next check');
+                        return r;
+                      })}>{busy === 'Stop waiting' ? <><Spinner /> Stopping wait…</> : 'Stop waiting'}</button>
+                    </div>
                   </div>
-                </div>
-              </Panel>
-            </div>
-          )}
+                </Panel>
+              </div>
+            );
+          })()}
 
           {v.state === 'paused' && !v.questions.length && !v.permissions.length && (
             <div class="banner">Paused at {v.stage || 'the start'} with nothing left to answer or decide: press {startLabel} to continue.</div>
