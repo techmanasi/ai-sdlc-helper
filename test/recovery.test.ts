@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { RunView } from '../web/ui/src/api.js';
 import {
-  billingUrlOf, errorDetailsOf, recoveryCliLine, recoveryOptions, stopCard, timeoutOf, wayOn, wayOnStage,
+  billingUrlOf, errorDetailsOf, recoveryCliLine, recoveryOptions, stopCard, timeoutOf, unansweredQuestions, wayOn, wayOnStage,
   type RecoveryOption,
 } from '../web/ui/src/recovery.js';
 import { stopKind } from '../web/ui/src/stopKind.js';
@@ -187,9 +187,46 @@ describe('the stop card: one main way on and the kind\'s other ways', () => {
     expect(c.more.map(a => a.label)).toEqual(['Retry Implement', 'Switch model']);
   });
 
-  test('no card while the run runs, is done, or waits on its own questions', () => {
+  test('no card while the run runs or is done', () => {
     expect(cardOf(view({ state: 'running' }))).toBeNull();
     expect(cardOf(view({ state: 'done' }))).toBeNull();
-    expect(cardOf(view({ state: 'paused', questions: [{ n: 1, title: 'TTL', body: '', suggested: '', answer: '' }] }))).toBeNull();
+  });
+
+  const question = { n: 1, title: 'TTL', body: '', suggested: 'One hour', answer: '' };
+  const second = { ...question, n: 2, title: 'Retries', suggested: 'Three' };
+
+  test('a questions pause offers to accept all when every question has a suggestion', () => {
+    expect(cardOf(view({ state: 'paused', questions: [question, second] }))).toEqual({
+      primary: { do: 'answer-here', label: 'Answer here' },
+      more: [{ do: 'accept-all', label: 'Accept all suggestions' }],
+      note: '',
+    });
+  });
+
+  test.each(['', '  '])('a blank suggestion leaves only Answer here', suggested => {
+    expect(labels(view({ state: 'paused', questions: [question, { ...second, suggested }] }))).toEqual(['Answer here']);
+  });
+
+  test('a questions card requires a pause and at least one question', () => {
+    expect(stopCard('questions', [], view({ state: 'failed', questions: [question] }))).toBeNull();
+    expect(stopCard('questions', [], view({ state: 'paused' }))).toBeNull();
+  });
+
+  test('unanswered questions use current drafts before saved answers', () => {
+    const questions = [question, { ...second, answer: 'Saved' }];
+    expect(unansweredQuestions(questions, {})).toEqual([question]);
+    expect(unansweredQuestions(questions, { 1: 'Draft', 2: ' ' })).toEqual([questions[1]]);
+    expect(unansweredQuestions(questions, { 1: 'Draft' })).toEqual([]);
+  });
+
+  test('a permission pause offers a run-only allowance or resuming without the refused actions', () => {
+    const permissions = [{ stage: 'Spec', tool: 'bash', detail: 'curl', rule: 'curl', protected: false }];
+    expect(cardOf(view({ state: 'paused', permissions }))).toEqual({
+      primary: { do: 'allow-once', label: 'Allow once' },
+      more: [{ do: 'resume-without', label: 'Resume without them' }],
+      note: '',
+    });
+    expect(stopCard('permission', [], view({ state: 'failed', permissions }))).toBeNull();
+    expect(stopCard('permission', [], view({ state: 'paused' }))).toBeNull();
   });
 });
