@@ -39,7 +39,7 @@ export function StateTag({ state }: { state: ViewState }) {
 /** A control the engine cannot back yet: the request it waits on, from docs/web-ui.md. */
 export const Future = ({ id }: { id: string }) => <span class="tag fut" title={`Not built yet (engine request ${id}, docs/web-ui.md)`}>Soon</span>;
 
-async function copy(text: string): Promise<boolean> {
+export async function copy(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 

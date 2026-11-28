@@ -31,6 +31,9 @@ export interface RecoveryView {
   redCommit?: string;
   testIssues?: string | null;
   note?: string;
+  pr?: RunView['pr'];
+  prState?: RunView['prState'];
+  prConflicts?: RunView['prConflicts'];
   recovery?: RunView['recovery'];
   attempts?: RunView['attempts'];
   questions?: RunView['questions'];
@@ -188,6 +191,10 @@ export function wayOnStage(view: RecoveryView): string {
   return stoppedStageOf(view).key;
 }
 
+export function isResumeCommand(command: string): boolean {
+  return /(?:^|\s)--from\s+\S+/.test(command) || command.includes(' permit ');
+}
+
 /** The action behind a stop-card button. */
 export type CardAction =
   | { do: 'answer-here'; label: 'Answer here' }
@@ -197,6 +204,8 @@ export type CardAction =
   | { do: 'option'; label: string; option: RecoveryOption }
   | { do: 'raise-timeout'; label: 'Raise timeout'; ms: number; stage: string }
   | { do: 'auto'; label: string }
+  | { do: 'resolve-conflicts'; label: 'Resolve conflicts' }
+  | { do: 'copy-fix'; label: string; command: string }
   | { do: 'open-log'; label: string; path: string }
   | { do: 'details'; label: string };
 
@@ -273,5 +282,17 @@ export function stopCard(kind: StopKind | null, options: readonly RecoveryOption
       note: `Retries with a ${Math.ceil(ms / 60000)} min timeout (was ${Math.ceil(timeout / 60000)} min).`,
     };
   }
-  return { primary, more, note: CARD_NOTES[kind] || '' };
+  let note = CARD_NOTES[kind] || '';
+  if (kind === 'repository') {
+    const auto = view.recovery?.autoAction;
+    if (auto && !isResumeCommand(auto.command)) {
+      if (primary.do === 'option' && primary.option === resume) more.unshift(primary);
+      primary = { do: 'copy-fix', label: auto.label, command: auto.command };
+      note = `Run this in the run's worktree, then resume: ${auto.command}`;
+    } else if (!auto && view.pr && view.prState !== 'MERGED' && view.prConflicts === 'conflicting') {
+      more.unshift(primary);
+      primary = { do: 'resolve-conflicts', label: 'Resolve conflicts' };
+    }
+  }
+  return { primary, more, note };
 }
