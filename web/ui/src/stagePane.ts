@@ -248,6 +248,24 @@ export function roundAttempts(round: StageRound, stageKey: string, attempts: rea
   });
 }
 
+export type NumberedAttempt = { attempt: AttemptRound; n: number };
+
+export function attemptsByRound(rounds: readonly StageRound[], attempts: readonly AttemptRound[]) {
+  const perRound: NumberedAttempt[][] = rounds.map(() => []);
+  const loose: NumberedAttempt[] = [];
+  const owners = new Map<AttemptRound, NumberedAttempt[]>();
+  rounds.forEach((round, index) => {
+    for (const attempt of roundAttempts(round, 'implement', attempts)) {
+      // A shared boundary cannot identify which round ran the attempt.
+      owners.set(attempt, owners.has(attempt) ? loose : perRound[index]);
+    }
+  });
+  attempts.forEach((attempt, index) => {
+    if (attempt.stage === 'implement') (owners.get(attempt) ?? loose).push({ attempt, n: index + 1 });
+  });
+  return { perRound, loose };
+}
+
 /** The summed cost the attempts recorded; null when none recorded one. */
 export function roundCostUsd(attempts: readonly AttemptRound[]): number | null {
   let total: number | null = null;

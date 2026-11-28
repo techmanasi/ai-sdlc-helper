@@ -7,7 +7,7 @@ import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
 import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from './stages';
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
-import { agentNote, answeredBetween, backBar, followNote, followedStage, phoneOpens, pickRound, prBadge, roundEndText, roundHeaderParts, roundStartTone, roundStartText, roundsOf, shownStage, waitsFor, type StoppedBy } from './stagePane';
+import { agentNote, answeredBetween, attemptsByRound, backBar, followedStage, followNote, phoneOpens, pickRound, prBadge, roundEndText, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
@@ -835,6 +835,7 @@ export function Run({ slug }: { slug: string }) {
               const span = spanOf(s.name);
               const rounds = roundsOf(span);
               const previousAgent = agentNote(rounds, v.attempts ?? [], s.key);
+              const grouped = s.key === 'implement' ? attemptsByRound(span?.rounds ?? [], implementAttempts) : undefined;
               const roundNo = pickRound(rounds, pickedRound);
               const round = rounds[roundNo - 1];
               const latest = roundNo === rounds.length;
@@ -917,13 +918,14 @@ export function Run({ slug }: { slug: string }) {
                   {s.name === 'Finalise' && v.deniedPermissions && v.deniedPermissions.length > 0 && <span class="small s-failed">{v.deniedPermissions.length} denied</span>}
                  </div>
                  <div class="pane-steps">
-                  <h3 class="eyebrow">{st === 'pending' ? 'Steps · not started' : `Steps · round ${roundNo}`}{round?.started ? ` · started ${round.started.slice(11, 16)}` : ''}</h3>
+                  <h3 class="eyebrow">{grouped?.perRound.some(items => items.length) ? 'Rounds and attempts · newest last' : <>{st === 'pending' ? 'Steps · not started' : `Steps · round ${roundNo}`}{round?.started ? ` · started ${round.started.slice(11, 16)}` : ''}</>}</h3>
                   {waits.length > 0 && <p class="small muted pane-waits">Starts after {waits.join(' and ')}</p>}
                   <RoundChips count={rounds.length} picked={roundNo} onPick={setPickedRound} />
                   {rounds.length === 0 && <StepList state={latest ? st : 'done'} plan={plan} updated={v.updated} />}
                   {rounds.length === 0 && wayOnBlock(s.key)}
                   <div class="round-list">
                    {rounds.map((r, idx) => {
+                     const items = grouped?.perRound[idx];
                      const meta = roundHeaderParts(r, s.key, v.attempts ?? [], Date.now()).join(' · ');
                      const start = roundStartText(r);
                      const end = roundEndText(r, idx === rounds.length - 1 ? stoppedBy : undefined);
@@ -937,6 +939,7 @@ export function Run({ slug }: { slug: string }) {
                            <h4 class="round-heading">Round {idx + 1}{meta && <> · <span class="round-meta muted">{meta}</span></>}</h4>
                            {start && <p class={`round-start small ${roundStartTone(r)}`}>{start}</p>}
                            <StepList round={r} state={idx + 1 === roundNo && latest ? st : 'done'} plan={idx + 1 === roundNo ? plan : []} updated={v.updated} />
+                           {items && items.length > 0 && <AttemptRows items={items} max={attemptMax} label={`Round ${idx + 1} attempts`} onOpenLog={log => openFile(`logs/${log}`)} />}
                            {end && <p class="round-end small">{end}</p>}
                            {idx === rounds.length - 1 && wayOnBlock(s.key)}
                          </section>
@@ -944,9 +947,9 @@ export function Run({ slug }: { slug: string }) {
                      );
                    })}
                   </div>
-                  {s.key === 'implement' && implementAttempts.length > 0 && <>
+                  {grouped && grouped.loose.length > 0 && <>
                     <h3 class="eyebrow attempt-eyebrow">Attempts{attemptMax ? ` · ${implementAttempts.length} of ${attemptMax}` : ''}</h3>
-                    <AttemptRows attempts={implementAttempts} max={attemptMax} onOpenLog={log => openFile(`logs/${log}`)} />
+                    <AttemptRows items={grouped.loose} max={attemptMax} onOpenLog={log => openFile(`logs/${log}`)} />
                   </>}
                   {(plan?.length || round?.steps.length) ? <p class="small muted pane-foot">A pill appears when its step starts. The running one counts up; the others keep their final time.</p> : null}
                   {s.key === 'red-tests' && <><h3 class="eyebrow test-lock-eyebrow" style={{ marginTop: '14px' }}>TEST LOCK</h3><LockDetail lock={lock} open={lockOpen} /></>}
