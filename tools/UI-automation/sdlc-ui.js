@@ -93,6 +93,7 @@
     tileMarkGroup: '.tile-mark-group',
     agentNote: '#agent-note',
     tileMarks: '.tile-marks',
+    tileMarksFolded: '.tile-marks-folded',
     tileMark: '.tile-mark',
     tilePr: '.tile-pr',
     tileEdit: '.tile-edit',

@@ -202,6 +202,15 @@ export function attemptGroups(rounds: readonly StageRound[], attempts: readonly 
   return groups;
 }
 
+/**
+ * The groups a tile has room for: the newest `keep`, with the count of older rounds folded into one "+N" chip, so a
+ * stage with many rounds keeps its marks inside the tile. The tile's label still names every round.
+ */
+export function shownGroups<T>(groups: readonly T[], keep = 5): { folded: number; shown: T[] } {
+  if (groups.length <= keep) return { folded: 0, shown: [...groups] };
+  return { folded: groups.length - keep, shown: groups.slice(-keep) };
+}
+
 export function attemptGroupsLabel(groups: readonly AttemptGroup[], roundCount: number): string {
   return groups.map((group, i) => {
     const recorded = group.marks.filter(m => m.tone !== 'idle');

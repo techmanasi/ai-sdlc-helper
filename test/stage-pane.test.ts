@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptDuration, attemptPills, attemptRowDetails, attemptSteps, attemptsByRound, beforeAttemptPlan, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, findingsDoc, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndKind, roundEndParts, roundQuestions, roundLost, roundMoneyText, roundTokens, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
+import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptDuration, attemptPills, attemptRowDetails, attemptSteps, attemptsByRound, beforeAttemptPlan, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, findingsDoc, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndKind, roundEndParts, roundQuestions, roundLost, roundMoneyText, roundTokens, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownGroups, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
 import type { AttemptRound, StageRound, StepSpan } from '../web/ui/src/api.js';
 
 const attempt = (over: Partial<AttemptRound> = {}): AttemptRound => ({
@@ -555,5 +555,17 @@ describe('Implement attempt steps', () => {
     expect(attemptDuration(failed, first, 231000)).toBe(190);
     expect(attemptDuration(failed, first, 231000, at(203))).toBe(200);
     expect(attemptDuration(failed, [], 231000)).toBeNull();
+  });
+});
+
+describe('Implement tile marks', () => {
+  const round = (extra: Partial<StageRound> = {}): StageRound => ({ started: '2026-11-28T10:00:00Z', ended: '2026-11-28T10:01:00Z', steps: [], ...extra });
+  test('a stage with many rounds shows the newest five and folds the rest into a count', () => {
+    const rounds = Array.from({ length: 11 }, (_, i) => round({ cause: 'error', started: `2026-11-28T1${i % 10}:00:00Z` }));
+    const groups = attemptGroups(rounds, [], 4);
+    const { folded, shown } = shownGroups(groups);
+    expect(folded).toBe(6);
+    expect(shown).toEqual(groups.slice(6));
+    expect(shownGroups(groups.slice(0, 5))).toEqual({ folded: 0, shown: groups.slice(0, 5) });
   });
 });
