@@ -3,7 +3,7 @@
 //
 // Every kind comes from a record the server already returns. Nothing here is guessed: a run whose records name no kind
 // is a Process, and a run that has not stopped shows no kind at all.
-import type { RunView } from './api.js';
+import type { RunView, StageRound } from './api.js';
 
 /** The nine kinds of stop a run can have. */
 export type StopKind =
@@ -150,6 +150,15 @@ function actionsOf(v: RunView, kind: StopKind, unanswered: number): StopKindActi
  * Where more than one kind fits, the first of them in this order wins: Questions, Permission, Account, Waiting,
  * Stopped by you (only when Stop ended it), Repository, Stage check, Loop, Process.
  */
+/** The run's most recent stage round, across every stage, by its start time. */
+function latestRound(v: RunView): StageRound | undefined {
+  let best: StageRound | undefined;
+  for (const span of v.timeline?.stages ?? []) {
+    for (const r of span.rounds ?? []) if (!best || (r.started || '') >= (best.started || '')) best = r;
+  }
+  return best;
+}
+
 export function stopKind(v: RunView): StopKindView | null {
   if (!v || !STOPPED.includes(v.state as (typeof STOPPED)[number])) return null;
 
@@ -196,6 +205,13 @@ export function stopKind(v: RunView): StopKindView | null {
 
   // 3. Account: the failure text says the account, not the code, is the problem.
   if (recovery?.kind === 'account') return build('account');
+
+  // 3b. Account, from the round record: the run's latest round ended on a usage limit. Checked before Stage check,
+  // since Implement's tests fail by design while it runs; the round's recorded error is the cause.
+  const lastRound = latestRound(v);
+  if (lastRound?.cause === 'limit' && v.state !== 'interrupted' && v.state !== 'stopped' && !(note && WAIT_NOTE.test(note))) {
+    return build('account', lastRound.error || causeOf());
+  }
 
   // 4. Waiting: the status note says the run waits for a limit to reset.
   if (note && WAIT_NOTE.test(note)) return build('waiting', note);
