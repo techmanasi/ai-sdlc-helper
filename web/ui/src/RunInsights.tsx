@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { AttemptRound, LockOpen, LockView, RunView, StageRound, StepSpan, Timeline, UsageTotals } from './api';
 import { cacheShare, costCell, costModeShown, costNotes, durationText, hasUsage, lockSentence, openSentence, readCostMode, saveCostMode, tileCostText, tileLine, tokensText, usageText, type CostMode, type TileState, totalCells } from './insights';
-import { attemptGroups, attemptGroupsLabel, attemptRowDetails, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, stepPills, type AttemptGroup, type AttemptMark, type NumberedAttempt } from './stagePane';
+import { attemptGroups, attemptGroupsLabel, attemptRowDetails, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, shownGroups, stepPills, type AttemptGroup, type AttemptMark, type NumberedAttempt } from './stagePane';
 import { popoverPosition } from './stageAgent';
 import { CopyButton, Panel, Spinner } from './ui';
 
@@ -47,9 +47,11 @@ function RoundMarks({ rounds, label }: { rounds: readonly StageRound[]; label: s
 /** Implement attempts and the recorded end of each round share a group. */
 function AttemptMarks({ groups, label }: { groups: AttemptGroup[]; label: string }) {
   const mark = (m: AttemptMark) => <span class={`tile-mark mark-${m.tone}`} aria-hidden="true">{ATTEMPT_GLYPH[m.tone]}</span>;
+  const { folded, shown } = shownGroups(groups);
   return (
     <span class="tile-marks" role="img" aria-label={label} title={label}>
-      {groups.map(group => <span class="tile-mark-group">
+      {folded > 0 && <span class="tile-mark-group tile-marks-folded" aria-hidden="true">+{folded}</span>}
+      {shown.map(group => <span class="tile-mark-group">
         {group.marks.filter(m => m.tone !== 'idle').map(mark)}
         {group.end && <span class={`tile-mark tile-mark-end mark-${group.end}`} aria-hidden="true">{MARK_GLYPH[group.end]}</span>}
         {group.marks.filter(m => m.tone === 'idle').map(mark)}
