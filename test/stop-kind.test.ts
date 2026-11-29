@@ -69,6 +69,29 @@ describe('the kind of stop a run is in', () => {
     expect(k.actions.map(a => a.verb)).toEqual(['retry', 'resume']);
   });
 
+  test('Account: a round that ended on a usage limit, even while Implement\'s tests fail', () => {
+    const round = (started: string, over: object) => ({ started, ended: started, steps: [], ...over });
+    const timeline = (rounds: object[]) => ({ stages: [{ stage: 'Implement', started: '', ended: null, passes: 1, steps: [], rounds, usage: {} }] });
+    const limit = 'agent check: agy · gemini hit the usage limit before the tests ran: Resets in 100h.';
+    const k = stopKind(view({
+      state: 'failed',
+      tests: { passed: 3, failed: 4 } as never,
+      recovery: { stage: 'Implement', diagnosis: '4 tests failing' },
+      timeline: timeline([round('2026-11-29T18:00:00', { cause: 'error' }), round('2026-11-29T19:40:00', { cause: 'limit', error: limit })]) as never,
+    })) as StopKindView;
+    expect(k.kind).toBe('account');
+    expect(k.cause).toBe(limit);
+    expect(k.actions.map(a => a.verb)).toEqual(['retry', 'resume']);
+    // An earlier limit does not decide a later stop: the latest round's cause does.
+    const later = stopKind(view({
+      state: 'failed', tests: { passed: 3, failed: 4 } as never,
+      timeline: timeline([round('2026-11-29T18:00:00', { cause: 'limit' }), round('2026-11-29T19:40:00', { cause: 'check-failed' })]) as never,
+    })) as StopKindView;
+    expect(later.kind).toBe('stage-check');
+    // Stopped by you stays Stopped by you.
+    expect(kindOf(view({ state: 'interrupted', record: { stoppedBy: 'you' } as never, timeline: timeline([round('2026-11-29T19:40:00', { cause: 'limit' })]) as never }))).toBe('stopped');
+  });
+
   test('Waiting: the status note says the run waits for a limit to reset', () => {
     const k = stopKind(view({
       state: 'paused',
