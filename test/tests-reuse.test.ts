@@ -158,6 +158,49 @@ describe('a test result is reused while the code is unchanged', () => {
     expect(errors.split(`read baseline ${broken.id}.json`)).toHaveLength(2);
     expect(r.out.join('\n')).toContain('WARNING:');
   });
+
+  test('an attempt check on unchanged code is reused like a baseline, newest first', () => {
+    const r = repo();
+    const base = beginBaseline(r.ctx)!;
+    r.testsLog('baseline: 3 failed');
+    endBaseline(r.ctx, base);
+    fs.writeFileSync(r.logFile('tests.json'), '{"tests":[{"status":"failed","file":"src/a.test.ts"}]}');
+    const check = beginBaseline(r.ctx, 'gate')!;
+    expect(fs.existsSync(r.logFile('tests.json'))).toBe(true);
+    expect(fs.existsSync(r.logFile('tests.log'))).toBe(false);
+    r.testsLog('gate: 1 failed');
+    fs.writeFileSync(r.logFile('tests.json'), '{"tests":[{"status":"failed"},{"status":"passed"}]}');
+    endBaseline(r.ctx, check);
+    r.testsLog('overwritten later');
+    const match = reusableBaseline(r.ctx)!;
+    expect(match).toMatchObject({ id: check.id, by: 'gate', completed: true, counts: { total: 2, failed: 1 } });
+    expect(restoreBaseline(r.ctx, match)).toBe(true);
+    expect(fs.readFileSync(r.logFile('tests.log'), 'utf8')).toBe('gate: 1 failed');
+  });
+
+  test('a check that wrote no new tests.json keeps no copy of the previous one', () => {
+    const r = repo();
+    fs.writeFileSync(r.logFile('tests.json'), '{"tests":[]}');
+    const check = beginBaseline(r.ctx, 'gate')!;
+    r.testsLog('lint failed before the tests');
+    endBaseline(r.ctx, check);
+    expect(fs.existsSync(r.logFile(`baselines/${check.id}.tests.json`))).toBe(false);
+  });
+
+  test('attempt checks never push the baselines out of the newest ten', () => {
+    const r = repo();
+    const base = beginBaseline(r.ctx)!;
+    r.testsLog('baseline');
+    endBaseline(r.ctx, base);
+    for (let i = 0; i < 12; i++) {
+      const check = beginBaseline(r.ctx, 'gate')!;
+      r.testsLog(`gate ${i}`);
+      endBaseline(r.ctx, check);
+    }
+    const records = fs.readdirSync(r.logFile('baselines')).filter(f => f.endsWith('.json') && !f.endsWith('.tests.json'));
+    expect(records).toHaveLength(11);
+    expect(records).toContain(`${base.id}.json`);
+  });
 });
 
 describe('the agent check before the baseline', () => {
