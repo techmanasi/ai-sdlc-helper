@@ -113,6 +113,12 @@ export interface AgentFailureInfo {
 }
 
 /** The excerpt stored on a failed round: what the run output prints about the failure, capped for the JSONL row. */
+/** A usage limit as the run output says it: the provider's own message when it gave one, else the reset it names. */
+function limitText(limit: string, failure: AgentFailureInfo | undefined): string {
+  const said = failure?.summary?.trim() ?? '';
+  return said && said.toLowerCase().includes(limit.toLowerCase()) ? said : said ? `${limit} (${said})` : limit;
+}
+
 function failureExcerpt(failure: AgentFailureInfo): string {
   return [failure.summary, ...failure.details.filter(d => d !== failure.summary)].join('\n').slice(0, 1500);
 }
@@ -366,14 +372,15 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
     if (!limit) break;
     // A stop on the limit records the attempt first, so the round keeps the provider's message after the next round
     // writes over <name>.json.
-    const recordLimit = () => observeRound(ctx, name, stage, base, rc || 1, before, roundStart, extractAgentFailure(base, rc || 1));
+    const failure = extractAgentFailure(base, rc || 1);
+    const recordLimit = () => observeRound(ctx, name, stage, base, rc || 1, before, roundStart, failure);
     if (retry <= 0) {
       recordLimit();
       ctx.status.note = '';
       ctx.status.wait = undefined;
       ctx.status.write();
       ctx.out(`   !! agent '${name}' hit the usage limit (${limit}); stopping immediately, see ${ctx.log}/${name}.err`);
-      stop(ctx, `agent '${name}' hit the usage limit: ${limit}`, 1, undefined, 'limit');
+      stop(ctx, `agent '${name}' hit the usage limit: ${limitText(limit, failure)}`, 1, undefined, 'limit');
     }
     if (waited >= maxWait) {
       recordLimit();
@@ -474,7 +481,7 @@ export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
   const limit = usageLimit(`${base}.json`, `${base}.err`);
   // No attempt row: the check is not an attempt. The stop reason, with the agent's own message, is the round's error.
   const failure = limit || rc !== 0 ? extractAgentFailure(base, rc || 1) : undefined;
-  if (limit) stop(ctx, `agent check: ${who} hit the usage limit before the tests ran: ${limit}`, 1, undefined, 'limit');
+  if (limit) stop(ctx, `agent check: ${who} hit the usage limit before the tests ran: ${limitText(limit, failure)}`, 1, undefined, 'limit');
   if (failure) stop(ctx, `agent check: ${who} failed before the tests ran: ${failure.summary || `exit ${rc}`}`, 1, undefined, 'error');
   ctx.out(`   agent check: ${who} answered in ${Math.round((Date.now() - started) / 1000)}s`);
 }

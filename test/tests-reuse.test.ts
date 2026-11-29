@@ -107,7 +107,7 @@ describe('the agent check before the baseline', () => {
     const e = await checkAgent(c.ctx, 'implement').catch(x => x);
     expect(e).toBeInstanceOf(Exit);
     expect(e).toMatchObject({ code: 1, cause: 'limit' });
-    expect(e.reason).toContain('hit the usage limit before the tests ran: Resets in 126h57m57s');
+    expect(e.reason).toContain('hit the usage limit before the tests ran: Usage limit reached. Resets in 126h57m57s.');
   });
 
   test('a failing agent stops as an error naming its message; SDLC_AGENT_CHECK=off skips the check', async () => {
