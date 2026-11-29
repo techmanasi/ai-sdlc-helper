@@ -17,6 +17,7 @@ import {
   alive, isRunning, killTree, mainTree, projectRoot, now, readRecord, recordFile, recordedSlugs, registryDir, runState, startOf, writeRecord, type RunRecord,
 } from './records.js';
 import { startSupervisor, type SetupStep } from './supervisor.js';
+import { closeRunLogs } from './close-logs.js';
 import { identity } from './proc.js';
 import { keepError } from '../pipeline/errors.js';
 import { Git, redPattern } from '../pipeline/git.js';
@@ -492,7 +493,11 @@ async function stopRun(ctx: RunContext, slug: string, rec: Partial<RunRecord>): 
   const after = readRecord(ctx.reg, slug);
   if (after && after.state === 'running' && after.pid === rec.pid) {
     writeRecord(ctx.reg, { ...(after as RunRecord), state: 'exited', interrupted: true, stoppedBy: 'you', finished: now() });
+    try { fs.appendFileSync(regFile(ctx, slug, 'wrapper.log'), `== ${now()} finished ${slug}: stopped by you, killed after it did not stop on SIGTERM\n`); } catch { /* no log */ }
   }
+  // A pipeline killed hard (a test run blocks it from handling SIGTERM) leaves its own logs running: close them.
+  const dir = rec.worktree && isDir(rec.worktree) ? rec.worktree : ctx.root;
+  closeRunLogs(dir, path.join(ctx.backlogDir, slug, 'logs'), 'You stopped the run; it was killed before it could record the stop');
   return true;
 }
 
@@ -514,8 +519,12 @@ export function closeIfGone(ctx: RunContext, slug: string): boolean {
   try { stage = String(JSON.parse(fs.readFileSync(path.join(dir, log, 'status.json'), 'utf8')).stage || ''); } catch { /* none yet */ }
   const message = `supervisor ${rec.pid} is gone (killed or crashed) during ${stage || 'setup'}`;
   writeRecord(ctx.reg, { ...(again as RunRecord), state: 'exited', interrupted: true, stoppedBy: 'gone', finished: now(), message });
-  keepError({ root: dir, log }, 'run supervisor gone', message);
-  try { fs.appendFileSync(path.join(dir, log, 'run.out'), `${message}\n`); } catch { /* no logs folder: nothing to append to */ }
+  try { fs.appendFileSync(regFile(ctx, slug, 'wrapper.log'), `== ${now()} finished ${slug}: ${message}\n`); } catch { /* no log */ }
+  // The pipeline went with it when its own logs still say running: close them too (once; they keep the reason).
+  if (!closeRunLogs(dir, log, message)) {
+    keepError({ root: dir, log }, 'run supervisor gone', message);
+    try { fs.appendFileSync(path.join(dir, log, 'run.out'), `${message}\n`); } catch { /* no logs folder: nothing to append to */ }
+  }
   return true;
 }
 
