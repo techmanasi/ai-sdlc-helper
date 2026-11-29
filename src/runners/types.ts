@@ -39,6 +39,18 @@ export interface RunResult extends RunParts {
   retried?: { files: string[]; flaky: { file: string | null; name: string }[] };
 }
 
+export interface TestCounts { passed: number; failed: number; skipped: number; total: number }
+
+export function testCounts(result: RunParts | null): TestCounts | null {
+  if (!Array.isArray(result?.tests)) return null;
+  const counts = { passed: 0, failed: 0, skipped: 0, total: result.tests.length };
+  for (const { status } of result.tests) {
+    if (status === 'passed' || status === 'failed' || status === 'skipped') counts[status]++;
+  }
+  if (Array.isArray(result.suiteErrors)) counts.failed += result.suiteErrors.length;
+  return counts;
+}
+
 export type Spawn = typeof spawnSync;
 
 export const posix = (p: string): string => p.split(path.sep).join('/');
