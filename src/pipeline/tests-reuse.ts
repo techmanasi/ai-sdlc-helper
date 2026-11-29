@@ -1,5 +1,6 @@
-// Each Implement baseline keeps its own record and test output. A restart restores the newest
-// completed baseline for the same worktree, even after a gate has replaced the working logs.
+// Each Implement baseline and each attempt's test check keeps its own record and test output under <log>/baselines.
+// A restart at Implement restores the newest completed one for the same worktree instead of running the baseline,
+// even after a later run has replaced the working logs.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { testCounts } from '../runners/types.js';
@@ -9,6 +10,8 @@ import { keepError } from './errors.js';
 export type ReuseCtx = Pick<Ctx, 'root' | 'docs' | 'log' | 'git' | 'config' | 'env' | 'out'>;
 
 export interface BaselineRecord {
+  /** Which run wrote it: the baseline, or an attempt's test check (gate). Absent means baseline. */
+  by?: 'baseline' | 'gate';
   fingerprint: string;
   startedAt: string;
   endedAt?: string;
@@ -53,28 +56,34 @@ function warn(ctx: ReuseCtx, action: string, error: unknown): void {
   ctx.out(`WARNING: could not ${action} (see ${ctx.log}/errors.log)`);
 }
 
+/** A file's identity and last write, or '' when it is missing. */
+function statKey(file: string): string {
+  try { const s = fs.statSync(file); return `${s.ino}:${s.size}:${s.mtimeMs}`; } catch { return ''; }
+}
+
 function recordIds(ctx: ReuseCtx): string[] {
   return fs.readdirSync(directory(ctx)).filter(f => f.endsWith('.json') && !f.endsWith('.tests.json'))
     .map(f => f.slice(0, -5)).sort().reverse();
 }
 
-interface StartedBaseline { id: string; fingerprint: string; started: Date }
+interface StartedBaseline { id: string; fingerprint: string; started: Date; by: 'baseline' | 'gate'; priorResults: string }
 
-export function beginBaseline(ctx: ReuseCtx): StartedBaseline | null {
+export function beginBaseline(ctx: ReuseCtx, by: 'baseline' | 'gate' = 'baseline'): StartedBaseline | null {
   try {
     const fingerprint = worktreeFingerprint(ctx);
     fs.mkdirSync(directory(ctx), { recursive: true });
-    // Start with empty output slots. Even on coarse timestamp filesystems, a skipped test
-    // command or a runner error cannot leave a previous gate's results looking fresh.
-    for (const file of ['tests.log', 'tests.json']) fs.rmSync(at(ctx, `${ctx.log}/${file}`), { force: true });
+    // tests.log starts empty, so a skipped test command or a runner error cannot leave an earlier log looking fresh.
+    // tests.json stays (the run picks its target files from the previous one); it counts as this run's once it changes.
+    fs.rmSync(at(ctx, `${ctx.log}/tests.log`), { force: true });
+    const priorResults = statKey(at(ctx, `${ctx.log}/tests.json`));
     const started = new Date();
     const prefix = started.toISOString().replace(/[:.]/g, '-');
-    const record = { fingerprint, startedAt: stamp(started), completed: false };
+    const record: BaselineRecord = { by, fingerprint, startedAt: stamp(started), completed: false };
     for (let n = 0; ; n++) {
       const id = n ? `${prefix}-${String(n).padStart(6, '0')}` : prefix;
       try {
         fs.writeFileSync(`${directory(ctx)}/${id}.json`, json(record), { flag: 'wx' });
-        return { id, fingerprint, started };
+        return { id, fingerprint, started, by, priorResults };
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
       }
@@ -88,7 +97,7 @@ export function endBaseline(ctx: ReuseCtx, started: StartedBaseline | null): voi
     const ended = new Date();
     const base = `${directory(ctx)}/${started.id}`;
     const record: BaselineRecord = {
-      fingerprint: started.fingerprint, startedAt: stamp(started.started), endedAt: stamp(ended),
+      by: started.by, fingerprint: started.fingerprint, startedAt: stamp(started.started), endedAt: stamp(ended),
       durationSec: Math.max(0, Math.round((+ended - +started.started) / 1000)), completed: false,
     };
     const log = at(ctx, `${ctx.log}/tests.log`);
@@ -102,7 +111,8 @@ export function endBaseline(ctx: ReuseCtx, started: StartedBaseline | null): voi
     } else record.reason = 'no test output';
 
     const results = at(ctx, `${ctx.log}/tests.json`);
-    if (fs.existsSync(results)) {
+    const key = statKey(results);
+    if (key && key !== started.priorResults) {
       fs.copyFileSync(results, `${base}.tests.json`);
       try {
         const counts = testCounts(JSON.parse(fs.readFileSync(`${base}.tests.json`, 'utf8')));
@@ -111,7 +121,11 @@ export function endBaseline(ctx: ReuseCtx, started: StartedBaseline | null): voi
     }
     fs.writeFileSync(`${base}.tmp`, json(record));
     fs.renameSync(`${base}.tmp`, `${base}.json`);
-    for (const id of recordIds(ctx).slice(10)) {
+    // The newest 10 of each kind: attempts' checks never push out the baselines.
+    const ids = recordIds(ctx).filter(id => id !== started.id);
+    const kindOf = (id: string): string => { try { return JSON.parse(readOr(`${directory(ctx)}/${id}.json`)).by || 'baseline'; } catch { return ''; } };
+    const same = [started.id, ...ids.filter(id => kindOf(id) === started.by)];
+    for (const id of same.slice(10)) {
       for (const ext of ['.json', '.log', '.tests.json']) fs.rmSync(`${directory(ctx)}/${id}${ext}`, { force: true });
     }
   } catch (e) { warn(ctx, 'finish the baseline record', e); }

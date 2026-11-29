@@ -572,12 +572,15 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
   if (ctx.config.tests.fullSuite === 'ci' && ctx.ciAvailable === undefined) await openCi(ctx);
   const used = resumed ? takeAttempts(ctx) : (takeAttempts(ctx), 0);
   let last: { sha: string; result: CiStepResult } | null = null;
-  // Restore the baseline for this worktree, or check the agent before starting a fresh baseline.
+  // A restart reads a test log from the code as it is now: the newest completed baseline or attempt check with the same
+  // fingerprint (head, edits, test list and settings) is restored, else a fresh baseline runs. Before a fresh one, the
+  // agent is checked, so a limit or a broken CLI stops in seconds rather than after the tests.
   if (ctx.fromN === 4) {
     const reuse = reusableBaseline(ctx);
     if (reuse && restoreBaseline(ctx, reuse)) {
       const ran = reuse.durationSec === undefined ? '' : ` (ran ${duration(reuse.durationSec * 1000, true)})`;
-      const detail = `unchanged since ${clock(reuse.startedAt)}, result reused${ran}`;
+      const from = reuse.by === 'gate' ? 'the last attempt\'s test result' : 'result';
+      const detail = `unchanged since ${clock(reuse.startedAt)}, ${from} reused${ran}`;
       ctx.status?.beginStep?.('baseline', detail);
       ctx.out(`   tests ${detail}: ${ctx.log}/baselines/${reuse.id}.log`);
     } else {
@@ -630,7 +633,9 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
     }
     await tick();
     if (viaCi) ctx.out('  Red tests: running locally');
+    const check = beginBaseline(ctx, 'gate');
     const green = await successCheck(ctx, { testList: true });
+    endBaseline(ctx, check);
     if (viaCi) {
       const n = localCounts(ctx);
       ctx.out(green ? `  Red tests: passed locally${n ? ` (${n.total} tests)` : ''}` : `  Red tests: failed locally${n ? ` (${n.failed} of ${n.total} tests failed)` : ''}`);
