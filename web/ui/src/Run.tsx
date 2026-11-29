@@ -7,7 +7,7 @@ import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
 import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from './stages';
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
-import { agentNote, answeredBetween, attemptsByRound, backBar, findingsDoc, followedStage, followNote, implementRoundError, phoneOpens, pickRound, prBadge, roundEndText, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
+import { agentNote, answeredBetween, attemptsByRound, backBar, findingsDoc, followedStage, followNote, implementRoundError, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndGlyph, roundEndKind, roundEndParts, roundLost, roundMoneyText, roundTokens, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
@@ -863,8 +863,8 @@ export function Run({ slug }: { slug: string }) {
           stageEditor={stage => <div class="col" style={{ gap: '8px' }}>
             {stagePickers({ key: stage.key, name: stage.name })}
           </div>}
-        >
-          {paneStage && (() => {
+          renderPane={mode => {
+              if (!paneStage) return null;
               const s = paneStage;
               const i = STAGES.findIndex(x => x.key === s.key);
               const st = states[i];
@@ -961,14 +961,21 @@ export function Run({ slug }: { slug: string }) {
                   <RoundChips count={rounds.length} picked={roundNo} onPick={setPickedRound} />
                   {rounds.length === 0 && <StepList state={latest ? st : 'done'} plan={plan} updated={v.updated} />}
                   {rounds.length === 0 && wayOnBlock(s.key)}
-                  <div class="round-list">
+                  <div class="round-list round-rail">
                    {rounds.map((r, idx) => {
                      const items = grouped?.perRound[idx];
-                     const meta = roundHeaderParts(r, s.key, v.attempts ?? [], Date.now()).join(' · ');
+                     const attempts = v.attempts ?? [];
+                     const live = idx === rounds.length - 1 && st === 'active' && !r.ended;
+                     const meta = roundHeaderParts(r, Date.now()).join(' · ');
+                     const usd = roundCostUsd(roundAttempts(r, s.key, attempts));
+                     const money = roundMoneyText(mode, usd, roundTokens(r, s.key, attempts), live);
+                     const loss = roundLost(r, s.key, attempts);
+                     const lost = loss && roundMoneyText(mode, loss.usd, loss.tokens, false);
+                     const kind = roundEndKind(r);
                      const start = roundStartText(r);
-                     const end = roundEndText(r, idx === rounds.length - 1 ? stoppedBy : undefined, rounds[idx + 1], idx + 2);
+                     const end = roundEndParts(r, idx === rounds.length - 1 ? stoppedBy : undefined, rounds[idx + 1], idx + 2);
                      const path = findingsDoc(rounds, idx, v.reviewRounds ?? [], v.docs);
-                     const error = s.key === 'implement' ? implementRoundError(r, v.attempts ?? []) : roundError(r, s.key, v.attempts ?? []);
+                     const error = s.key === 'implement' ? implementRoundError(r, attempts) : roundError(r, s.key, attempts);
                      // Between rounds: only an answer time the earlier round actually recorded. The run does not
                      // record a questions count per round, so no count is shown here.
                      const answered = idx > 0 ? answeredBetween(rounds[idx - 1], r) : '';
@@ -976,13 +983,23 @@ export function Run({ slug }: { slug: string }) {
                        <div class="round-entry" key={`${idx}-${r.started}`}>
                          {answered && <p class="round-answered small">{answered}</p>}
                          <section class={`round-section ${idx + 1 === roundNo ? 'round-current' : ''}`} aria-label={`Round ${idx + 1}`}>
-                           <h4 class="round-heading">Round {idx + 1}{meta && <> · <span class="round-meta muted">{meta}</span></>}</h4>
-                           {start && <p class={`round-start small ${roundStartTone(r)}`}>{start}</p>}
+                           <h4 class="round-heading">
+                             <span class={`round-node ${live ? 'round-node-live' : 'round-node-done'}`} aria-hidden="true" />
+                             <span>Round {idx + 1}{live && ' · running'}</span>
+                             {meta && <span class="round-meta muted">{meta}</span>}
+                             {money && <span class="round-money small">{money}</span>}
+                             {start && <span class={`round-start round-start-chip ${roundStartTone(r, rounds[idx - 1])}`}>{start}</span>}
+                           </h4>
                            <StepList round={r} state={idx + 1 === roundNo && latest ? st : 'done'} plan={idx + 1 === roundNo ? plan : []} updated={v.updated} />
                            {items && items.length > 0 && <AttemptRows items={items} max={attemptMax} label={`Round ${idx + 1} attempts`} onOpenLog={log => openFile(`logs/${log}`)} />}
-                           {end && <p class="round-end small">{end}</p>}
-                           {(path || error) && <RoundActions key={`${project}/${slug}/${s.key}`} number={idx + 1} error={error}
-                             onFindings={path ? () => openFile(path) : undefined} />}
+                           {end && <div class={`round-end-card kind-${kind || 'unknown'}`} role="group" aria-label={`Round ${idx + 1} end`}>
+                             <span class="round-end-node" aria-hidden="true" />
+                             {kind && <span class="round-glyph" aria-hidden="true">{roundEndGlyph[kind]}</span>}
+                             <span class="round-end"><strong>{end.cause}</strong>{end.rest.length > 0 && ` → ${end.rest.join(' → ')}`}</span>
+                             {lost && <span class="round-lost muted">lost {lost}</span>}
+                             {(path || error) && <RoundActions key={`${project}/${slug}/${s.key}`} number={idx + 1} error={error}
+                               onFindings={path ? () => openFile(path) : undefined} />}
+                           </div>}
                            {idx === rounds.length - 1 && wayOnBlock(s.key)}
                          </section>
                        </div>
@@ -999,8 +1016,8 @@ export function Run({ slug }: { slug: string }) {
                  </div>
                 </div>
               );
-          })()}
-        </StageRail>
+          }}
+        />
       </Panel>
       <StepBar v={v} />
 

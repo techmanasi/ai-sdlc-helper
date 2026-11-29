@@ -164,7 +164,7 @@ export function CostModeToggle({ mode, onPick }: { mode: CostMode; onPick(m: Cos
  * wider than the window folds leading done stages and scrolls sideways, with an arrow at an edge that hides tiles;
  * on a phone it is a column and the pane opens under the tile.
  */
-export function StageRail({ stages, timeline, step, attempts, attemptMax, reviewRounds, locked, lockOpen, shown, followed, pr, phone, phoneOpen, onSelect, agentStages, stageEditor, children }: {
+export function StageRail({ stages, timeline, step, attempts, attemptMax, reviewRounds, locked, lockOpen, shown, followed, pr, phone, phoneOpen, onSelect, agentStages, stageEditor, renderPane }: {
   stages: RailStage[];
   timeline?: Timeline;
   step?: RunView['step'];
@@ -190,7 +190,7 @@ export function StageRail({ stages, timeline, step, attempts, attemptMax, review
   stageEditor?: (stage: RailStage) => ComponentChildren;
   /** Read-only doubt-reviewer line for Resolve conflicts, built from resolved settings. */
   /** The pane for the shown stage. */
-  children?: ComponentChildren;
+  renderPane(mode: CostMode): ComponentChildren;
 }) {
   const live = stages.some(s => s.state === 'active');
   const now = useNow(live);
@@ -341,7 +341,7 @@ export function StageRail({ stages, timeline, step, attempts, attemptMax, review
                 )}
               </div>
             );
-            return phone && on && phoneOpen ? [tile, <div class="phone-pane" key={`${s.key}-pane`}>{children}</div>] : [tile];
+            return phone && on && phoneOpen ? [tile, <div class="phone-pane" key={`${s.key}-pane`}>{renderPane(tileMode)}</div>] : [tile];
           })}
         </div>
         {!phone && hidden.left > 0 && <>
@@ -353,7 +353,7 @@ export function StageRail({ stages, timeline, step, attempts, attemptMax, review
           <button type="button" class="rail2-scroll rail2-scroll-r" onClick={() => nudge('right')} aria-label="Scroll stages right">›</button>
         </>}
       </div>
-      {!phone && shownState && <div class={`stage-pane tone-${paneTone(shownState)}`}>{children}</div>}
+      {!phone && shownState && <div class={`stage-pane tone-${paneTone(shownState)}`}>{renderPane(tileMode)}</div>}
       {editorKey && editorStage && editorPos && (
         <div ref={popover} class="stage-pop" role="dialog" aria-label={`Edit ${editorStage.name} agent`}
           style={{ left: `${editorPos.left}px`, top: `${editorPos.top}px`, width: `${editorPos.width}px` }}>
