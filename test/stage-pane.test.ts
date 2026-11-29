@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptDuration, attemptPills, attemptRowDetails, attemptSteps, attemptsByRound, beforeAttemptPlan, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, findingsDoc, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndKind, roundEndParts, roundLost, roundMoneyText, roundTokens, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
+import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptDuration, attemptPills, attemptRowDetails, attemptSteps, attemptsByRound, beforeAttemptPlan, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, findingsDoc, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndKind, roundEndParts, roundQuestions, roundLost, roundMoneyText, roundTokens, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
 import type { AttemptRound, StageRound, StepSpan } from '../web/ui/src/api.js';
 
 const attempt = (over: Partial<AttemptRound> = {}): AttemptRound => ({
@@ -230,6 +230,26 @@ describe('the rounds in the pane', () => {
     expect([end!.cause, ...end!.rest].join(' → ')).toBe(roundEndText(current, undefined, next, 2));
     expect(roundEndParts(round({ ended: null }))).toBeNull();
   });
+  test('recognizes accepted suggestions and keeps custom answers', () => {
+    const questions = [' ACCEPT ', ' yEs ', 'later'].map((answer, i) => ({ n: i + 1, title: 'When?', suggested: ' Yes', answer }));
+    expect(roundQuestions(round({ questions }))).toEqual(questions.map((q, i) => ({ ...q, took: i < 2 })));
+    expect(roundQuestions(round())).toEqual([]);
+  });
+
+  test('puts recorded questions and the answer time on the end card once', () => {
+    const questions = [{ n: 1, title: 'When?', suggested: 'now', answer: 'accept' }];
+    const prev = round({ cause: 'questions', next: 'pause', answeredAt: '2026-11-28T10:02:00' });
+    const next = round({ startedBy: 'resume' });
+    expect(roundEndParts(prev)).toEqual({ cause: 'Questions', rest: ['paused for your answers'] });
+    expect(roundEndParts({ ...prev, questions }, undefined, next, 2)).toEqual({
+      cause: 'Asked 1 question', rest: ['you answered at 10:02', 'round 2'],
+    });
+    expect(answeredBetween({ ...prev, questions }, next)).toBe('');
+    expect(roundEndParts({ ...prev, questions: [...questions, ...questions], answeredAt: undefined })).toEqual({
+      cause: 'Asked 2 questions', rest: [],
+    });
+  });
+
   test('sums only token counts recorded for this round', () => {
     const tokens = (records: AttemptRound[]) => roundTokens(round(), 'implement', records);
     expect(tokens([attempt({ tokens: null })])).toBeNull();

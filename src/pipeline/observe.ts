@@ -356,12 +356,16 @@ export interface StageRoundMark {
 }
 /** A question was answered through a control that also knows the run's log directory. */
 export interface AnsweredMark { kind: 'answered'; at: string; n: number }
+export interface AnswersMark {
+  kind: 'answers'; at: string; stage: string;
+  questions: { n: number; title: string; suggested: string; answer: string }[];
+}
 /** The red tests were locked (Red tests commit, or an accepted Test repair); shas are full. */
 export interface LockMark { kind: 'lock'; at: string; sha: string; origRedSha: string; source: 'red-tests' | 'test-repair'; tests: number | null; files: number | null }
 /** A guard found locked tests changed by an agent. */
 export interface GuardMark { kind: 'guard'; at: string; stage: string; restored: string[] }
 
-export function appendRound(logDir: string, row: AgentRound | GateResult | RoundStart | RunMark | MoveMark | PushCheckMark | StageMark | StepMark | EndMark | StageRoundMark | AnsweredMark | LockMark | GuardMark): boolean {
+export function appendRound(logDir: string, row: AgentRound | GateResult | RoundStart | RunMark | MoveMark | PushCheckMark | StageMark | StepMark | EndMark | StageRoundMark | AnsweredMark | AnswersMark | LockMark | GuardMark): boolean {
   try {
     fs.mkdirSync(logDir, { recursive: true });
     fs.appendFileSync(path.join(logDir, 'attempts.jsonl'), `${JSON.stringify(row)}\n`);
