@@ -456,9 +456,9 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
 }
 
 /**
- * Before a slow step (the baseline tests), asks the stage's agent, read-only, to reply OK, so a usage limit, a missing
- * model or a broken CLI stops the round in seconds instead of after minutes of tests. The reply is not judged: only the
- * exit code and the usage-limit check. Off with SDLC_AGENT_CHECK=off. Output: <log>/agent-check.{json,err,log}.
+ * A stage's first step: asks the stage's agent, read-only, to reply OK, so a usage limit, a missing model or a broken CLI
+ * stops the stage in seconds instead of after installing dependencies or minutes of tests. The reply is not judged: only the
+ * exit code and the usage-limit check; with SDLC_LIMIT_RETRY set, a limit is left to the stage's agent to wait out. Off with SDLC_AGENT_CHECK=off. Output: <log>/agent-check.{json,err,log}.
  */
 export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
   if (ctx.env.SDLC_AGENT_CHECK === 'off') return;
@@ -469,7 +469,7 @@ export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
   const base = at(ctx, `${ctx.log}/agent-check`);
   const inv = harness.compileAuditArgs({ prompt: 'Reply with the single word OK. Do not read or change any file.', model: selection.model, effort: selection.effort, cwd: ctx.root });
   const started = Date.now();
-  ctx.out(`   checking that ${harness.id}${selection.model ? ` · ${selection.model}` : ''} can run before the tests`);
+  ctx.out(`   checking that ${harness.id}${selection.model ? ` · ${selection.model}` : ''} can run before the stage starts`);
   const rc = await ctx.spawnAgent({
     timeoutMs: 120_000,
     command: inv.command, args: inv.args, cwd: ctx.root,
@@ -481,9 +481,18 @@ export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
   const limit = usageLimit(`${base}.json`, `${base}.err`);
   // No attempt row: the check is not an attempt. The stop reason, with the agent's own message, is the round's error.
   const failure = limit || rc !== 0 ? extractAgentFailure(base, rc || 1) : undefined;
-  if (limit) stop(ctx, `agent check: ${who} hit the usage limit before the tests ran: ${limitText(limit, failure)}`, 1, undefined, 'limit');
-  if (failure) stop(ctx, `agent check: ${who} failed before the tests ran: ${failure.summary || `exit ${rc}`}`, 1, undefined, 'error');
+  // With limit waiting on, the stage's own agent waits for the reset, so the check does not stop the run.
+  if (limit && limitWait(ctx.env).retry > 0) { ctx.out(`   agent check: ${who} hit the usage limit (${limitText(limit, failure)}); the stage's agent waits for the reset`); return; }
+  if (limit) stop(ctx, `agent check: ${who} hit the usage limit before the stage started: ${limitText(limit, failure)}`, 1, undefined, 'limit');
+  if (failure) stop(ctx, `agent check: ${who} failed before the stage started: ${failure.summary || `exit ${rc}`}`, 1, undefined, 'error');
   ctx.out(`   agent check: ${who} answered in ${Math.round((Date.now() - started) / 1000)}s`);
+}
+
+/** The 'agent-check' step at the start of a stage that runs an agent (see checkAgent). */
+export async function checkStageAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
+  if (ctx.env.SDLC_AGENT_CHECK === 'off') return;
+  ctx.status?.beginStep?.('agent-check');
+  await checkAgent(ctx, stage);
 }
 
 /** Records what the round did (<log>/attempts.jsonl) and names in the run output whatever shows it did no work. */

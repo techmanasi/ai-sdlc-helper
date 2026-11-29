@@ -24,7 +24,7 @@ describe('the table of steps', () => {
       expect(new Set(list.map(d => d.key)).size, stage).toBe(list.length);
       for (const d of list) expect(d.label, `${stage}/${d.key}`).not.toMatch(/precheck|namecheck|redcheck|diffcheck|resultsNow|\.json|\.sh\b/);
     }
-    expect(STEPS['Test repair']).toHaveLength(14);
+    expect(STEPS['Test repair']).toHaveLength(15);
     expect(STEPS['Resolve conflicts']).toHaveLength(7);
   });
 });
@@ -39,7 +39,7 @@ describe('Status.beginStep', () => {
     s.beginStep('precheck');
     expect(write).toHaveBeenCalledTimes(1);
     const j = JSON.parse(fs.readFileSync(file, 'utf8'));
-    expect(j.step).toMatchObject({ i: 3, n: 14, label: 'Checking each claimed test really fails' });
+    expect(j.step).toMatchObject({ i: 4, n: 15, label: 'Checking each claimed test really fails' });
     expect(typeof j.step.started).toBe('string');
   });
 

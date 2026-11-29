@@ -6,24 +6,27 @@ export interface StepDef { key: string; label: string }
 /** Keyed by the stage name as the status file carries it ("Test repair", not "4b Test repair ..."). */
 export const STEPS: Record<string, StepDef[]> = {
   Spec: [
+    { key: 'agent-check', label: 'Checking the agent can run' },
     { key: 'answers', label: 'Recording your answers' },
     { key: 'agent', label: 'Writing the spec' },
     { key: 'check', label: 'Checking the spec was written' },
   ],
   Plan: [
+    { key: 'agent-check', label: 'Checking the agent can run' },
     { key: 'answers', label: 'Recording your answers' },
     { key: 'agent', label: 'Writing the plan' },
     { key: 'check', label: 'Checking the plan was written' },
     { key: 'push-check', label: 'Checking the branch can be pushed' },
   ],
   'Red tests': [
+    { key: 'agent-check', label: 'Checking the agent can run' },
     { key: 'agent', label: 'Writing the failing tests' },
     { key: 'gate', label: 'Checking the new tests fail' },
     { key: 'commit', label: 'Committing and locking the tests' },
   ],
   Implement: [
-    { key: 'install', label: 'Installing dependencies' },
     { key: 'agent-check', label: 'Checking the agent can run' },
+    { key: 'install', label: 'Installing dependencies' },
     { key: 'baseline', label: 'Running the tests to see where things stand' },
     { key: 'agent', label: 'Implementing' },
     { key: 'guard', label: 'Checking the tests were not changed' },
@@ -32,6 +35,7 @@ export const STEPS: Record<string, StepDef[]> = {
     { key: 'integration', label: 'Running the integration tests' },
   ],
   'Test repair': [
+    { key: 'agent-check', label: 'Checking the agent can run' },
     { key: 'trigger', label: 'Reading the test defects the Implement agent claimed' },
     { key: 'snapshot', label: 'Recording the current test results and re-running unclaimed failures' },
     { key: 'precheck', label: 'Checking each claimed test really fails' },
@@ -49,6 +53,7 @@ export const STEPS: Record<string, StepDef[]> = {
   ],
   // Review only reports: it runs no checks of its own, and whatever it leaves in the tree is undone.
   Review: [
+    { key: 'agent-check', label: 'Checking the agent can run' },
     { key: 'agent', label: 'Reviewing the code' },
     { key: 'guard', label: 'Undoing anything the review changed' },
   ],

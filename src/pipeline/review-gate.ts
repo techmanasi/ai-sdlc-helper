@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { exists } from '../util.js';
 import { Exit, at, setAside, stop, tick, type Ctx } from './context.js';
-import { runAgent, stageModelKey } from './agent.js';
+import { checkStageAgent, runAgent, stageModelKey } from './agent.js';
 import { redCommitTestFiles, resultsAt } from './gates.js';
 import { resumeCommand } from './hints.js';
 import { consumeHandoff } from './handoff.js';
@@ -220,6 +220,7 @@ export async function reviewLoop(ctx: Ctx, syncStage?: RoundSync): Promise<void>
     if (loops > 0) await sync('review');
     stage(ctx, `5/6 Review${round > 1 ? ` (round ${round})` : ''}`);
     await tick();
+    await checkStageAgent(ctx, ctx.config.review.mode === 'multi' ? reviewerStage(1) : 'review');
     const v = await reviewRound(ctx, round);
     if (ctx.handoff) { ctx.handoff = undefined; consumeHandoff(ctx); }
     // The earlier round's findings: fixed unless this round reports them again.
