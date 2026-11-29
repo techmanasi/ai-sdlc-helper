@@ -10,7 +10,7 @@ import { exists } from '../util.js';
 import { answerQuestions, parseQuestions } from '../runs/view.js';
 import { agentFor, harnessFor } from '../config/settings.js';
 import { at, setAside, stamp, stop, stopIfAborted, tick, type Ctx, type From } from './context.js';
-import { checkAgent, promptValues, runAgent, runAudit, stageFlags, stageNotes } from './agent.js';
+import { checkStageAgent, promptValues, runAgent, runAudit, stageFlags, stageNotes } from './agent.js';
 import {
   newPassingTests, newTestFiles, repeatedTestNames, redCommitTestFiles, repairTestFiles, resultsAt, resultsNow, runToLog, successCheck, testsPass, testsPassAt,
 } from './gates.js';
@@ -269,6 +269,7 @@ function notProduced(ctx: Ctx, agent: string, stage: string): never {
 export async function specStage(ctx: Ctx): Promise<void> {
   stage(ctx, '1/6 Spec');
   await tick();
+  await checkStageAgent(ctx, 'spec');
   const questions = at(ctx, `${ctx.docs}/questions.md`);
   ctx.status?.beginStep?.('answers');
   if (exists(questions) && isAutoAccept(ctx)) autoAcceptQuestions(questions);
@@ -303,6 +304,7 @@ export async function planStage(ctx: Ctx): Promise<void> {
   stage(ctx, '2/6 Plan');
   await tick();
   if (!exists(at(ctx, `${ctx.docs}/specs-1.md`))) stop(ctx, `FROM=${ctx.from} but ${ctx.docs}/specs-1.md is missing: run Spec first`);
+  await checkStageAgent(ctx, 'plan');
   const questions = at(ctx, `${ctx.docs}/questions.md`);
   if (ctx.from === 'plan') {
     ctx.status?.beginStep?.('answers');
@@ -363,6 +365,7 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
   stage(ctx, '3/6 Red tests (red gate)');
   await tick();
   if (!exists(at(ctx, `${ctx.docs}/plan-1.md`))) stop(ctx, `FROM=${ctx.from} but ${ctx.docs}/plan-1.md is missing: run Plan first`);
+  await checkStageAgent(ctx, 'red-tests');
   const fixing = !!ctx.promptExtra?.REVIEW_FINDINGS;
   const priorList = fixing ? readTestList(ctx) : undefined;
   setAside(ctx, [`${ctx.log}/red.json`]);
@@ -562,6 +565,8 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
   const issues = at(ctx, `${ctx.docs}/test-issues.md`);
   if (exists(issues)) ctx.out('WARNING: test-issues.md exists and is moved to the logs/previous folder; use FROM=test-repair to resume at Test repair');
   setAside(ctx, [`${ctx.docs}/test-issues.md`]);
+  // The agent is checked first, so a limit or a broken CLI stops in seconds, before the install and the tests.
+  await checkStageAgent(ctx, 'implement');
   installDeps(ctx);
   await tick();
   // A resumed run (a new process) learns whether CI is reachable; an unchanged head that was already pushed is waited on first.
@@ -573,8 +578,7 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
   const used = resumed ? takeAttempts(ctx) : (takeAttempts(ctx), 0);
   let last: { sha: string; result: CiStepResult } | null = null;
   // A restart reads a test log from the code as it is now: the newest completed baseline or attempt check with the same
-  // fingerprint (head, edits, test list and settings) is restored, else a fresh baseline runs. Before a fresh one, the
-  // agent is checked, so a limit or a broken CLI stops in seconds rather than after the tests.
+  // fingerprint (head, edits, test list and settings) is restored, else a fresh baseline runs.
   if (ctx.fromN === 4) {
     const reuse = reusableBaseline(ctx);
     if (reuse && restoreBaseline(ctx, reuse)) {
@@ -584,10 +588,6 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
       ctx.status?.beginStep?.('baseline', detail);
       ctx.out(`   tests ${detail}: ${ctx.log}/baselines/${reuse.id}.log`);
     } else {
-      if (ctx.env.SDLC_AGENT_CHECK !== 'off') {
-        ctx.status?.beginStep?.('agent-check');
-        await checkAgent(ctx, 'implement');
-      }
       const isScoped = ctx.config.tests?.preliminary !== 'full';
       ctx.status?.beginStep?.('baseline');
       const started = beginBaseline(ctx);
@@ -816,6 +816,7 @@ export async function testRepairStage(ctx: Ctx): Promise<void> {
   // Same as Review: a run resumed at Test repair is a new process that has not asked about CI yet.
   if (ctx.config.tests.fullSuite === 'ci' && ctx.ciAvailable === undefined) await openCi(ctx);
   await tick();
+  await checkStageAgent(ctx, 'test-repair');
   ctx.status?.beginStep?.('trigger');
   const specs = ctx.layout.testPathspecs;
   const issues = `${ctx.docs}/test-issues.md`;

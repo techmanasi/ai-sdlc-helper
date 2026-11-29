@@ -21,7 +21,8 @@ describe('a full run', () => {
     const r = await pipeline(f);
     expect([r.status, r.stderr]).toEqual([0, '']);
     expect(r.stdout).toContain(`SDLC: ${SLUG} on branch feature/${SLUG}\n`);
-    expect(r.stdout).toContain('\n== 1/6 Spec\n   -> agent: spec-1\n   model=opus effort=medium\n');
+    // Each agent stage starts with the agent check, then its agent.
+    expect(r.stdout).toMatch(/\n== 1\/6 Spec\n {3}model=opus effort=medium\n {3}checking that claude · opus can run before the stage starts\n(?:WARNING: .*\n)? {3}agent check: claude · opus answered in \d+s\n {3}-> agent: spec-1\n {3}model=opus effort=medium\n/);
     expect(r.stdout).toContain(`DONE: ${SLUG} on feature/${SLUG}. Committed 3 file(s), skipped 0 (see ${LOG}/finalise-skipped.md).`);
     expect(r.calls).toEqual(['spec', 'plan', 'red-tests', 'implement', 'review']);
     expect(git(f.dir, 'branch', '--show-current')).toBe(`feature/${SLUG}`);
