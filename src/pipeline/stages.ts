@@ -20,7 +20,7 @@ import { resumeCommand, resumeHint } from './hints.js';
 import { finalise, firstLine, getPrFromBrief, markPrReady } from './finalise.js';
 import { cleanRunMainBrief, linkPrInBrief } from './pr-link.js';
 import { installDeps } from './deps.js';
-import { clock, reusableTests, saveTestsState } from './tests-reuse.js';
+import { beginBaseline, clock, endBaseline, restoreBaseline, reusableBaseline } from './tests-reuse.js';
 import { agentLastMessage, appendRound, repeatedFailures } from './observe.js';
 import { keepError } from './errors.js';
 import { isCostFile, writeCostLog } from './cost-log.js';
@@ -572,14 +572,14 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
   if (ctx.config.tests.fullSuite === 'ci' && ctx.ciAvailable === undefined) await openCi(ctx);
   const used = resumed ? takeAttempts(ctx) : (takeAttempts(ctx), 0);
   let last: { sha: string; result: CiStepResult } | null = null;
-  // A resumed run reads a test log from the code as it is now: the last one when nothing changed since it was written
-  // (the same head, edits and test list: a restart after a failed gate or a usage limit), else a fresh baseline. Before
-  // a fresh one, the agent is checked, so a limit or a broken CLI stops in seconds rather than after the tests.
+  // Restore the baseline for this worktree, or check the agent before starting a fresh baseline.
   if (ctx.fromN === 4) {
-    const reuse = reusableTests(ctx);
-    if (reuse) {
-      ctx.status?.beginStep?.('baseline', `unchanged since ${clock(reuse.at)}, result reused`);
-      ctx.out(`   tests unchanged since ${clock(reuse.at)} (${reuse.by === 'gate' ? 'the last attempt\'s gate' : 'the last baseline'}): its ${ctx.log}/tests.log is reused`);
+    const reuse = reusableBaseline(ctx);
+    if (reuse && restoreBaseline(ctx, reuse)) {
+      const ran = reuse.durationSec === undefined ? '' : ` (ran ${duration(reuse.durationSec * 1000, true)})`;
+      const detail = `unchanged since ${clock(reuse.startedAt)}, result reused${ran}`;
+      ctx.status?.beginStep?.('baseline', detail);
+      ctx.out(`   tests ${detail}: ${ctx.log}/baselines/${reuse.id}.log`);
     } else {
       if (ctx.env.SDLC_AGENT_CHECK !== 'off') {
         ctx.status?.beginStep?.('agent-check');
@@ -587,8 +587,9 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
       }
       const isScoped = ctx.config.tests?.preliminary !== 'full';
       ctx.status?.beginStep?.('baseline');
+      const started = beginBaseline(ctx);
       testsPass(ctx, isScoped ? { testList: true, onlyTargets: true } : { full: true });
-      saveTestsState(ctx, 'baseline');
+      endBaseline(ctx, started);
     }
     await tick();
   }
@@ -630,7 +631,6 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
     await tick();
     if (viaCi) ctx.out('  Red tests: running locally');
     const green = await successCheck(ctx, { testList: true });
-    saveTestsState(ctx, 'gate');
     if (viaCi) {
       const n = localCounts(ctx);
       ctx.out(green ? `  Red tests: passed locally${n ? ` (${n.total} tests)` : ''}` : `  Red tests: failed locally${n ? ` (${n.failed} of ${n.total} tests failed)` : ''}`);

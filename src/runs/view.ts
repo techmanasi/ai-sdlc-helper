@@ -1,6 +1,7 @@
 // What a monitor (the web app, later the plugin's pane) shows of the board and of one run, read from the run's files:
 // its record, status.json, run.out, questions.md, logs/permissions.json, tests.json and stage-files.json. Nothing here
 // writes, except answerQuestions.
+import { testCounts, type TestCounts } from '../runners/types.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from '../trace.js';
@@ -34,7 +35,7 @@ export type ViewState = 'not started' | 'running' | 'paused' | 'done' | 'failed'
 /** One question of questions.md: "### Q<n>: <title>", a body, "**Suggested:** ...", "**Answer:** ...". */
 export interface Question { n: number; title: string; body: string; suggested: string; answer: string }
 
-export interface TestCounts { passed: number; failed: number; skipped: number; total: number }
+export type { TestCounts } from '../runners/types.js';
 
 export interface RunView {
   slug: string;
@@ -271,14 +272,6 @@ function viewState(rec: Partial<RunRecord> | null, status: any): ViewState {
   if (ready) return 'ready';
   if (status.state === 'running') return alive(status.pid, typeof status.pid_start === 'string' && status.pid_start ? status.pid_start : undefined) ? 'running' : 'stopped';
   return ['paused', 'done', 'failed'].includes(status.state) ? status.state : 'failed';
-}
-
-function testCounts(result: any): TestCounts | null {
-  if (!result || !Array.isArray(result.tests)) return null;
-  const c = { passed: 0, failed: 0, skipped: 0, total: result.tests.length };
-  for (const t of result.tests) if (t.status in c) (c as any)[t.status]++;
-  c.failed += Array.isArray(result.suiteErrors) ? result.suiteErrors.length : 0;
-  return c;
 }
 
 /** The last <n> lines of <file>, read from its last 64 KB. */
