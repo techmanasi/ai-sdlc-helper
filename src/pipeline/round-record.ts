@@ -3,7 +3,11 @@
 import { at, stamp, type Ctx } from './context.js';
 import { appendRound, type RoundCause, type RoundNext, type RoundStartedBy, type StageRoundMark } from './observe.js';
 
-export interface RoundOutcome { cause?: RoundCause; next?: RoundNext }
+/** How a round ended; error is the reason a round that did not pass stopped, as the run output said it. */
+export interface RoundOutcome { cause?: RoundCause; next?: RoundNext; error?: string }
+
+/** The longest error a round record keeps: the start of the reason is the part that names it. */
+export const ROUND_ERROR_MAX = 2000;
 
 /** What a round record needs of a run: its root, log dir, output, and the stage it started from. */
 export type RoundCtx = Pick<Ctx, 'root' | 'log' | 'out' | 'from'>;
@@ -62,6 +66,7 @@ function writeRound(ctx: RoundCtx, round: OpenRound, outcome: RoundOutcome): voi
     kind: 'round', at: stamp(), stage: round.stage,
     ...(outcome.cause ? { cause: outcome.cause } : {}),
     ...(outcome.next ? { next: outcome.next } : {}),
+    ...(outcome.error?.trim() ? { error: outcome.error.trim().slice(0, ROUND_ERROR_MAX) } : {}),
     ...used,
     startedBy: round.startedBy,
   };

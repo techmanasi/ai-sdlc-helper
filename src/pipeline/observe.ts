@@ -351,6 +351,8 @@ export type RoundStartedBy = typeof ROUND_STARTED_BY[number];
 export interface StageRoundMark {
   kind: 'round'; at: string; stage: string;
   cause?: RoundCause; next?: RoundNext; agent?: string; model?: string; startedBy?: RoundStartedBy;
+  /** Why a round that did not pass stopped, as the run output said it (at most ROUND_ERROR_MAX characters). */
+  error?: string;
 }
 /** A question was answered through a control that also knows the run's log directory. */
 export interface AnsweredMark { kind: 'answered'; at: string; n: number }

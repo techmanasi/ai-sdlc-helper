@@ -161,7 +161,7 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
       if (code !== 0 && !ctx.status.stage) ctx.status.resumeFrom = resumeFrom || from;
       ctx.status.write();
       // The round the run ended in closes before the end row, so the timeline has its record when it reads the end.
-      endStageRound(ctx, roundOutcome);
+      endStageRound(ctx, code !== 0 && reason ? { ...roundOutcome, error: reason } : roundOutcome);
       appendRound(at(ctx, ctx.log), { kind: 'end', at: stamp(), state: finalState(code), stage: ctx.status.stage });
       if (code !== 0) {
         try {
