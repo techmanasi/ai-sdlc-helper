@@ -2,7 +2,7 @@
 // not started waits for, which round of a stage is on view, the pull request badge on Finalise, and when the rail may
 // scroll a stage into view by itself. Pure, so the decisions are tested without a browser; RunInsights.tsx draws them.
 import type { AttemptRound, CiState, RoundCause, RoundNext, RoundStartedBy, StageRound, StageSpan } from './api.js';
-import { costText, durationText, spanSeconds, type TileState } from './insights.js';
+import { costText, durationText, spanSeconds, tokensText, type CostMode, type TileState } from './insights.js';
 
 export interface PaneStage { key: string; name: string; state: TileState }
 
@@ -304,6 +304,36 @@ export function roundCostUsd(attempts: readonly AttemptRound[]): number | null {
   return total;
 }
 
+function recordedTokens(attempts: readonly AttemptRound[]): number | null {
+  let total: number | null = null;
+  for (const { tokens } of attempts) {
+    if (tokens !== null && Number.isFinite(tokens)) total = (total ?? 0) + tokens;
+  }
+  return total;
+}
+
+export function roundTokens(round: StageRound, stageKey: string, attempts: readonly AttemptRound[]): number | null {
+  return recordedTokens(roundAttempts(round, stageKey, attempts));
+}
+
+export function roundMoneyText(mode: CostMode, usd: number | null, tokens: number | null, live: boolean): string {
+  if (mode === 'off') return '';
+  const cost = mode === 'cost' && usd !== null && Number.isFinite(usd) ? `≈${costText(usd)}` : '';
+  const count = tokens !== null && Number.isFinite(tokens) ? `${tokens === 0 ? '0' : tokensText(tokens)} tok` : '';
+  const text = [cost, count].filter(Boolean).join(' · ');
+  return text && live ? `${text} so far` : text;
+}
+
+export function roundLost(round: StageRound, stageKey: string, attempts: readonly AttemptRound[]) {
+  if (!round.ended || !round.cause || round.cause === 'passed' || round.cause === 'review-changes') return null;
+  const inRound = roundAttempts(round, stageKey, attempts);
+  const last = inRound[inRound.length - 1];
+  if (!last || last.running || !(Number.isFinite(last.exitCode) && last.exitCode !== 0 || last.gate?.failing.length)) return null;
+  const usd = roundCostUsd([last]);
+  const tokens = recordedTokens([last]);
+  return usd === null && tokens === null ? null : { usd, tokens };
+}
+
 export function agentNote(rounds: readonly StageRound[], attempts: readonly AttemptRound[], stageKey: string): string {
   if (rounds.length < 2) return '';
   const first = rounds[0];
@@ -316,12 +346,11 @@ export function agentNote(rounds: readonly StageRound[], attempts: readonly Atte
   return details.length ? `Round 1 used ${details.join(' · ')}` : '';
 }
 
-/** "agent · model", how long it ran, what it cost: only the parts the record has. */
-export function roundHeaderParts(round: StageRound, stageKey: string, attempts: readonly AttemptRound[], now: number): string[] {
+/** "agent · model", how long it ran: only the parts the record has. */
+export function roundHeaderParts(round: StageRound, now: number): string[] {
   const agentModel = [round.agent, round.model].filter(Boolean).join(' · ');
   const duration = durationText(spanSeconds(round.started, round.ended, now));
-  const cost = roundCostUsd(roundAttempts(round, stageKey, attempts));
-  return [agentModel, duration, cost === null ? '' : costText(cost)].filter(Boolean);
+  return [agentModel, duration].filter(Boolean);
 }
 
 const START_TONE: Record<RoundStartedBy, string> = {
@@ -329,7 +358,9 @@ const START_TONE: Record<RoundStartedBy, string> = {
 };
 
 /** The tone of "started: <reason>", by what started the round. */
-export function roundStartTone(round: StageRound): string {
+export function roundStartTone(round: StageRound, previous?: StageRound): string {
+  if (round.startedBy === 'review') return 'kind-loop';
+  if (round.startedBy && previous?.cause) return `kind-${roundEndKind(previous)}`;
   return round.startedBy ? START_TONE[round.startedBy] : '';
 }
 
@@ -356,28 +387,49 @@ const LATER_ACTION: Record<RoundStartedBy, string> = {
   run: 'the run came back to it',
 };
 
+const END_KIND = {
+  questions: 'questions', permission: 'permission', limit: 'account', error: 'process', stopped: 'stopped',
+  'check-failed': 'check', 'review-changes': 'loop', passed: 'passed',
+} as const satisfies Record<RoundCause, string>;
+
+export function roundEndKind(round: StageRound, _stoppedBy?: StoppedBy) {
+  return round.cause ? END_KIND[round.cause] : '';
+}
+
+export const roundEndGlyph = {
+  questions: '?', permission: 'P', account: '$', process: '!', stopped: '■', check: '✗', loop: '↻', passed: '✓', '': '',
+};
+
 /** The end of a round: its cause and what came next. A stop names who stopped it when the run's record says so. */
-export function roundEndText(round: StageRound | undefined, stoppedBy?: StoppedBy, next?: StageRound, nextNumber?: number): string {
+export function roundEndParts(round: StageRound | undefined, stoppedBy?: StoppedBy, next?: StageRound, nextNumber?: number): { cause: string; rest: string[] } | null {
   const ended = round ? endedWord(round) : '';
-  if (ended === 'passed') return 'Passed';
-  if (ended) return `${ended[0].toUpperCase()}${ended.slice(1)} · the reason was not recorded (a run from before round records)`;
-  if (!round?.cause || !round.ended) return '';
-  const cause = CAUSE_WORD[round.cause];
-  if (!cause) return '';
+  if (ended === 'passed') return { cause: 'Passed', rest: [] };
+  if (ended) return { cause: `${ended[0].toUpperCase()}${ended.slice(1)} · the reason was not recorded (a run from before round records)`, rest: [] };
+  if (!round?.cause || !round.ended) return null;
+  const word = CAUSE_WORD[round.cause];
+  if (!word) return null;
   const stopped = round.cause === 'stopped';
-  const parts = [stopped && stoppedBy ? STOPPED_BY_WORD[stoppedBy] : cause[0].toUpperCase() + cause.slice(1)];
+  let cause = word[0].toUpperCase() + word.slice(1);
+  if (stopped && stoppedBy) cause = STOPPED_BY_WORD[stoppedBy];
+  if (round.cause === 'limit') cause = round.agent ? `Out of credits (${round.agent})` : 'Out of credits';
+  const rest: string[] = [];
   const action = next?.startedBy && LATER_ACTION[next.startedBy];
   if (!stopped && round.next && !(action && (round.next === 'retry' || round.next === 'pause'))) {
-    parts.push(round.cause === 'questions' && round.next === 'pause' ? 'paused for your answers' : NEXT_WORD[round.next]);
+    rest.push(round.cause === 'questions' && round.next === 'pause' ? 'paused for your answers' : NEXT_WORD[round.next]);
   }
   if (next && action) {
     const switched = round.agent && round.model && next.agent && next.model
       && (round.agent !== next.agent || round.model !== next.model);
     const time = next.started?.slice(11, 16);
-    parts.push(`${switched ? `switched to ${next.agent} · ${next.model} and ` : ''}${action}${time ? ` at ${time}` : ''}`);
-    if (nextNumber !== undefined) parts.push(`round ${nextNumber}`);
+    rest.push(`${switched ? `switched to ${next.agent} · ${next.model} and ` : ''}${action}${time ? ` at ${time}` : ''}`);
+    if (nextNumber !== undefined) rest.push(`round ${nextNumber}`);
   }
-  return parts.filter(Boolean).join(' → ');
+  return { cause, rest };
+}
+
+export function roundEndText(round: StageRound | undefined, stoppedBy?: StoppedBy, next?: StageRound, nextNumber?: number): string {
+  const end = roundEndParts(round, stoppedBy, next, nextNumber);
+  return end ? [end.cause, ...end.rest].join(' → ') : '';
 }
 
 /**
