@@ -364,7 +364,11 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
     try { harness.normalizeOutput?.(`${base}.json`); } catch { /* the raw output stays as it is */ }
     const limit = usageLimit(`${base}.json`, `${base}.err`);
     if (!limit) break;
+    // A stop on the limit records the attempt first, so the round keeps the provider's message after the next round
+    // writes over <name>.json.
+    const recordLimit = () => observeRound(ctx, name, stage, base, rc || 1, before, roundStart, extractAgentFailure(base, rc || 1));
     if (retry <= 0) {
+      recordLimit();
       ctx.status.note = '';
       ctx.status.wait = undefined;
       ctx.status.write();
@@ -372,6 +376,7 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
       stop(ctx, `agent '${name}' hit the usage limit: ${limit}`, 1, undefined, 'limit');
     }
     if (waited >= maxWait) {
+      recordLimit();
       ctx.status.note = '';
       ctx.status.wait = undefined;
       ctx.status.write();
@@ -441,6 +446,37 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
     ctx.handoff = undefined;
     consumeHandoff(ctx);
   }
+}
+
+/**
+ * Before a slow step (the baseline tests), asks the stage's agent, read-only, to reply OK, so a usage limit, a missing
+ * model or a broken CLI stops the round in seconds instead of after minutes of tests. The reply is not judged: only the
+ * exit code and the usage-limit check. Off with SDLC_AGENT_CHECK=off. Output: <log>/agent-check.{json,err,log}.
+ */
+export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
+  if (ctx.env.SDLC_AGENT_CHECK === 'off') return;
+  stopIfAborted(ctx);
+  const harness = defaultRegistry.get(harnessFor(ctx.config, stage)) || defaultRegistry.get('claude')!;
+  const flags = stageFlags(ctx, stage);
+  const selection = harnessSelection(ctx, stage, flags, harness);
+  const base = at(ctx, `${ctx.log}/agent-check`);
+  const inv = harness.compileAuditArgs({ prompt: 'Reply with the single word OK. Do not read or change any file.', model: selection.model, effort: selection.effort, cwd: ctx.root });
+  const started = Date.now();
+  ctx.out(`   checking that ${harness.id}${selection.model ? ` · ${selection.model}` : ''} can run before the tests`);
+  const rc = await ctx.spawnAgent({
+    timeoutMs: 120_000,
+    command: inv.command, args: inv.args, cwd: ctx.root,
+    env: withOwnCli(ctx, { ...ctx.env, ...flags.env, ...inv.env }), stdout: `${base}.json`, stderr: `${base}.err`, signal: ctx.signal,
+  });
+  await tick();
+  try { harness.normalizeOutput?.(`${base}.json`); } catch { /* the raw output stays as it is */ }
+  const who = `${harness.id}${selection.model ? ` · ${selection.model}` : ''}`;
+  const limit = usageLimit(`${base}.json`, `${base}.err`);
+  // No attempt row: the check is not an attempt. The stop reason, with the agent's own message, is the round's error.
+  const failure = limit || rc !== 0 ? extractAgentFailure(base, rc || 1) : undefined;
+  if (limit) stop(ctx, `agent check: ${who} hit the usage limit before the tests ran: ${limit}`, 1, undefined, 'limit');
+  if (failure) stop(ctx, `agent check: ${who} failed before the tests ran: ${failure.summary || `exit ${rc}`}`, 1, undefined, 'error');
+  ctx.out(`   agent check: ${who} answered in ${Math.round((Date.now() - started) / 1000)}s`);
 }
 
 /** Records what the round did (<log>/attempts.jsonl) and names in the run output whatever shows it did no work. */
