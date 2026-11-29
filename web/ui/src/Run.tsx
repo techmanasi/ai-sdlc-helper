@@ -7,7 +7,7 @@ import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
 import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from './stages';
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
-import { agentNote, answeredBetween, attemptsByRound, backBar, findingsDoc, followedStage, followNote, phoneOpens, pickRound, prBadge, roundEndText, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
+import { agentNote, answeredBetween, attemptsByRound, backBar, findingsDoc, followedStage, followNote, implementRoundError, phoneOpens, pickRound, prBadge, roundEndText, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
@@ -968,7 +968,7 @@ export function Run({ slug }: { slug: string }) {
                      const start = roundStartText(r);
                      const end = roundEndText(r, idx === rounds.length - 1 ? stoppedBy : undefined, rounds[idx + 1], idx + 2);
                      const path = findingsDoc(rounds, idx, v.reviewRounds ?? [], v.docs);
-                     const error = s.key === 'implement' ? '' : roundError(r, s.key, v.attempts ?? []);
+                     const error = s.key === 'implement' ? implementRoundError(r, v.attempts ?? []) : roundError(r, s.key, v.attempts ?? []);
                      // Between rounds: only an answer time the earlier round actually recorded. The run does not
                      // record a questions count per round, so no count is shown here.
                      const answered = idx > 0 ? answeredBetween(rounds[idx - 1], r) : '';

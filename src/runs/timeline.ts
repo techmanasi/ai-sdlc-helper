@@ -20,6 +20,8 @@ export interface UsageTotals { rounds: number; durationSec: number; turns: numbe
 export interface StageRound {
   started: string; ended: string | null; status: StageStatus; steps: StepSpan[];
   cause?: RoundCause; next?: RoundNext; agent?: string; model?: string; startedBy?: RoundStartedBy; answeredAt?: string;
+  /** Why the round stopped, as the run output said it: present when the run recorded it. */
+  error?: string;
 }
 /**
  * How a stage's pass stands: `started` while it runs (or when the log ends with no end row: the run was cut off), `completed`
@@ -189,6 +191,7 @@ export function runTimeline(rows: unknown[], now?: string, prices: PriceTable = 
         if (str(r.agent)) round.agent = str(r.agent);
         if (str(r.model)) round.model = str(r.model);
         if (startedBy) round.startedBy = startedBy;
+        if (str(r.error)) round.error = str(r.error);
         break;
       }
       case 'answered': {

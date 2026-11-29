@@ -26,7 +26,9 @@ describe('resuming', () => {
     expect([r.status, r.stderr]).toEqual([0, '']);
     expect(r.stdout).toMatch(/Resuming at implement from tests commit [0-9a-f]{7}\n/);
     expect(r.stdout).not.toContain('GUARD FAILED');
-    expect(r.calls).toEqual(['implement', 'review']);
+    // The new head means a fresh baseline, and the agent check (a read-only prompt, 'other' to the fake) runs before it.
+    expect(r.calls).toEqual(['other', 'implement', 'review']);
+    expect(r.stdout).toMatch(/agent check: .* answered in \d+s/);
     const seen = read(f.fake, 'seen-tests-0.log');
     expect(seen).not.toContain('STALE');
     expect(seen).toContain('ERROR src/sum.test.mjs: failed to run');

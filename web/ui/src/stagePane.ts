@@ -278,8 +278,20 @@ export function findingsDoc(
   return docs.includes(path) ? path : '';
 }
 
+/**
+ * The error a round shows behind "Show error": the newest attempt's that recorded one, else the reason the round itself
+ * recorded when it stopped (a usage limit, a crash, a stop before any agent ran).
+ */
 export function roundError(round: StageRound, stageKey: string, attempts: readonly AttemptRound[]): string {
-  return roundAttempts(round, stageKey, attempts).reverse().find(attempt => attempt.error?.trim())?.error ?? '';
+  return roundAttempts(round, stageKey, attempts).reverse().find(attempt => attempt.error?.trim())?.error ?? round.error?.trim() ?? '';
+}
+
+/**
+ * Implement shows each attempt's error on its own row, so its round shows only an error no attempt row carries: the
+ * reason the round stopped before or outside an attempt (the agent check, a crash, a stop during the tests).
+ */
+export function implementRoundError(round: StageRound, attempts: readonly AttemptRound[]): string {
+  return roundAttempts(round, 'implement', attempts).some(attempt => attempt.error?.trim()) ? '' : round.error?.trim() ?? '';
 }
 
 /** The summed cost the attempts recorded; null when none recorded one. */

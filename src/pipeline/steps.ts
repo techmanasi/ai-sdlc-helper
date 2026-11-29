@@ -23,6 +23,7 @@ export const STEPS: Record<string, StepDef[]> = {
   ],
   Implement: [
     { key: 'install', label: 'Installing dependencies' },
+    { key: 'agent-check', label: 'Checking the agent can run' },
     { key: 'baseline', label: 'Running the tests to see where things stand' },
     { key: 'agent', label: 'Implementing' },
     { key: 'guard', label: 'Checking the tests were not changed' },

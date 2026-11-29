@@ -10,7 +10,7 @@ import { exists } from '../util.js';
 import { answerQuestions, parseQuestions } from '../runs/view.js';
 import { agentFor, harnessFor } from '../config/settings.js';
 import { at, setAside, stamp, stop, stopIfAborted, tick, type Ctx, type From } from './context.js';
-import { promptValues, runAgent, runAudit, stageFlags, stageNotes } from './agent.js';
+import { checkAgent, promptValues, runAgent, runAudit, stageFlags, stageNotes } from './agent.js';
 import {
   newPassingTests, newTestFiles, repeatedTestNames, redCommitTestFiles, repairTestFiles, resultsAt, resultsNow, runToLog, successCheck, testsPass, testsPassAt,
 } from './gates.js';
@@ -20,6 +20,7 @@ import { resumeCommand, resumeHint } from './hints.js';
 import { finalise, firstLine, getPrFromBrief, markPrReady } from './finalise.js';
 import { cleanRunMainBrief, linkPrInBrief } from './pr-link.js';
 import { installDeps } from './deps.js';
+import { clock, reusableTests, saveTestsState } from './tests-reuse.js';
 import { agentLastMessage, appendRound, repeatedFailures } from './observe.js';
 import { keepError } from './errors.js';
 import { isCostFile, writeCostLog } from './cost-log.js';
@@ -554,7 +555,6 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
   const issues = at(ctx, `${ctx.docs}/test-issues.md`);
   if (exists(issues)) ctx.out('WARNING: test-issues.md exists and is moved to the logs/previous folder; use FROM=test-repair to resume at Test repair');
   setAside(ctx, [`${ctx.docs}/test-issues.md`]);
-  ctx.status?.beginStep?.('install');
   installDeps(ctx);
   await tick();
   // A resumed run (a new process) learns whether CI is reachable; an unchanged head that was already pushed is waited on first.
@@ -565,11 +565,24 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
   if (ctx.config.tests.fullSuite === 'ci' && ctx.ciAvailable === undefined) await openCi(ctx);
   const used = resumed ? takeAttempts(ctx) : (takeAttempts(ctx), 0);
   let last: { sha: string; result: CiStepResult } | null = null;
-  // A resumed run never trusts a previous run's test log: the first attempt reads one from this run.
+  // A resumed run reads a test log from the code as it is now: the last one when nothing changed since it was written
+  // (the same head, edits and test list: a restart after a failed gate or a usage limit), else a fresh baseline. Before
+  // a fresh one, the agent is checked, so a limit or a broken CLI stops in seconds rather than after the tests.
   if (ctx.fromN === 4) {
-    const isScoped = ctx.config.tests?.preliminary !== 'full';
-    ctx.status?.beginStep?.('baseline');
-    testsPass(ctx, isScoped ? { testList: true, onlyTargets: true } : { full: true });
+    const reuse = reusableTests(ctx);
+    if (reuse) {
+      ctx.status?.beginStep?.('baseline', `unchanged since ${clock(reuse.at)}, result reused`);
+      ctx.out(`   tests unchanged since ${clock(reuse.at)} (${reuse.by === 'gate' ? 'the last attempt\'s gate' : 'the last baseline'}): its ${ctx.log}/tests.log is reused`);
+    } else {
+      if (ctx.env.SDLC_AGENT_CHECK !== 'off') {
+        ctx.status?.beginStep?.('agent-check');
+        await checkAgent(ctx, 'implement');
+      }
+      const isScoped = ctx.config.tests?.preliminary !== 'full';
+      ctx.status?.beginStep?.('baseline');
+      testsPass(ctx, isScoped ? { testList: true, onlyTargets: true } : { full: true });
+      saveTestsState(ctx, 'baseline');
+    }
     await tick();
   }
   // Fixed: the next CI run decides, and the merged result is checked before it is pushed.
@@ -610,6 +623,7 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
     await tick();
     if (viaCi) ctx.out('  Red tests: running locally');
     const green = await successCheck(ctx, { testList: true });
+    saveTestsState(ctx, 'gate');
     if (viaCi) {
       const n = localCounts(ctx);
       ctx.out(green ? `  Red tests: passed locally${n ? ` (${n.total} tests)` : ''}` : `  Red tests: failed locally${n ? ` (${n.failed} of ${n.total} tests failed)` : ''}`);

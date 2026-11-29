@@ -204,6 +204,23 @@ describe('dependencies from the plan', () => {
     expect(s.out[0]).toBe("   replacing the shared web/node_modules link with this worktree's own install");
   });
 
+  test('a restart with the same list, package files and node_modules installs nothing; a changed list installs again', () => {
+    const s = setup('## Dependencies\n- runtime: pino@9.5.0\n');
+    fs.mkdirSync(path.join(s.root, 'web/node_modules'));
+    installDeps(s.ctx);
+    expect(s.calls()).toHaveLength(1);
+    s.out.length = 0;
+    installDeps(s.ctx);
+    expect(s.calls()).toHaveLength(1);
+    expect(s.out).toEqual([expect.stringMatching(/^ {3}dependencies unchanged since \d\d:\d\d: not reinstalled$/)]);
+    write(s.root, 'items/s/plan-1.md', '## Dependencies\n- runtime: pino@9.6.0\n');
+    installDeps(s.ctx);
+    expect(s.calls()).toHaveLength(2);
+    fs.rmSync(path.join(s.root, 'web/node_modules'), { recursive: true });
+    installDeps(s.ctx);
+    expect(s.calls()).toHaveLength(3);
+  });
+
   test('no plan or no dependencies installs nothing; a version that is not exact fails before any install', () => {
     let s = setup('## Dependencies\n- none\n');
     installDeps(s.ctx);

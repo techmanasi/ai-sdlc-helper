@@ -114,6 +114,8 @@ export type RoundStartedBy = 'run' | 'resume' | 'retry' | 'review' | 'user';
 export interface StageRound {
   started: string; ended: string | null; status?: StageStatus; steps: StepSpan[];
   cause?: RoundCause; next?: RoundNext; agent?: string; model?: string; startedBy?: RoundStartedBy; answeredAt?: string;
+  /** Why the round stopped, as the run output said it: present when the run recorded it. */
+  error?: string;
 }
 export interface StageSpan { stage: string; started: string; ended: string | null; status?: StageStatus; passes: number; steps: StepSpan[]; rounds?: StageRound[]; usage: UsageTotals }
 export interface LockView { sha: string; origRedSha: string; at: string; source: 'red-tests' | 'test-repair'; tests: number | null; files: number | null; relocks: number; guards: Array<{ at: string; stage: string; restored: string[] }> }
