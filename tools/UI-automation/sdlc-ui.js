@@ -127,6 +127,8 @@
     // implement attempts
     attemptRow: '.attempt-row',
     numberedAttempt: '[data-attempt-number]',
+    attemptPill: '.attempt-steps .step',
+    attemptMoney: '.attempt-money',
     attemptHead: '.attempt-head',
     attemptBack: '.attempt-back',
     attemptToggle: '.attempt-toggle',
@@ -440,7 +442,7 @@
       lost: text($(SELECTORS.roundLost, e)),
       findings: !!$(SELECTORS.roundFindings, e),
       answered: text($(SELECTORS.roundAnswered, e)),
-      attempts: $$(SELECTORS.attemptRow, e).map(text),
+      attempts: $$(SELECTORS.attemptRow, e).map(readAttempt),
       error: $(SELECTORS.roundError, e)?.textContent || '',
     }));
   }
@@ -464,10 +466,20 @@
   }
   /** The accessible label of the Implement tile's attempt marks, or '' when the tile shows none. */
   async function attemptMarks() { return roundMarks('Implement'); }
-  /** The text of each recorded Implement attempt row in the shown stage pane. */
+  function readAttempt(row) {
+    return {
+      number: Number(row.dataset.attemptNumber),
+      text: text(row),
+      money: text($(SELECTORS.attemptMoney, row)),
+      pills: $$(SELECTORS.attemptPill, row).map(pill => ({
+        label: text($(SELECTORS.stepLabel, pill)), state: pill.dataset.attemptState,
+      })),
+    };
+  }
+  /** Each Implement attempt and its recorded or planned steps. */
   function attempts() {
     const d = $(SELECTORS.stageDetail);
-    return d ? $$(SELECTORS.attemptRow, d).map(text) : [];
+    return d ? $$(SELECTORS.attemptRow, d).map(readAttempt) : [];
   }
   /** Opens or closes the recorded error of the <n>th attempt (1-based); fails loudly when that row has none. */
   async function toggleError(n) {
