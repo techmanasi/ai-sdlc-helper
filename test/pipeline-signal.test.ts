@@ -22,7 +22,7 @@ describe('a run stopped by a signal', () => {
       fs.writeFileSync(req.stderr, '');
       return 1;
     };
-    const r = await pipeline(f, { SDLC_AGENT_CHECK: 'off' }, { spawnAgent, signal: controller.signal, stoppedBy: () => ({ name: 'SIGTERM', code: 143 }) });
+    const r = await pipeline(f, {}, { spawnAgent, signal: controller.signal, stoppedBy: () => ({ name: 'SIGTERM', code: 143 }) });
     expect(r.status).toBe(1);
     const line = /run stopped by SIGTERM \(exit 143\) during Spec, agent (\S+)/.exec(r.stdout);
     expect(line).not.toBeNull();

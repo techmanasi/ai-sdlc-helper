@@ -13,9 +13,6 @@ import { allowedTools } from '../src/config/settings.js';
 import { pathWith, tmp, write } from './helpers.js';
 import { DOCS, fixture, pipeline, read, statusOf } from './pipeline-fixture.js';
 
-// These tests count the stage agents' own calls; the agent check that starts each stage is covered in tests-reuse.
-const NO_CHECK = { SDLC_AGENT_CHECK: 'off' };
-
 afterEach(() => new Promise<void>(resolve => { setImmediate(resolve); }));
 vi.setConfig({ testTimeout: 300_000 });
 
@@ -67,7 +64,7 @@ describe('stage agents', () => {
       if (isPlan(req)) fs.writeFileSync(path.join(f.dir, DOCS, 'questions.md'), '### Q1: x\nwhy\n**Suggested:** y\n**Answer:**\n');
       return 0;
     };
-    const r = await pipeline(f, NO_CHECK, { spawnAgent });
+    const r = await pipeline(f, {}, { spawnAgent });
     expect(r.status).toBe(2);
     const [spec, plan] = seen.map(tools);
     for (const t of [spec, plan]) {
@@ -98,7 +95,7 @@ describe('a usage limit', () => {
       fs.writeFileSync(req.stderr, '');
       return 1;
     };
-    const r = await pipeline(f, NO_CHECK, { spawnAgent });
+    const r = await pipeline(f, {}, { spawnAgent });
     expect(r.status).toBe(1);
     expect(calls).toBe(1);
     expect(r.stdout).toContain("   !! agent 'spec-1' hit the usage limit (resets 1:10am (Asia/Dubai)); stopping immediately");
@@ -107,7 +104,7 @@ describe('a usage limit', () => {
     const f2 = fixture();
     calls = 0;
     const broken = async (req: AgentRequest) => { calls++; fs.writeFileSync(req.stdout, result({ subtype: 'error', is_error: true })); fs.writeFileSync(req.stderr, ''); return 1; };
-    const r2 = await pipeline(f2, NO_CHECK, { spawnAgent: broken });
+    const r2 = await pipeline(f2, {}, { spawnAgent: broken });
     expect(r2.status).toBe(1);
     expect(calls).toBe(1);
     expect(r2.stdout).toContain("   !! agent 'spec-1' failed, see");
@@ -125,7 +122,7 @@ describe('a usage limit', () => {
       if (calls > 1) fs.writeFileSync(path.join(f.dir, DOCS, 'questions.md'), '### Q1: x\nwhy\n**Suggested:** y\n**Answer:**\n');
       return calls === 1 ? 1 : 0;
     };
-    const r = await pipeline(f, { ...NO_CHECK, SDLC_LIMIT_RETRY: '0.05' }, { spawnAgent });
+    const r = await pipeline(f, { SDLC_LIMIT_RETRY: '0.05' }, { spawnAgent });
     expect(r.status).toBe(2);
     expect(calls).toBe(2);
     expect(noteDuringWait).toBe('usage limit, resets 1:10am (Asia/Dubai)');
@@ -139,7 +136,7 @@ describe('a usage limit', () => {
     let f = fixture();
     let calls = 0;
     const always = async (req: AgentRequest) => { calls++; fs.writeFileSync(req.stdout, LIMIT); fs.writeFileSync(req.stderr, ''); return 1; };
-    let r = await pipeline(f, { ...NO_CHECK, SDLC_LIMIT_RETRY: '0.05', SDLC_LIMIT_MAX_WAIT: '0.1' }, { spawnAgent: always });
+    let r = await pipeline(f, { SDLC_LIMIT_RETRY: '0.05', SDLC_LIMIT_MAX_WAIT: '0.1' }, { spawnAgent: always });
     expect(r.status).toBe(1);
     expect(calls).toBe(3);
     expect(r.stdout).toContain("   !! agent 'spec-1' hit the usage limit (resets 1:10am (Asia/Dubai)) and it did not reset within 0.1s");
@@ -148,7 +145,7 @@ describe('a usage limit', () => {
     f = fixture();
     calls = 0;
     const broken = async (req: AgentRequest) => { calls++; fs.writeFileSync(req.stdout, result({ subtype: 'error', is_error: true })); fs.writeFileSync(req.stderr, ''); return 1; };
-    r = await pipeline(f, { ...NO_CHECK, SDLC_LIMIT_RETRY: '0.05' }, { spawnAgent: broken });
+    r = await pipeline(f, { SDLC_LIMIT_RETRY: '0.05' }, { spawnAgent: broken });
     expect(r.status).toBe(1);
     expect(calls).toBe(1);
     expect(r.stdout).toContain("   !! agent 'spec-1' failed, see");

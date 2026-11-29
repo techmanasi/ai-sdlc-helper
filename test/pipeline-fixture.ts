@@ -149,7 +149,10 @@ export async function pipeline(f: Fixture, env: NodeJS.ProcessEnv = {}, opts: Pa
     cwd: f.dir, slug: SLUG, testFileCmd: 'ai-sdlc-helper run --file',
     env: cleanEnv({
       FAKE_DIR: f.fake, FAKE_DOCS: DOCS, FAKE_LOG: LOG, PATH: `${f.bin}:${process.env.PATH}`,
-      AI_SDLC_HELPER_MODELS_FILE: path.join(f.fake, 'no-models.json'), ...env,
+      AI_SDLC_HELPER_MODELS_FILE: path.join(f.fake, 'no-models.json'),
+      // A test's own spawnAgent counts the stage agents' calls, so the agent check that starts each stage is off there
+      // (tests-reuse covers it); the fake CLI answers it without counting it.
+      ...(opts.spawnAgent ? { SDLC_AGENT_CHECK: 'off' } : {}), ...env,
     }),
     out: l => { stdout += `${l}\n`; }, err: l => { stderr += `${l}\n`; },
     ...opts,

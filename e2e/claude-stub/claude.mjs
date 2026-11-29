@@ -71,6 +71,9 @@ function filesUnder(dir, prefix = '') {
   return out.sort();
 }
 
+// The agent check that starts each agent stage: a read-only prompt asking for OK. Not logged: it is no stage's call.
+if (String(opts.prompt || '').startsWith('Reply with the single word OK')) answer(0, 'OK');
+
 // What every agent call must look like.
 if (opts.prompt === null) problems.push('no -p <prompt>');
 if (stage === 'unknown') problems.push(`prompt of no known stage: ${JSON.stringify(String(opts.prompt).slice(0, 80))}`);
