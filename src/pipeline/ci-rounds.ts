@@ -7,11 +7,11 @@ import type { CiStatus } from './status.js';
 import type { CiClassification, CiStepResult, CiTestFailure } from './ci.js';
 
 /** A duration as the round block shows it: 10m 28s (28s under a minute). */
-export function duration(ms: number): string {
+export function duration(ms: number, padSeconds = false): string {
   const total = Math.max(0, Math.round(ms / 1000));
   const m = Math.floor(total / 60);
   const s = total % 60;
-  return m > 0 ? `${m}m ${s}s` : `${s}s`;
+  return m > 0 ? `${m}m ${String(s).padStart(padSeconds ? 2 : 1, '0')}s` : `${s}s`;
 }
 
 const count = (list: CiTestFailure[], c: CiClassification): number => list.filter(f => f.classification === c).length;

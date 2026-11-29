@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { reusableTests, saveTestsState, worktreeFingerprint } from '../src/pipeline/tests-reuse.js';
+import { beginBaseline, endBaseline, restoreBaseline, reusableBaseline, worktreeFingerprint } from '../src/pipeline/tests-reuse.js';
 import { checkAgent } from '../src/pipeline/agent.js';
 import { beginStageRound, endStageRound } from '../src/pipeline/round-record.js';
 import { Exit } from '../src/pipeline/context.js';
@@ -29,13 +29,21 @@ function repo() {
     out: (l: string) => out.push(l),
   };
   const testsLog = (text: string) => fs.writeFileSync(path.join(root, 'items/s/logs/tests.log'), text);
-  return { root, ctx, out, git, testsLog };
+  const logFile = (name: string) => path.join(root, ctx.log, name);
+  const record = (id: string) => JSON.parse(fs.readFileSync(logFile(`baselines/${id}.json`), 'utf8'));
+  return { root, ctx, out, git, testsLog, logFile, record };
 }
 
 describe('a test result is reused while the code is unchanged', () => {
-  test('the fingerprint follows edits, untracked files, HEAD and the test list, not the logs folder', () => {
+  test('the fingerprint follows edits, untracked files, HEAD and the test list, not the docs folder', () => {
     const r = repo();
+    const doc = path.join(r.root, 'items/s/ci-failure.md');
+    fs.writeFileSync(doc, 'previous failure');
+    r.git('add', 'items/s/ci-failure.md');
+    r.git('commit', '-qm', 'record failure');
     const first = worktreeFingerprint(r.ctx);
+    fs.writeFileSync(doc, 'new failure');
+    fs.writeFileSync(path.join(r.root, 'items/s/pr-comments.md'), 'comment');
     fs.writeFileSync(path.join(r.root, 'items/s/logs/impl-1.json'), '{}');
     expect(worktreeFingerprint(r.ctx)).toBe(first);
     fs.writeFileSync(path.join(r.root, 'src/a.ts'), 'export const a = 2;\n');
@@ -55,30 +63,100 @@ describe('a test result is reused while the code is unchanged', () => {
     expect(worktreeFingerprint(r.ctx)).not.toBe(listed);
   });
 
-  test('a restart with nothing changed reuses the recorded result; an edit, a new tests.log or the env stops it', () => {
+  test('restores the failing baseline and its counts byte for byte after a gate', () => {
     const r = repo();
-    expect(reusableTests(r.ctx)).toBeNull();
-    r.testsLog('FAIL 2 of 10\n');
-    saveTestsState(r.ctx, 'gate');
-    expect(reusableTests(r.ctx)).toMatchObject({ by: 'gate' });
-    r.ctx.env = { SDLC_FRESH_BASELINE: '1' };
-    expect(reusableTests(r.ctx)).toBeNull();
-    r.ctx.env = {};
-    r.testsLog('FAIL 1 of 10\n');
-    expect(reusableTests(r.ctx)).toBeNull();
-    saveTestsState(r.ctx, 'baseline');
-    expect(reusableTests(r.ctx)).toMatchObject({ by: 'baseline' });
-    fs.writeFileSync(path.join(r.root, 'src/a.ts'), 'export const a = 3;\n');
-    expect(reusableTests(r.ctx)).toBeNull();
+    const start = beginBaseline(r.ctx)!;
+    const log = Buffer.from('ERROR src/a.test.ts: failed to run\r\nFAIL ×\r\n');
+    const results = '{"tests":[{"status":"skipped"},{"status":"failed"}],"suiteErrors":[{}]}\r\n';
+    fs.writeFileSync(r.logFile('tests.log'), log);
+    fs.writeFileSync(r.logFile('tests.json'), results);
+    endBaseline(r.ctx, start);
+    r.testsLog('gate output');
+    fs.writeFileSync(r.logFile('tests.json'), '{}');
+    const match = reusableBaseline(r.ctx)!;
+    expect(match).toMatchObject({ id: start.id, completed: true, counts: { total: 2, failed: 2 }, durationSec: expect.any(Number) });
+    expect(restoreBaseline(r.ctx, match)).toBe(true);
+    expect(fs.readFileSync(r.logFile('tests.log'))).toEqual(log);
+    expect(fs.readFileSync(r.logFile('tests.json'), 'utf8')).toBe(results);
   });
 
-  test('an unreadable record runs the tests and says so', () => {
+  test('interrupted runs, missing output, and runner errors are never reused', () => {
     const r = repo();
-    r.testsLog('ok\n');
-    fs.writeFileSync(path.join(r.root, 'items/s/logs/tests-state.json'), '{not json');
-    expect(reusableTests(r.ctx)).toBeNull();
-    expect(r.out.join('\n')).toContain('could not read items/s/logs/tests-state.json');
-    expect(fs.readFileSync(path.join(r.root, 'items/s/logs/errors.log'), 'utf8')).toContain('read the recorded test result');
+    r.testsLog('old result');
+    fs.writeFileSync(r.logFile('tests.json'), '{"tests":[]}');
+    const start = beginBaseline(r.ctx)!;
+    expect(r.record(start.id)).toMatchObject({ completed: false });
+    expect(reusableBaseline(r.ctx)).toBeNull();
+    endBaseline(r.ctx, start);
+    expect(r.record(start.id)).toMatchObject({ completed: false, reason: 'no test output' });
+    expect(fs.existsSync(r.logFile(`baselines/${start.id}.tests.json`))).toBe(false);
+    const error = beginBaseline(r.ctx)!;
+    r.testsLog('ERROR: runner missing\n');
+    endBaseline(r.ctx, error);
+    expect(r.record(error.id)).toMatchObject({ completed: false, reason: 'the test runner failed' });
+    expect(fs.readFileSync(r.logFile(`baselines/${error.id}.log`), 'utf8')).toBe('ERROR: runner missing\n');
+    expect(reusableBaseline(r.ctx)).toBeNull();
+  });
+
+  test('an edit during the tests marks their result incomplete', () => {
+    const r = repo();
+    const start = beginBaseline(r.ctx)!;
+    fs.appendFileSync(path.join(r.root, 'src/a.ts'), '// edited');
+    r.testsLog('PASS');
+    endBaseline(r.ctx, start);
+    expect(r.record(start.id)).toMatchObject({ completed: false, reason: 'the code changed while the tests ran' });
+    expect(reusableBaseline(r.ctx)).toBeNull();
+  });
+
+  test('a fresh baseline override, edits and HEAD moves prevent reuse', () => {
+    const r = repo();
+    const start = beginBaseline(r.ctx)!;
+    r.testsLog('PASS');
+    endBaseline(r.ctx, start);
+    r.ctx.env.SDLC_FRESH_BASELINE = '1';
+    expect(reusableBaseline(r.ctx)).toBeNull();
+    delete r.ctx.env.SDLC_FRESH_BASELINE;
+    expect(reusableBaseline(r.ctx)?.id).toBe(start.id);
+    fs.appendFileSync(path.join(r.root, 'src/a.ts'), '// edited');
+    expect(reusableBaseline(r.ctx)).toBeNull();
+    r.git('checkout', '--', 'src/a.ts');
+    r.git('commit', '--allow-empty', '-qm', 'new head');
+    expect(reusableBaseline(r.ctx)).toBeNull();
+  });
+
+  test('keeps the newest ten records and reuses the newest matching intact log', () => {
+    const r = repo();
+    const ids = [];
+    for (let i = 0; i < 11; i++) {
+      const start = beginBaseline(r.ctx)!;
+      ids.push(start.id);
+      r.testsLog(String(i));
+      if (i !== 9) fs.writeFileSync(r.logFile('tests.json'), '{"tests":[]}');
+      endBaseline(r.ctx, start);
+    }
+    const files = fs.readdirSync(r.logFile('baselines'));
+    expect(files.filter(f => f.endsWith('.json') && !f.endsWith('.tests.json'))).toHaveLength(10);
+    expect(files.some(f => f.startsWith(ids[0]))).toBe(false);
+    expect(reusableBaseline(r.ctx)?.id).toBe(ids[10]);
+    fs.writeFileSync(r.logFile(`baselines/${ids[10]}.log`), 'changed');
+    const match = reusableBaseline(r.ctx)!;
+    expect(match.id).toBe(ids[9]);
+    expect(restoreBaseline(r.ctx, match)).toBe(true);
+    expect(fs.existsSync(r.logFile('tests.json'))).toBe(false);
+  });
+
+  test('skips a corrupt record, recording the error once', () => {
+    const r = repo();
+    const good = beginBaseline(r.ctx)!;
+    r.testsLog('PASS');
+    endBaseline(r.ctx, good);
+    const broken = beginBaseline(r.ctx)!;
+    fs.writeFileSync(r.logFile(`baselines/${broken.id}.json`), '{not json');
+    expect(reusableBaseline(r.ctx)?.id).toBe(good.id);
+    expect(reusableBaseline(r.ctx)?.id).toBe(good.id);
+    const errors = fs.readFileSync(r.logFile('errors.log'), 'utf8');
+    expect(errors.split(`read baseline ${broken.id}.json`)).toHaveLength(2);
+    expect(r.out.join('\n')).toContain('WARNING:');
   });
 });
 
