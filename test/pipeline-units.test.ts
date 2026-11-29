@@ -221,7 +221,7 @@ describe('models in a run', () => {
       if (req.args[1].startsWith('You are a Requirements Agent')) fs.writeFileSync(path.join(f.dir, DOCS, 'questions.md'), '### Q1: x\n**Answer:**\n');
       return 0;
     };
-    const r = await pipeline(f, { ...PROVIDER_ENV, SDLC_AGENT_CHECK: 'off', MODEL_SPEC: 'openrouter/openai/gpt-5', ANTHROPIC_API_KEY: 'sk-ant-real' }, { spawnAgent });
+    const r = await pipeline(f, { ...PROVIDER_ENV, MODEL_SPEC: 'openrouter/openai/gpt-5', ANTHROPIC_API_KEY: 'sk-ant-real' }, { spawnAgent });
     expect(r.status).toBe(2);
     expect(r.stdout).toContain('   model=openrouter/openai/gpt-5 (provider without effort)');
     expect(r.stdout + r.stderr).not.toContain('sk-secret-1');
