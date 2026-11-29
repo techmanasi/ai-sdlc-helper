@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptsByRound, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, findingsDoc, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
+import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptsByRound, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, findingsDoc, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndKind, roundEndParts, roundLost, roundMoneyText, roundTokens, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
 import type { AttemptRound, StageRound } from '../web/ui/src/api.js';
 
 const attempt = (over: Partial<AttemptRound> = {}): AttemptRound => ({
@@ -216,17 +216,59 @@ describe('the rounds in the pane', () => {
     expect(roundCostUsd([...unknown, attempt({ usage: usage(0) })])).toBe(0);
     expect(roundCostUsd([...unknown, attempt({ usage: usage(0.4) }), attempt({ usage: usage(0.02) })])).toBeCloseTo(0.42);
   });
-  test('the header shows recorded agent, model, duration and cost for this round', () => {
+  test.each([
+    ['questions', 'questions'], ['permission', 'permission'], ['limit', 'account'], ['error', 'process'],
+    ['stopped', 'stopped'], ['check-failed', 'check'], ['review-changes', 'loop'], ['passed', 'passed'], [undefined, ''],
+  ] as const)('maps the recorded cause %s to its card kind', (cause, kind) => {
+    expect(roundEndKind(round({ cause }))).toBe(kind);
+  });
+  test('separates the cause from the recorded hand-off', () => {
+    const current = round({ cause: 'limit', agent: 'agy', model: 'old', next: 'retry' });
+    const next = round({ agent: 'agy', model: 'new', startedBy: 'retry' });
+    const end = roundEndParts(current, undefined, next, 2);
+    expect(end).toEqual({ cause: 'Out of credits (agy)', rest: ['switched to agy · new and retried at 10:00', 'round 2'] });
+    expect([end!.cause, ...end!.rest].join(' → ')).toBe(roundEndText(current, undefined, next, 2));
+    expect(roundEndParts(round({ ended: null }))).toBeNull();
+  });
+  test('sums only token counts recorded for this round', () => {
+    const tokens = (records: AttemptRound[]) => roundTokens(round(), 'implement', records);
+    expect(tokens([attempt({ tokens: null })])).toBeNull();
+    expect(tokens([attempt({ tokens: 0 })])).toBe(0);
+    expect(tokens([attempt(), attempt(), attempt({ stage: 'plan' })])).toBe(200);
+  });
+  test('money follows the switch and marks only recorded live values', () => {
+    expect(roundMoneyText('cost', 0.27, 915000, false)).toBe('≈$0.27 · 915k tok');
+    expect(roundMoneyText('tokens', 0.27, 915000, true)).toBe('915k tok so far');
+    expect(roundMoneyText('off', 0.27, 915000, true)).toBe('');
+    expect(roundMoneyText('cost', null, 915000, false)).toBe('915k tok');
+    expect(roundMoneyText('cost', 0.27, null, true)).toBe('≈$0.27 so far');
+    expect(roundMoneyText('tokens', 0.27, null, true)).toBe('');
+    expect(roundMoneyText('cost', null, null, true)).toBe('');
+    expect(roundMoneyText('cost', 0, 0, false)).toBe('≈$0.00 · 0 tok');
+  });
+  test('loss uses only the last failed attempt of a cut-short round', () => {
+    const failed = attempt({ usage: usage(0.27), tokens: 915000 });
+    const success = attempt({ exitCode: 0 });
+    const lost = (records: AttemptRound[], cause: StageRound['cause'] = 'error') => roundLost(round({ cause }), 'implement', records);
+    expect(lost([attempt(), failed])).toEqual({ usd: 0.27, tokens: 915000 });
+    expect(lost([{ ...success, gate: { failing: ['tests'], warnings: [] } }])).toEqual({ usd: null, tokens: 100 });
+    expect(lost([failed, success])).toBeNull();
+    expect(lost([failed], 'passed')).toBeNull();
+    expect(lost([failed], 'review-changes')).toBeNull();
+    expect(lost([attempt({ tokens: null })])).toBeNull();
+    expect(lost([])).toBeNull();
+  });
+  test('the header shows recorded agent, model and duration for this round', () => {
     const now = Date.parse('2026-11-28T10:03:05Z');
-    const attempts = [attempt({ usage: usage(0.42) }), attempt({ stage: 'plan', usage: usage(1) })];
-    expect(roundHeaderParts(round({ agent: 'claude', model: 'sonnet', ended: null }), 'implement', attempts, now))
-      .toEqual(['claude · sonnet', '3m 05s', '$0.42']);
-    expect(roundHeaderParts(round({ agent: 'claude' }), 'implement', [], now)).toEqual(['claude', '1m 00s']);
-    expect(roundHeaderParts(round({ started: '' }), 'implement', attempts, now)).toEqual([]);
+    expect(roundHeaderParts(round({ agent: 'claude', model: 'sonnet', ended: null }), now))
+      .toEqual(['claude · sonnet', '3m 05s']);
+    expect(roundHeaderParts(round({ agent: 'claude' }), now)).toEqual(['claude', '1m 00s']);
+    expect(roundHeaderParts(round({ started: '' }), now)).toEqual([]);
   });
   test('the start tone follows the recorded reason', () => {
     expect((['run', 'resume', 'retry', 'review', 'user'] as const).map(startedBy => roundStartTone(round({ startedBy }))))
-      .toEqual(['muted', 's-paused', 's-failed', 's-running', 's-paused']);
+      .toEqual(['muted', 's-paused', 's-failed', 'kind-loop', 's-paused']);
+    expect(roundStartTone(round({ startedBy: 'retry' }), round({ cause: 'limit' }))).toBe('kind-account');
     expect(roundStartTone(round())).toBe('');
   });
   test('the start line uses only a recorded reason', () => {
@@ -257,7 +299,7 @@ describe('the rounds in the pane', () => {
     expect(roundEndText(round({ cause: 'stopped', next: 'stop' }), 'signal')).toBe('Killed from outside, not by Stop');
     expect(roundEndText(round({ cause: 'stopped', next: 'stop' }), 'gone')).toBe('The supervisor is gone (killed or crashed)');
     expect(roundEndText(round({ cause: 'permission', next: 'pause' }))).toBe('Permission → pause');
-    expect(roundEndText(round({ cause: 'limit', next: 'retry' }))).toBe('Limit → retry');
+    expect(roundEndText(round({ cause: 'limit', next: 'retry' }))).toBe('Out of credits → retry');
     expect(roundEndText(round({ cause: 'error', next: 'stop' }))).toBe('Error → the run stopped');
   });
   test.each([
@@ -266,7 +308,7 @@ describe('the rounds in the pane', () => {
   ] as const)('uses the next round started by %s', (startedBy, action) => {
     const next = round({ startedBy, started: '2026-11-29T01:15:00Z' });
     expect(roundEndText(round({ cause: 'limit', next: 'retry' }), undefined, next, 2))
-      .toBe(`Limit → ${action} at 01:15 → round 2`);
+      .toBe(`Out of credits → ${action} at 01:15 → round 2`);
   });
   test('names a switch only when both identities are fully recorded and differ', () => {
     const current = round({ cause: 'limit', next: 'retry', agent: 'claude', model: 'sonnet' });
@@ -274,12 +316,12 @@ describe('the rounds in the pane', () => {
     for (const changed of [{ agent: 'codex' }, { model: 'opus' }]) {
       const later = { ...next, ...changed };
       expect(roundEndText(current, undefined, later, 2))
-        .toBe(`Limit → switched to ${later.agent} · ${later.model} and retried → round 2`);
+        .toBe(`Out of credits (claude) → switched to ${later.agent} · ${later.model} and retried → round 2`);
     }
-    expect(roundEndText(current, undefined, next)).toBe('Limit → retried');
+    expect(roundEndText(current, undefined, next)).toBe('Out of credits (claude) → retried');
     for (const missing of [{ agent: undefined, model: 'other' }, { agent: 'other', model: undefined }]) {
-      expect(roundEndText({ ...current, ...missing }, undefined, next)).toBe('Limit → retried');
-      expect(roundEndText(current, undefined, { ...next, ...missing })).toBe('Limit → retried');
+      expect(roundEndText({ ...current, ...missing }, undefined, next)).toBe(missing.agent ? 'Out of credits (other) → retried' : 'Out of credits → retried');
+      expect(roundEndText(current, undefined, { ...next, ...missing })).toBe('Out of credits (claude) → retried');
     }
   });
   test('keeps the recorded cause, stop attribution and distinct outcomes', () => {
@@ -289,7 +331,7 @@ describe('the rounds in the pane', () => {
     expect(roundEndText(round({ cause: 'questions', next: 'pause' }), undefined, next, 3)).toBe('Questions' + suffix);
     expect(roundEndText(round({ cause: 'passed', next: 'next-stage' }), undefined, next, 3)).toBe('Passed → next stage' + suffix);
     expect(roundEndText(round({ cause: 'error', next: 'stop' }), undefined, next, 3)).toBe('Error → the run stopped' + suffix);
-    expect(roundEndText(round({ cause: 'limit', next: 'retry' }), undefined, round(), 3)).toBe('Limit → retry');
+    expect(roundEndText(round({ cause: 'limit', next: 'retry' }), undefined, round(), 3)).toBe('Out of credits → retry');
     expect(roundEndText(round({ status: 'completed' }), undefined, next, 3)).toBe('Passed');
   });
   test('returns the last non-empty error from attempts in this stage and round', () => {
