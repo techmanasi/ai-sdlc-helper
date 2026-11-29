@@ -195,6 +195,16 @@ export function isResumeCommand(command: string): boolean {
   return /(?:^|\s)--from\s+\S+/.test(command) || command.includes(' permit ');
 }
 
+/**
+ * True when the run's recorded way on only restarts `stage`: a `--from <stage>` command with no other flag, no permit and
+ * no environment of its own. The UI's own retry of that stage would then be the same press under a second label.
+ */
+export function restartsOnly(auto: { command: string; env?: Record<string, string> } | undefined, stage: string): boolean {
+  if (!auto || (auto.env && Object.keys(auto.env).length) || auto.command.includes(' permit ')) return false;
+  const flags = auto.command.match(/(?:^|\s)--\S+/g) || [];
+  return flags.length === 1 && auto.command.match(/(?:^|\s)--from\s+(\S+)\s*$/)?.[1] === stage;
+}
+
 /** The action behind a stop-card button. */
 export type CardAction =
   | { do: 'answer-here'; label: 'Answer here' }
@@ -262,7 +272,10 @@ export function stopCard(kind: StopKind | null, options: readonly RecoveryOption
   const more: CardAction[] = [];
   const byId = (id: string) => options.find(o => o.id === id);
   const resume = byId('resume');
-  if (resume && !(primary.do === 'option' && primary.option === resume)) more.push({ do: 'option', label: resume.label, option: resume });
+  // One press, one button: the resume option stays out when it is the main button, or when the run's own way on
+  // (Retry Implement stage) restarts the same stage.
+  const sameAsAuto = primary.do === 'auto' && !!resume && restartsOnly(view.recovery?.autoAction, resume.stage);
+  if (resume && !sameAsAuto && !(primary.do === 'option' && primary.option === resume)) more.push({ do: 'option', label: resume.label, option: resume });
   const switchModel = byId('switch-model');
   if (switchModel) more.push({ do: 'option', label: switchModel.label, option: switchModel });
   if (kind === 'process' || kind === 'stage-check') {
