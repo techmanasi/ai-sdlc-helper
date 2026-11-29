@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { RunView } from '../web/ui/src/api.js';
 import {
-  billingUrlOf, errorDetailsOf, isResumeCommand, recoveryCliLine, recoveryOptions, stopCard, timeoutOf, unansweredQuestions, wayOn, wayOnStage,
+  billingUrlOf, errorDetailsOf, isResumeCommand, recoveryCliLine, recoveryOptions, restartsOnly, stopCard, timeoutOf, unansweredQuestions, wayOn, wayOnStage,
   type RecoveryOption,
 } from '../web/ui/src/recovery.js';
 import { stopKind } from '../web/ui/src/stopKind.js';
@@ -146,6 +146,23 @@ describe('the stop card: one main way on and the kind\'s other ways', () => {
     expect(card.primary).toEqual({ do: 'copy-fix', label: 'Copy the command', command: stashFix.command });
     expect(card.note).toBe(`${stashFix.label}: run this in the run's worktree, then resume: ${stashFix.command}`);
     expect(card.more[0]).toMatchObject({ do: 'option', option: { action: 'resume' } });
+  });
+
+  test('a process timeout offers one retry of the stage, not the run\'s and the UI\'s both', () => {
+    const autoAction = { label: 'Retry Implement stage', command: 'ai-sdlc-helper start item --from implement' };
+    const attempts = [{ n: 1, error: 'agent process timed out after 1800000ms', log: 'impl-1.log' }];
+    const card = cardOf(view({ attempts, recovery: { stage: 'Implement', kind: 'process', diagnosis: "Agent 'impl-1' crashed or failed: agent process timed out after 1800000ms", autoAction } } as unknown as Partial<RunView>))!;
+    const labels = [card.primary.label, ...card.more.map(a => a.label)];
+    expect(labels.filter(l => /^Retry Implement/.test(l))).toEqual(['Retry Implement stage']);
+  });
+
+  test('a recorded way on that does more than restart keeps the UI\'s plain retry beside it', () => {
+    expect(restartsOnly({ command: 'ai-sdlc-helper start item --from implement' }, 'implement')).toBe(true);
+    expect(restartsOnly({ command: 'ai-sdlc-helper start item --from implement' }, 'review')).toBe(false);
+    expect(restartsOnly({ command: 'ai-sdlc-helper start item --from implement --model gpt-4o' }, 'implement')).toBe(false);
+    expect(restartsOnly({ command: 'ai-sdlc-helper start item --from implement', env: { A: '1' } }, 'implement')).toBe(false);
+    expect(restartsOnly({ command: 'ai-sdlc-helper permit item all allow' }, 'implement')).toBe(false);
+    expect(restartsOnly(undefined, 'implement')).toBe(false);
   });
 
   test('a recorded repository retry takes precedence over a conflicting PR', () => {
