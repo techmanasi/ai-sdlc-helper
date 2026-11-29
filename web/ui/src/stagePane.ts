@@ -401,6 +401,13 @@ export const roundEndGlyph = {
   questions: '?', permission: 'P', account: '$', process: '!', stopped: '■', check: '✗', loop: '↻', passed: '✓', '': '',
 };
 
+export function roundQuestions(round: StageRound | undefined) {
+  return (round?.questions ?? []).map(q => {
+    const answer = q.answer.trim().toLowerCase();
+    return { ...q, took: answer === 'accept' || (!!answer && answer === q.suggested.trim().toLowerCase()) };
+  });
+}
+
 /** The end of a round: its cause and what came next. A stop names who stopped it when the run's record says so. */
 export function roundEndParts(round: StageRound | undefined, stoppedBy?: StoppedBy, next?: StageRound, nextNumber?: number): { cause: string; rest: string[] } | null {
   const ended = round ? endedWord(round) : '';
@@ -409,6 +416,15 @@ export function roundEndParts(round: StageRound | undefined, stoppedBy?: Stopped
   if (!round?.cause || !round.ended) return null;
   const word = CAUSE_WORD[round.cause];
   if (!word) return null;
+  if (round.cause === 'questions' && round.questions?.length) {
+    const count = round.questions.length;
+    const rest: string[] = [];
+    // answeredAt is an ISO stamp (UTC); the card shows the local time like the rest of the page.
+    const answered = round.answeredAt ? Date.parse(round.answeredAt) : NaN;
+    if (Number.isFinite(answered)) rest.push(`you answered at ${new Date(answered).toTimeString().slice(0, 5)}`);
+    if (next && nextNumber !== undefined) rest.push(`round ${nextNumber}`);
+    return { cause: `Asked ${count} question${count === 1 ? '' : 's'}`, rest };
+  }
   const stopped = round.cause === 'stopped';
   let cause = word[0].toUpperCase() + word.slice(1);
   if (stopped && stoppedBy) cause = STOPPED_BY_WORD[stoppedBy];
@@ -439,6 +455,7 @@ export function roundEndText(round: StageRound | undefined, stoppedBy?: StoppedB
  */
 export function answeredBetween(prev: StageRound | undefined, next: StageRound | undefined, questions?: number): string {
   if (!prev?.ended || !prev.answeredAt || !next) return '';
+  if (prev.cause === 'questions' && prev.questions?.length) return '';
   const from = Date.parse(prev.ended);
   const to = Date.parse(prev.answeredAt);
   if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return '';

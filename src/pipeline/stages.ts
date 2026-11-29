@@ -234,7 +234,7 @@ export function autoAcceptQuestions(file: string): void {
  * An answered questions.md becomes the next round in decisions.md (so nothing is asked twice) and is removed; an
  * unanswered one pauses the run (exit 2).
  */
-export function recordAnswers(ctx: Ctx): void {
+export function recordAnswers(ctx: Ctx, stage: 'Spec' | 'Plan'): void {
   const questions = at(ctx, `${ctx.docs}/questions.md`);
   const decisions = at(ctx, `${ctx.docs}/decisions.md`);
   if (!exists(questions)) return;
@@ -246,8 +246,15 @@ export function recordAnswers(ctx: Ctx): void {
   }
   const round = countLines(decisions, /^## Round /) + 1;
   if (!exists(decisions)) fs.writeFileSync(decisions, `# Decisions for ${ctx.slug}\n`);
-  const body = fs.readFileSync(questions, 'utf8').replace(/\n$/, '').split('\n').filter(l => !l.startsWith('# ')).map(l => `${l}\n`).join('');
+  const text = fs.readFileSync(questions, 'utf8');
+  const body = text.replace(/\n$/, '').split('\n').filter(l => !l.startsWith('# ')).map(l => `${l}\n`).join('');
   fs.appendFileSync(decisions, `\n## Round ${round} (${stamp().slice(0, 10)})\n\n${body}`);
+  appendRound(path.join(ctx.root, ctx.log), {
+    kind: 'answers', at: new Date().toISOString(), stage,
+    questions: parseQuestions(text).map(({ n, title, suggested, answer }) => ({
+      n, title: title.slice(0, 2000), suggested: suggested.slice(0, 2000), answer: answer.slice(0, 2000),
+    })),
+  });
   fs.rmSync(questions);
   ctx.out(`   recorded round ${round} answers in ${ctx.docs}/decisions.md`);
 }
@@ -265,7 +272,7 @@ export async function specStage(ctx: Ctx): Promise<void> {
   const questions = at(ctx, `${ctx.docs}/questions.md`);
   ctx.status?.beginStep?.('answers');
   if (exists(questions) && isAutoAccept(ctx)) autoAcceptQuestions(questions);
-  recordAnswers(ctx);
+  recordAnswers(ctx, 'Spec');
   const MAX_SPEC_ROUNDS = 5;
   let name = 'spec-1';
   while (true) {
@@ -279,7 +286,7 @@ export async function specStage(ctx: Ctx): Promise<void> {
       if (isAutoAccept(ctx) && round < MAX_SPEC_ROUNDS) {
         ctx.out(`   SDLC_AUTO_ACCEPT: auto-accepting suggestions in ${ctx.docs}/questions.md (round ${round})`);
         autoAcceptQuestions(questions);
-        recordAnswers(ctx);
+        recordAnswers(ctx, 'Spec');
         continue;
       }
       stop(ctx, `PAUSED: new questions in ${ctx.docs}/questions.md. Fill each '**Answer:**' (write 'accept' to take the suggestion) and rerun.`, 2, undefined, 'questions');
@@ -300,7 +307,7 @@ export async function planStage(ctx: Ctx): Promise<void> {
   if (ctx.from === 'plan') {
     ctx.status?.beginStep?.('answers');
     if (exists(questions) && isAutoAccept(ctx)) autoAcceptQuestions(questions);
-    recordAnswers(ctx);
+    recordAnswers(ctx, 'Plan');
   }
   const MAX_PLAN_ROUNDS = 5;
   for (let attempt = 1; attempt <= MAX_PLAN_ROUNDS; attempt++) {
@@ -312,7 +319,7 @@ export async function planStage(ctx: Ctx): Promise<void> {
       if (isAutoAccept(ctx) && attempt < MAX_PLAN_ROUNDS) {
         ctx.out(`   SDLC_AUTO_ACCEPT: auto-accepting suggestions in ${ctx.docs}/questions.md (plan attempt ${attempt})`);
         autoAcceptQuestions(questions);
-        recordAnswers(ctx);
+        recordAnswers(ctx, 'Plan');
         continue;
       }
       stop(ctx, `PAUSED: the Plan agent has open questions in ${ctx.docs}/questions.md. Fill each '**Answer:**' (write 'accept' to take the suggestion) and resume: ${resumeCommand(ctx.slug, 'plan')}`, 2, 'plan', 'questions');

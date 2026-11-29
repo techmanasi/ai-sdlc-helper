@@ -114,6 +114,7 @@ export type RoundStartedBy = 'run' | 'resume' | 'retry' | 'review' | 'user';
 export interface StageRound {
   started: string; ended: string | null; status?: StageStatus; steps: StepSpan[];
   cause?: RoundCause; next?: RoundNext; agent?: string; model?: string; startedBy?: RoundStartedBy; answeredAt?: string;
+  questions?: { n: number; title: string; suggested: string; answer: string }[];
   /** Why the round stopped, as the run output said it: present when the run recorded it. */
   error?: string;
 }

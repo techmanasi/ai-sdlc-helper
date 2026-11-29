@@ -121,6 +121,8 @@
     roundLost: '.round-lost',
     roundLive: '.round-node-live',
     roundFindings: '.round-findings',
+    roundQaToggle: '.round-qa-toggle',
+    roundQa: '.round-qa',
     roundErrorToggle: '.round-error-toggle',
     roundError: '.round-error',
     roundAnswered: '.round-answered',
@@ -442,6 +444,8 @@
       lost: text($(SELECTORS.roundLost, e)),
       findings: !!$(SELECTORS.roundFindings, e),
       answered: text($(SELECTORS.roundAnswered, e)),
+      qaExpanded: $(SELECTORS.roundQaToggle, e)?.getAttribute('aria-expanded') === 'true',
+      qaItems: Array.from($(SELECTORS.roundQa, e)?.children || [], li => Array.from(li.children, text)),
       attempts: $$(SELECTORS.attemptRow, e).map(readAttempt),
       error: $(SELECTORS.roundError, e)?.textContent || '',
     }));

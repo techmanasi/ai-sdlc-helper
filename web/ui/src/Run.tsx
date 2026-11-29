@@ -7,7 +7,7 @@ import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
 import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from './stages';
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
-import { agentNote, answeredBetween, attemptsByRound, attemptSteps, beforeAttemptPlan, backBar, findingsDoc, followedStage, followNote, implementRoundError, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndGlyph, roundEndKind, roundEndParts, roundLost, roundMoneyText, roundTokens, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
+import { agentNote, answeredBetween, attemptsByRound, attemptSteps, beforeAttemptPlan, backBar, findingsDoc, followedStage, followNote, implementRoundError, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndGlyph, roundEndKind, roundEndParts, roundQuestions, roundLost, roundMoneyText, roundTokens, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
@@ -187,6 +187,22 @@ function ciRounds(tail: string[]): string[][] {
     else cur = null;
   }
   return blocks;
+}
+
+function RoundQA({ questions, number }: { questions: ReturnType<typeof roundQuestions>; number: number }) {
+  const [open, setOpen] = useState(false);
+  const id = `round-qa-${number}`;
+  return <>
+    <button type="button" class="btn btn-s round-qa-toggle" aria-expanded={open} aria-controls={id}
+      onClick={() => setOpen(value => !value)}>Questions and answers ({questions.length})</button>
+    <ol class="round-qa" id={id} hidden={!open}>
+      {questions.map(q => <li key={q.n} value={q.n}>
+        <strong>{q.title}</strong>
+        {q.suggested && <div class="muted">Suggested: {q.suggested}</div>}
+        {q.answer && <div>{q.took ? 'You took it' : `Answer: ${q.answer}`}</div>}
+      </li>)}
+    </ol>
+  </>;
 }
 
 function RoundActions({ error, number, onFindings }: { error: string; number: number; onFindings?: () => void }) {
@@ -979,8 +995,7 @@ export function Run({ slug }: { slug: string }) {
                      const end = roundEndParts(r, idx === rounds.length - 1 ? stoppedBy : undefined, rounds[idx + 1], idx + 2);
                      const path = findingsDoc(rounds, idx, v.reviewRounds ?? [], v.docs);
                      const error = s.key === 'implement' ? implementRoundError(r, attempts) : roundError(r, s.key, attempts);
-                     // Between rounds: only an answer time the earlier round actually recorded. The run does not
-                     // record a questions count per round, so no count is shown here.
+                     const questions = kind === 'questions' ? roundQuestions(r) : [];
                      const answered = idx > 0 ? answeredBetween(rounds[idx - 1], r) : '';
                      return (
                        <div class="round-entry" key={`${idx}-${r.started}`}>
@@ -1003,6 +1018,7 @@ export function Run({ slug }: { slug: string }) {
                              {kind && <span class="round-glyph" aria-hidden="true">{roundEndGlyph[kind]}</span>}
                              <span class="round-end"><strong>{end.cause}</strong>{end.rest.length > 0 && ` → ${end.rest.join(' → ')}`}</span>
                              {lost && <span class="round-lost muted">lost {lost}</span>}
+                             {questions.length > 0 && <RoundQA key={`${project}/${slug}/${s.key}`} number={idx + 1} questions={questions} />}
                              {(path || error) && <RoundActions key={`${project}/${slug}/${s.key}`} number={idx + 1} error={error}
                                onFindings={path ? () => openFile(path) : undefined} />}
                            </div>}

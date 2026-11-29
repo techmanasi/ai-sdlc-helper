@@ -3,7 +3,7 @@
 // and passes the price table.
 
 import { estimateUsd, priceOf, type PriceTable } from '../models/prices.js';
-import { ROUND_CAUSES, ROUND_NEXT, ROUND_STARTED_BY, type RoundCause, type RoundNext, type RoundStartedBy } from '../pipeline/observe.js';
+import { ROUND_CAUSES, ROUND_NEXT, ROUND_STARTED_BY, type AnswersMark, type RoundCause, type RoundNext, type RoundStartedBy } from '../pipeline/observe.js';
 
 export interface StepSpan { key: string; label: string; started: string; ended: string | null }
 /**
@@ -20,6 +20,7 @@ export interface UsageTotals { rounds: number; durationSec: number; turns: numbe
 export interface StageRound {
   started: string; ended: string | null; status: StageStatus; steps: StepSpan[];
   cause?: RoundCause; next?: RoundNext; agent?: string; model?: string; startedBy?: RoundStartedBy; answeredAt?: string;
+  questions?: AnswersMark['questions'];
   /** Why the round stopped, as the run output said it: present when the run recorded it. */
   error?: string;
 }
@@ -192,6 +193,14 @@ export function runTimeline(rows: unknown[], now?: string, prices: PriceTable = 
         if (str(r.model)) round.model = str(r.model);
         if (startedBy) round.startedBy = startedBy;
         if (str(r.error)) round.error = str(r.error);
+        break;
+      }
+      case 'answers': {
+        if (!Array.isArray(r.questions) || !r.questions.length || !r.questions.every(q =>
+          q && Number.isSafeInteger(q.n) && typeof q.title === 'string' && typeof q.suggested === 'string' && typeof q.answer === 'string')) break;
+        const round = stages.get(str(r.stage))?.rounds.slice().reverse().find(pass => pass.cause === 'questions');
+        // Later auto-accepted batches in an active round do not replace the answers that resumed this one.
+        if (round && !round.questions) round.questions = r.questions;
         break;
       }
       case 'answered': {

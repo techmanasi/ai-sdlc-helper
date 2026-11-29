@@ -223,3 +223,21 @@ describe('runTimeline', () => {
     expect(bad.stages.map(s => s.stage)).toEqual(['Spec']);
   });
 });
+
+test('attaches answers to the latest questions round of their stage after a new stage row', () => {
+  const pause = (stage: string) => [
+    { kind: 'stage', stage, at: t(1) },
+    { kind: 'round', stage, at: t(2), cause: 'questions' },
+    { kind: 'end', state: 'paused', at: t(3) },
+  ];
+  const questions = [{ n: 1, title: 'When?', suggested: 'now', answer: 'accept' }];
+  const { stages } = runTimeline([
+    ...pause('Spec'), ...pause('Spec'), ...pause('Plan'),
+    { kind: 'stage', stage: 'Spec', at: t(4) },
+    { kind: 'answers', stage: 'Spec', at: t(5), questions },
+    { kind: 'answers', stage: 'Spec', at: t(6), questions: [{ ...questions[0], title: 'Later?' }] },
+  ]);
+  expect(stages[0].rounds.map(r => r.questions)).toEqual([undefined, questions, undefined]);
+  expect(stages[1].rounds[0].questions).toBeUndefined();
+  expect(stages[0].rounds[1].answeredAt).toBeUndefined();
+});
