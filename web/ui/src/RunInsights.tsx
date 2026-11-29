@@ -3,9 +3,9 @@
 import { memo } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import type { AttemptRound, LockOpen, LockView, RunView, StageRound, Timeline, UsageTotals } from './api';
+import type { AttemptRound, LockOpen, LockView, RunView, StageRound, StepSpan, Timeline, UsageTotals } from './api';
 import { cacheShare, costCell, costModeShown, costNotes, durationText, hasUsage, lockSentence, openSentence, readCostMode, saveCostMode, tileCostText, tileLine, tokensText, usageText, type CostMode, type TileState, totalCells } from './insights';
-import { attemptGroups, attemptGroupsLabel, backToImplementText, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, stepPills, type AttemptGroup, type AttemptMark, type NumberedAttempt } from './stagePane';
+import { attemptGroups, attemptGroupsLabel, attemptRowDetails, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, stepPills, type AttemptGroup, type AttemptMark, type NumberedAttempt } from './stagePane';
 import { popoverPosition } from './stageAgent';
 import { CopyButton, Panel, Spinner } from './ui';
 
@@ -64,31 +64,43 @@ const firstLine = (text: string): string => text.split('\n').map(l => l.trim()).
  * One row per recorded Implement attempt: what its record says about the agent and exit code, why it went back, and
  * its recorded error behind Show error. No row claims an error the run did not write.
  */
-export function AttemptRows({ items, max, onOpenLog, label = 'Implement attempts' }: { items: readonly NumberedAttempt[]; max?: number; label?: string; onOpenLog(path: string): void }) {
+export function AttemptRows({ items, max, onOpenLog, label = 'Implement attempts', perAttempt, state, end, plan = [], mode }: {
+  items: readonly NumberedAttempt[]; max?: number; label?: string; perAttempt?: StepSpan[][]; state: TileState;
+  end?: string | null; plan?: string[]; mode: CostMode; onOpenLog(path: string): void;
+}) {
   const [expanded, setExpanded] = useState<number | null>(null);
+  const now = useNow(state === 'active');
   return (
     <ol class="attempt-list" aria-label={label}>
-      {items.map(({ attempt: a, n }) => {
+      {items.map((item, index) => {
+        const { attempt: a, n } = item;
         const open = expanded === n;
-        const back = backToImplementText(a);
-        const failed = !a.running && (a.exitCode !== 0 || (a.gate?.failing?.length ?? 0) > 0);
-        const tone = a.running ? 'running' : failed ? 'failed' : 'done';
+        const last = index === items.length - 1;
+        const boundary = last ? end : perAttempt?.[index + 1]?.[0]?.started;
+        const { title, duration, pills, tone, money, back } = attemptRowDetails(item, perAttempt?.[index] ?? [], last, state, boundary, now, plan, mode, max);
         const errId = `attempt-error-${n}`;
         const log = a.log;
         return (
           <li class={`attempt-row attempt-${tone}`} key={`${n}-${a.at}`} data-attempt-number={n}>
             <div class="attempt-head">
               <div class="attempt-id">
-                <strong>Attempt {n}{max ? ` of ${max}` : ''}</strong>
-                <span class="small muted">{a.at.slice(11, 16)}</span>
+                <strong title={a.at.slice(11, 16)}>{title}</strong>
+                {duration && <span class="small muted" title={a.at.slice(11, 16)}>{duration}</span>}
               </div>
               <div class="attempt-meta">
-                <span class="mono small">{[a.agent, a.model].filter(Boolean).join(' · ')}</span>
-                <span class={`attempt-status small attempt-status-${tone}`}>{a.running ? 'running' : `exit ${a.exitCode}`}</span>
+                {pills.length > 0 && <ol class="steps attempt-steps">
+                  {pills.map((pill, i) => <li key={`${i}-${pill.label}`} class={`step step-${pill.state}`} data-attempt-state={pill.state}>
+                    <span class="step-dot" aria-hidden="true">{{ ok: '✓', bad: '✗', live: '●', todo: '○', cut: '⏸' }[pill.state]}</span>
+                    <span class="step-label">{pill.label}</span>
+                    {pill.time && <span class="step-time mono">· {pill.time}</span>}
+                    {mode !== 'off' && pill.tokens != null && <span class="mono">· {pill.tokens === 0 ? '0' : tokensText(pill.tokens)}</span>}
+                  </li>)}
+                </ol>}
                 {back && <span class="attempt-back small">{back}</span>}
               </div>
+              {money && <span class="attempt-money small mono">{money}</span>}
               {a.error && (
-                <button type="button" class="btn btn-s attempt-toggle" aria-expanded={open} aria-controls={errId}
+                <button type="button" class="btn btn-s attempt-toggle" title={tone === 'failed' && !pills.length ? `exit ${a.exitCode}` : undefined} aria-expanded={open} aria-controls={errId}
                   onClick={() => setExpanded(open ? null : n)}>
                   {open ? 'Hide error' : 'Show error'}
                   <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={open ? { transform: 'rotate(180deg)' } : undefined}><path d="M4 6l4 4 4-4" /></svg>
