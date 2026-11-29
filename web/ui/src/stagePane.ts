@@ -1,7 +1,7 @@
 // The stage pane under the run page's stage rail: which stage it shows, the colour of its outline, what a stage that has
 // not started waits for, which round of a stage is on view, the pull request badge on Finalise, and when the rail may
 // scroll a stage into view by itself. Pure, so the decisions are tested without a browser; RunInsights.tsx draws them.
-import type { AttemptRound, CiState, RoundCause, RoundNext, RoundStartedBy, StageRound, StageSpan } from './api.js';
+import type { AttemptRound, CiState, RoundCause, RoundNext, RoundStartedBy, StageRound, StageSpan, StepSpan } from './api.js';
 import { costText, durationText, spanSeconds, tokensText, type CostMode, type TileState } from './insights.js';
 
 export interface PaneStage { key: string; name: string; state: TileState }
@@ -226,10 +226,11 @@ export function fixLoopBadge(rounds: readonly StageRound[], reviewRounds: readon
 }
 
 /** Why an attempt went back to Implementing, only from the gate result or the recorded error's first line. */
-export function backToImplementText(attempt: AttemptRound): string {
+export function backToImplementText(attempt: AttemptRound, steps: readonly StepSpan[] = []): string {
   const failing = attempt.gate?.failing ?? [];
+  const unitTests = steps.some(step => step.key === 'tests');
   const reason = failing.length
-    ? `${failing.length} test${failing.length === 1 ? '' : 's'} failing`
+    ? `${failing.length} ${unitTests ? 'unit ' : ''}test${failing.length === 1 ? '' : 's'} ${unitTests ? 'failed' : 'failing'}`
     : (attempt.error || '').split('\n').map(l => l.trim()).find(Boolean) || '';
   return reason ? `↩ Back to Implementing: ${reason}` : '';
 }
@@ -445,6 +446,109 @@ export function answeredBetween(prev: StageRound | undefined, next: StageRound |
   const mm = String(Math.floor(sec / 60)).padStart(2, '0');
   const ss = String(sec % 60).padStart(2, '0');
   return `You answered${questions && questions > 0 ? ` ${questions}` : ''} · ${mm}:${ss}`;
+}
+
+/** An agent step starts an attempt. Older timelines can lack either side of the pairing. */
+export function attemptSteps(round: StageRound, attemptsOfRound: readonly AttemptRound[]) {
+  const before: StepSpan[] = [];
+  const perAttempt: StepSpan[][] = [];
+  let current = before;
+  for (const step of round.steps) {
+    if (step.key === 'agent') {
+      current = [];
+      perAttempt.push(current);
+    }
+    current.push(step);
+  }
+  return perAttempt.length === attemptsOfRound.length ? { before, perAttempt } : null;
+}
+
+const attemptLabels: Record<string, string> = {
+  agent: 'Implementing', guard: 'Tests unchanged', tests: 'Unit tests', lint: 'Lint', integration: 'Integration tests',
+};
+
+// The API sends the plan as display labels, while recorded spans also carry a key.
+const plannedAttemptKeys: Record<string, string> = {
+  Implementing: 'agent', 'Checking the tests were not changed': 'guard', 'Running the unit tests': 'tests',
+  'Running lint': 'lint', 'Running the integration tests': 'integration',
+};
+
+export function beforeAttemptPlan(plan: readonly string[] = []) {
+  return plan.filter(label => !plannedAttemptKeys[label]);
+}
+
+type AttemptPill = { label: string; state: 'ok' | 'bad' | 'live' | 'todo' | 'cut'; time: string; tokens?: number };
+
+function elapsedClock(seconds: number | null) {
+  if (seconds === null) return '';
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function attemptRunning(attempt: AttemptRound, steps: readonly StepSpan[], isLast: boolean, state: TileState) {
+  const last = steps[steps.length - 1];
+  return state === 'active' && isLast && !!(attempt.running || (last && !last.ended && !attempt.exitCode && !attempt.gate));
+}
+
+/** Closed windows end at the next agent start or the round end. Agent duration alone excludes checks. */
+export function attemptDuration(attempt: AttemptRound, steps: readonly StepSpan[], now: number, end?: string | null, running = !!attempt.running) {
+  const first = steps[0];
+  if (!first && !running) return null;
+  return spanSeconds(first?.started ?? attempt.at, end ?? steps[steps.length - 1]?.ended ?? null, running ? now : NaN);
+}
+
+function attemptDurationText(seconds: number | null, running: boolean) {
+  return running ? ['running', elapsedClock(seconds)].filter(Boolean).join(' · ') : durationText(seconds);
+}
+
+export function attemptPills(steps: readonly StepSpan[], attempt: AttemptRound, isLast: boolean, roundState: TileState,
+  now: number, plan: readonly string[] = [], end?: string | null): AttemptPill[] {
+  const running = attemptRunning(attempt, steps, isLast, roundState);
+  const failing = attempt.gate?.failing.length ?? 0;
+  const failedKey = attempt.exitCode ? 'agent' : failing ? 'tests' : '';
+  const failedIndex = steps.map(step => step.key).lastIndexOf(failedKey);
+  const pills = steps.map((step, index): AttemptPill => {
+    const last = index === steps.length - 1 && isLast;
+    const cut = last && (roundState === 'paused' || roundState === 'failed') && (!step.ended || step.ended === end);
+    let state: AttemptPill['state'] = 'ok';
+    if (index === failedIndex) state = 'bad';
+    else if (cut) state = 'cut';
+    else if (!failedKey && attempt.error && index === steps.length - 1) state = 'bad';
+    else if (running && last && !step.ended) state = 'live';
+    const seconds = spanSeconds(step.started, step.ended ?? (last ? end ?? null : null), state === 'live' ? now : NaN);
+    const label = attemptLabels[step.key] ?? step.label;
+    const time = state === 'cut' ? (seconds === null ? 'stopped' : `stopped at ${elapsedClock(seconds)}`)
+      : state === 'live' ? elapsedClock(seconds) : durationText(seconds);
+    const failedTests = state === 'bad' && step.key === 'tests' && failing > 0;
+    return {
+      label: failedTests ? `${label} · ${failing} failing` : label, state,
+      time: failedTests ? '' : time,
+      ...(step.key === 'agent' && attempt.tokens != null ? { tokens: attempt.tokens } : {}),
+    };
+  });
+  if (running && steps.length) {
+    const planned = plan.map(label => plannedAttemptKeys[label]).filter(Boolean);
+    const furthest = Math.max(...steps.map(step => planned.indexOf(step.key)));
+    for (const key of planned.slice(furthest + 1)) {
+      pills.push({ label: attemptLabels[key], state: 'todo', time: '' });
+    }
+  }
+  return pills;
+}
+
+export function attemptRowDetails(item: NumberedAttempt, steps: readonly StepSpan[], isLast: boolean, state: TileState,
+  end: string | null | undefined, now: number, plan: readonly string[], mode: CostMode, max?: number) {
+  const a = item.attempt;
+  const running = attemptRunning(a, steps, isLast, state);
+  const failed = !running && (!!a.exitCode || !!a.gate?.failing.length || !!a.error);
+  return {
+    title: `Attempt ${item.n}${running && max ? ` of ${max}` : ''}`,
+    duration: attemptDurationText(attemptDuration(a, steps, now, end, running), running),
+    pills: attemptPills(steps, a, isLast, state, now, plan, end),
+    back: backToImplementText(a, steps),
+    money: roundMoneyText(mode, a.usage?.costUsd ?? null, a.tokens, running),
+    tone: running ? 'running' : failed ? 'failed' : 'done',
+  };
 }
 
 /** A normal end row closes the last step even on failure. An abrupt stop may only have a status timestamp. */

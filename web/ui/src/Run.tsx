@@ -7,7 +7,7 @@ import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
 import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from './stages';
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
-import { agentNote, answeredBetween, attemptsByRound, backBar, findingsDoc, followedStage, followNote, implementRoundError, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndGlyph, roundEndKind, roundEndParts, roundLost, roundMoneyText, roundTokens, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
+import { agentNote, answeredBetween, attemptsByRound, attemptSteps, beforeAttemptPlan, backBar, findingsDoc, followedStage, followNote, implementRoundError, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndGlyph, roundEndKind, roundEndParts, roundLost, roundMoneyText, roundTokens, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
@@ -966,6 +966,9 @@ export function Run({ slug }: { slug: string }) {
                      const items = grouped?.perRound[idx];
                      const attempts = v.attempts ?? [];
                      const live = idx === rounds.length - 1 && st === 'active' && !r.ended;
+                     const split = items && attemptSteps(r, items.map(item => item.attempt));
+                     const state = r.status === 'stopped' || r.status === 'paused' ? 'paused'
+                       : r.status === 'failed' ? 'failed' : !r.ended && idx === rounds.length - 1 ? st : 'done';
                      const meta = roundHeaderParts(r, Date.now()).join(' · ');
                      const usd = roundCostUsd(roundAttempts(r, s.key, attempts));
                      const money = roundMoneyText(mode, usd, roundTokens(r, s.key, attempts), live);
@@ -990,8 +993,11 @@ export function Run({ slug }: { slug: string }) {
                              {money && <span class="round-money small">{money}</span>}
                              {start && <span class={`round-start round-start-chip ${roundStartTone(r, rounds[idx - 1])}`}>{start}</span>}
                            </h4>
-                           <StepList round={r} state={idx + 1 === roundNo && latest ? st : 'done'} plan={idx + 1 === roundNo ? plan : []} updated={v.updated} />
-                           {items && items.length > 0 && <AttemptRows items={items} max={attemptMax} label={`Round ${idx + 1} attempts`} onOpenLog={log => openFile(`logs/${log}`)} />}
+                           {split && items?.length
+                             ? split.before.length > 0 && <StepList round={{ ...r, steps: split.before }} state="done" updated={v.updated} />
+                             : <StepList round={r} state={idx + 1 === roundNo && latest ? st : 'done'} plan={idx + 1 === roundNo ? split ? beforeAttemptPlan(plan) : plan : []} updated={v.updated} />}
+                           {items && items.length > 0 && <AttemptRows items={items} perAttempt={split?.perAttempt} state={state} mode={mode}
+                             end={r.ended} plan={v.stepPlan?.[s.name]} max={attemptMax} label={`Round ${idx + 1} attempts`} onOpenLog={log => openFile(`logs/${log}`)} />}
                            {end && <div class={`round-end-card kind-${kind || 'unknown'}`} role="group" aria-label={`Round ${idx + 1} end`}>
                              <span class="round-end-node" aria-hidden="true" />
                              {kind && <span class="round-glyph" aria-hidden="true">{roundEndGlyph[kind]}</span>}
@@ -1008,7 +1014,7 @@ export function Run({ slug }: { slug: string }) {
                   </div>
                   {grouped && grouped.loose.length > 0 && <>
                     <h3 class="eyebrow attempt-eyebrow">Attempts{attemptMax ? ` · ${implementAttempts.length} of ${attemptMax}` : ''}</h3>
-                    <AttemptRows items={grouped.loose} max={attemptMax} onOpenLog={log => openFile(`logs/${log}`)} />
+                    <AttemptRows items={grouped.loose} mode={mode} state={st} max={attemptMax} onOpenLog={log => openFile(`logs/${log}`)} />
                   </>}
                   {(plan?.length || round?.steps.length) ? <p class="small muted pane-foot">A pill appears when its step starts. The running one counts up; the others keep their final time.</p> : null}
                   {s.key === 'red-tests' && <><h3 class="eyebrow test-lock-eyebrow" style={{ marginTop: '14px' }}>TEST LOCK</h3><LockDetail lock={lock} open={lockOpen} /></>}

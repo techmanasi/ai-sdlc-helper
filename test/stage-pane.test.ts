@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptsByRound, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, findingsDoc, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndKind, roundEndParts, roundLost, roundMoneyText, roundTokens, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
-import type { AttemptRound, StageRound } from '../web/ui/src/api.js';
+import { agentNote, answeredBetween, attemptGroups, attemptGroupsLabel, attemptMarksLabel, attemptDuration, attemptPills, attemptRowDetails, attemptSteps, attemptsByRound, beforeAttemptPlan, backBar, backToImplementText, doneFoldLabel, edgeScrollTarget, findingsDoc, fixLoopBadge, foldDone, followedStage, followNote, hiddenCounts, mayAutoScroll, paneTone, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndKind, roundEndParts, roundLost, roundMoneyText, roundTokens, roundEndText, roundError, roundHeaderParts, roundLabel, roundMarks, roundMarksLabel, roundsOf, roundStartText, roundStartTone, scrollTarget, shownStage, stepPills, waitsFor } from '../web/ui/src/stagePane.js';
+import type { AttemptRound, StageRound, StepSpan } from '../web/ui/src/api.js';
 
 const attempt = (over: Partial<AttemptRound> = {}): AttemptRound => ({
   at: '2026-11-28T10:00:00Z', stage: 'implement', agent: 'impl-1',
@@ -481,4 +481,59 @@ test('only the running pill counts up and a stop keeps its time after reload', (
   const closed = { ...round, ended, steps: [{ ...step, ended }] };
   expect(stepPills(closed, 'failed', plan, '', later)[0]).toEqual({ label: 'Write tests', state: 'cut', time: 'failed at 42s' });
   expect(stepPills(closed, 'done', [], '', later)[0]).toEqual({ label: 'Write tests', state: 'done', time: '42s' });
+});
+
+describe('Implement attempt steps', () => {
+  const at = (seconds: number) => new Date(seconds * 1000).toISOString();
+  const step = (key: string, start: number, end: number | null): StepSpan => ({
+    key, label: key, started: at(start), ended: end === null ? null : at(end),
+  });
+  const before = [step('install', 0, 1), step('agent-check', 1, 2), step('baseline', 2, 3)];
+  const first = [step('agent', 3, 124), step('guard', 124, 128), step('tests', 128, 193)];
+  const second = [step('agent', 193, null)];
+  const round = { started: at(0), ended: null, steps: [...before, ...first, ...second] };
+  const failed = attempt({ at: at(124), exitCode: 0, tokens: 820000, gate: { failing: ['a', 'b'], warnings: [] } });
+  const live = attempt({ at: at(193), running: true, exitCode: 0, tokens: null });
+  const plan = ['Implementing', 'Checking the tests were not changed', 'Running the unit tests', 'Running lint'];
+
+  test('splits only when every agent start has a corresponding attempt', () => {
+    expect(beforeAttemptPlan(['Installing dependencies', ...plan])).toEqual(['Installing dependencies']);
+    expect(attemptSteps(round, [failed, live])).toEqual({ before, perAttempt: [first, second] });
+    expect(attemptSteps(round, [failed])).toBeNull();
+    expect(attemptSteps({ ...round, steps: before }, [failed])).toBeNull();
+  });
+  test('a gate gives the unit tests their failing count, and only Implementing has tokens', () => {
+    expect(attemptPills(first, failed, false, 'active', 231000)).toEqual([
+      { label: 'Implementing', state: 'ok', time: '2m 01s', tokens: 820000 },
+      { label: 'Tests unchanged', state: 'ok', time: '4s' },
+      { label: 'Unit tests · 2 failing', state: 'bad', time: '' },
+    ]);
+    expect(attemptPills(first, attempt(), false, 'active', 231000)[0].state).toBe('bad');
+    expect(backToImplementText(failed, first)).toBe('↩ Back to Implementing: 2 unit tests failed');
+  });
+  test('the open attempt counts up and previews only the remaining planned steps', () => {
+    const row = attemptRowDetails({ n: 4, attempt: live }, second, true, 'active', null, 231000, plan, 'off', 5);
+    expect(row).toMatchObject({ title: 'Attempt 4 of 5', duration: 'running · 0:38', money: '' });
+    expect(row.pills).toEqual([
+      { label: 'Implementing', state: 'live', time: '0:38' },
+      { label: 'Tests unchanged', state: 'todo', time: '' },
+      { label: 'Unit tests', state: 'todo', time: '' },
+      { label: 'Lint', state: 'todo', time: '' },
+    ]);
+    const checks = [...first.slice(0, 2), step('tests', 128, null)];
+    const checking = attemptRowDetails({ n: 1, attempt: attempt({ exitCode: 0 }) }, checks, true, 'active', null, 138000, plan, 'off');
+    expect(checking.duration).toBe('running · 2:15');
+    expect(checking.pills.slice(-2).map(p => p.state)).toEqual(['live', 'todo']);
+  });
+  test('a cut last step freezes at the round end and has no planned successors', () => {
+    const row = attemptRowDetails({ n: 2, attempt: live }, second, true, 'paused', at(236), 300000, plan, 'tokens', 5);
+    expect(row).toMatchObject({ title: 'Attempt 2', duration: '43s', pills: [
+      { label: 'Implementing', state: 'cut', time: 'stopped at 0:43' },
+    ] });
+  });
+  test('attempt duration includes the checks and uses a recorded boundary when supplied', () => {
+    expect(attemptDuration(failed, first, 231000)).toBe(190);
+    expect(attemptDuration(failed, first, 231000, at(203))).toBe(200);
+    expect(attemptDuration(failed, [], 231000)).toBeNull();
+  });
 });
