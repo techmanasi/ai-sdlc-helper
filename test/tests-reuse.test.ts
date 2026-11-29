@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { beginBaseline, endBaseline, restoreBaseline, reusableBaseline, worktreeFingerprint } from '../src/pipeline/tests-reuse.js';
-import { checkAgent } from '../src/pipeline/agent.js';
+import { checkAgent, checkStageAgent } from '../src/pipeline/agent.js';
 import { beginStageRound, endStageRound } from '../src/pipeline/round-record.js';
 import { Exit } from '../src/pipeline/context.js';
 import { Git } from '../src/pipeline/git.js';
@@ -228,17 +228,33 @@ describe('the agent check before the baseline', () => {
     const e = await checkAgent(c.ctx, 'implement').catch(x => x);
     expect(e).toBeInstanceOf(Exit);
     expect(e).toMatchObject({ code: 1, cause: 'limit' });
-    expect(e.reason).toContain('hit the usage limit before the tests ran: Usage limit reached. Resets in 126h57m57s.');
+    expect(e.reason).toContain('hit the usage limit before the stage started: Usage limit reached. Resets in 126h57m57s.');
   });
 
   test('a failing agent stops as an error naming its message; SDLC_AGENT_CHECK=off skips the check', async () => {
     const c = check({ rc: 2, err: 'Error: model not found: opus-9' });
     const e = await checkAgent(c.ctx, 'implement').catch(x => x);
     expect(e).toMatchObject({ code: 1, cause: 'error' });
-    expect(e.reason).toMatch(/failed before the tests ran: .*model not found/);
+    expect(e.reason).toMatch(/failed before the stage started: .*model not found/);
     const off = check({ rc: 2 }, { SDLC_AGENT_CHECK: 'off' });
     await checkAgent(off.ctx, 'implement');
     expect(off.spawn).not.toHaveBeenCalled();
+  });
+
+  test('with SDLC_LIMIT_RETRY set, a usage limit does not stop: the stage\'s agent waits for the reset', async () => {
+    const c = check({ rc: 1, err: 'Usage limit reached. Resets in 126h57m57s.' }, { SDLC_LIMIT_RETRY: '60' });
+    await checkAgent(c.ctx, 'implement');
+    expect(c.out.at(-1)).toMatch(/agent check: claude.* hit the usage limit .*the stage's agent waits for the reset/);
+  });
+
+  test('checkStageAgent starts the agent-check step, and SDLC_AGENT_CHECK=off skips the step too', async () => {
+    const steps: string[] = [];
+    const c = check({ rc: 0 });
+    await checkStageAgent({ ...c.ctx, status: { write() {}, beginStep: (k: string) => { steps.push(k); } } } as never, 'spec');
+    expect([steps, c.spawn.mock.calls.length]).toEqual([['agent-check'], 1]);
+    const off = check({ rc: 0 }, { SDLC_AGENT_CHECK: 'off' });
+    await checkStageAgent({ ...off.ctx, status: { write() {}, beginStep: (k: string) => { steps.push(k); } } } as never, 'spec');
+    expect([steps, off.spawn.mock.calls.length]).toEqual([['agent-check'], 0]);
   });
 });
 

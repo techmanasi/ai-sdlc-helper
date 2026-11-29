@@ -22,6 +22,8 @@ while [ $# -gt 0 ]; do
     *) shift ;;
   esac
 done
+# The agent check at the start of each agent stage answers OK and is not counted as a stage's call.
+case "$prompt" in "Reply with the single word OK"*) echo check >> "$FAKE_DIR/checks.txt"; echo OK; exit 0 ;; esac
 stage=other
 case "$prompt" in
   "You are a Requirements Agent"*) stage=spec ;; "You are an Architecture Planner"*) stage=plan ;;
@@ -142,6 +144,7 @@ export async function pipeline(f: Fixture, env: NodeJS.ProcessEnv = {}, opts: Pa
   let stdout = '';
   let stderr = '';
   fs.rmSync(path.join(f.fake, 'calls.txt'), { force: true });
+  fs.rmSync(path.join(f.fake, 'checks.txt'), { force: true });
   const status = await runPipeline({
     cwd: f.dir, slug: SLUG, testFileCmd: 'ai-sdlc-helper run --file',
     env: cleanEnv({
