@@ -109,6 +109,25 @@ describe('CI wait on the pushed commit (spec 5)', () => {
     await vi.advanceTimersByTimeAsync(180_000);
     expect(await promise).toMatchObject({ status: 'unavailable', reason: 'no workflow' });
   });
+  it('I07b a PR that conflicts with its base and shows no check is said at once, not after the no-workflow wait', async () => {
+    const { waitForCiAndClassify, CI_CONFLICTS } = await import('../../src/pipeline/ci.js');
+    commandFixture();
+    vi.mocked(getPrStatus).mockReturnValue({ ...status([]), conflicts: 'conflicting' } as ReturnType<typeof getPrStatus>);
+    const started = Date.now();
+    expect(await waitForCiAndClassify(context() as unknown as Ctx, head, { prUrl: url, startTime: started })).toMatchObject({ status: 'unavailable', reason: CI_CONFLICTS });
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+  it('I07c names the GitHub Actions run once, as soon as a check links one', async () => {
+    const { waitForCiAndClassify } = await import('../../src/pipeline/ci.js');
+    vi.useFakeTimers(); commandFixture();
+    const running = { name: 'unit', status: 'IN_PROGRESS', conclusion: null, detailsUrl: 'https://github.com/acme/repo/actions/runs/77/job/5' };
+    vi.mocked(getPrStatus).mockReturnValue(status([running]));
+    const runs: string[] = [];
+    const promise = waitForCiAndClassify(context(2) as unknown as Ctx, head, { prUrl: url, startTime: Date.now(), onRun: u => runs.push(u) });
+    await vi.advanceTimersByTimeAsync(120_000);
+    await promise;
+    expect(runs).toEqual(['https://github.com/acme/repo/actions/runs/77']);
+  });
   it('I08 returns timed-out for a registered unfinished workflow at the configured limit', async () => {
     const { waitForCiAndClassify } = await import('../../src/pipeline/ci.js');
     vi.useFakeTimers(); commandFixture();

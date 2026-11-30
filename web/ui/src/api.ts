@@ -85,7 +85,8 @@ export interface RunView extends Omit<RunCard, 'questions' | 'permissions' | 'ch
   /** Per stage: its model and effort; harness and harnessModel (the agent and the model handed to it, '' for the agent's default) on newer runs. */
   models: Record<string, { model: string; effort: string; harness?: string; harnessModel?: string }>;
   agentStarted: string; runStarted: string;
-  step?: { i: number; n: number; label: string; started: string; key?: string };
+  /** The step the stage reached, by id (src/pipeline/steps.ts); `label` only for a step this UI does not know. */
+  step?: { i: number; n: number; id: string; detail?: string; label?: string; started: string };
   record: Record<string, unknown> | null;
   dir: string | null; worktree: string | null; base: string;
   questions: Question[]; permissions: Ask[]; deniedPermissions?: Ask[];
@@ -94,7 +95,7 @@ export interface RunView extends Omit<RunCard, 'questions' | 'permissions' | 'ch
   tail: string[]; docs: string[]; discarded: string; discardedStage?: { stage: string; at: string } | null; discardable?: string; movedFrom?: { branch: string; reason: string; reasonText?: string; pr?: string; at: string }; resumeFrom: string; handoff: { to: string; finding?: { from: string; reason: string }; user?: { note: string; at: string } } | null; redCommit: string; gitAgeMs: number | null;
   createPr?: boolean; pr?: string | null; prState?: 'OPEN' | 'MERGED' | 'CLOSED' | null; prDraft?: boolean | null; hasPrComments?: boolean; undo?: { from: string; at: string } | null; mergeFix?: boolean;
   prCi?: CiState | null; prFailing?: string[]; prConflicts?: 'none' | 'conflicting' | 'unknown' | null; ciSummary?: string[];
-  ci?: { enabled: boolean; state: string; pr: string | null; prDraft: boolean; reason?: string; failingChecks: string[]; warnings: string[]; sha?: string } | null;
+  ci?: { enabled: boolean; state: string; pr: string | null; prDraft: boolean; reason?: string; failingChecks: string[]; warnings: string[]; sha?: string; runUrl?: string } | null;
   testIssues?: string | null;
   reviewRounds?: { round: number; verdict: 'pass' | 'changes'; outcome: string; findings: { kind: 'blocker' | 'missing-test'; file: string; criterion: string; reason: string; status: 'open' | 'fixed' | 'still open' }[] }[];
   recovery?: StageRecovery | null;
@@ -102,10 +103,11 @@ export interface RunView extends Omit<RunCard, 'questions' | 'permissions' | 'ch
   attempts?: AttemptRound[];
   /** Every stage's steps, time, tokens and cost, and the test lock (from logs/attempts.jsonl); absent on an older server. */
   timeline?: Timeline;
-  /** The steps each stage runs, by stage name (absent from an older server). */
-  stepPlan?: Record<string, string[]>;
+  /** The step ids each stage runs, by stage name (absent from an older server). */
+  stepPlan?: Record<string, readonly string[]>;
 }
-export interface StepSpan { key: string; label: string; started: string; ended: string | null }
+/** A recorded step, by id (src/pipeline/steps.ts); `label` only for a step this UI does not know. */
+export interface StepSpan { id: string; detail?: string; label?: string; started: string; ended: string | null; /** Why the step ended without passing. */ failed?: string }
 export interface UsageTotals { rounds: number; durationSec: number; turns: number; tokens: number; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number | null; estimatedUsd?: number; unpriced?: number }
 export type StageStatus = 'started' | 'completed' | 'failed' | 'paused' | 'stopped';
 /** Why a round ended, what came next and what started it: present only when the run recorded it. */

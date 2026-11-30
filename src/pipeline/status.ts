@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stamp } from './context.js';
 import { appendRound } from './observe.js';
-import { STEPS } from './steps.js';
+import { STAGE_STEPS, type StepId } from './steps.js';
 import { procStart } from '../runs/proc.js';
 
 export type RunState = 'running' | 'done' | 'paused' | 'failed';
@@ -132,12 +132,18 @@ export interface CiStatus {
   warnings?: string[];
   /** The commit the state belongs to (the head CI runs, or ran, on). */
   sha?: string;
+  /** The GitHub Actions run of that commit, once CI started one: the run screen links "CI" to it. */
+  runUrl?: string;
   /** The last commit CI was green on: Finalise waits again only when files outside the task's docs changed since. */
   greenSha?: string;
 }
 
 /** The step the stage is in; <key> names it (agent, tests, lint …), so a reader can tell an agent step from the rest. */
-export interface StepLine { i: number; n: number; label: string; started: string; key?: string }
+/**
+ * The step a stage has reached: its id (src/pipeline/steps.ts) and any detail ("2/3 reviewers finished"). The screen
+ * makes the words from the id. `label` and `key` are only in files written before the ids.
+ */
+export interface StepLine { i: number; n: number; id?: string; detail?: string; started: string; label?: string; key?: string }
 
 /** <logDir>/status.json, written with the same fields, order and values as the shell pipeline wrote them. */
 export class Status {
@@ -183,22 +189,32 @@ export class Status {
   }
 
   /**
-   * Name the step the stage has reached (a key from STEPS). One write at each boundary, no timer: the run screen works
-   * out the elapsed time from `started`. Does nothing for an unknown key or the step already shown, and never throws:
-   * a banner must not be able to fail a run.
+   * Name the step the stage has reached, by its id. One write at each boundary, no timer: the run screen works out the
+   * elapsed time from `started`. Does nothing for a step that is not one of this stage's or the step already shown, and
+   * never throws: a banner must not be able to fail a run.
    */
-  beginStep(key: string, detail = ''): void {
+  beginStep(id: StepId, detail = ''): void {
     try {
-      const list = STEPS[this.stage];
-      const at = list ? list.findIndex(s => s.key === key) : -1;
+      const list = STAGE_STEPS[this.stage];
+      const at = list ? list.indexOf(id) : -1;
       if (!list || at < 0) return;
-      const id = `${this.stage}/${key}/${detail}`;
-      if (this.step && this.stepId === id) return;
-      this.stepId = id;
-      const label = detail ? `${list[at].label}: ${detail}` : list[at].label;
-      this.step = { i: at + 1, n: list.length, label, started: new Date().toISOString(), key };
+      const shown = `${this.stage}/${id}/${detail}`;
+      if (this.step && this.stepId === shown) return;
+      this.stepId = shown;
+      this.step = { i: at + 1, n: list.length, id, ...(detail ? { detail } : {}), started: new Date().toISOString() };
       this.write();
-      if (this.history) appendRound(this.history, { kind: 'step', at: stamp(), stage: this.stage, key, label });
+      if (this.history) appendRound(this.history, { kind: 'step', at: stamp(), stage: this.stage, id, ...(detail ? { detail } : {}) });
+    } catch { /* best effort */ }
+  }
+
+  /**
+   * Marks the step on view as ended without passing, with why (for example "could not run: no workflow"). Does nothing
+   * when <id> is not the step on view, and never throws.
+   */
+  failStep(id: StepId, failed: string): void {
+    try {
+      if (!this.step || this.step.id !== id) return;
+      if (this.history) appendRound(this.history, { kind: 'step-end', at: stamp(), stage: this.stage, id, failed });
     } catch { /* best effort */ }
   }
 

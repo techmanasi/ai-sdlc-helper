@@ -1,3 +1,4 @@
+import { stepText } from 'ai-sdlc-helper/steps';
 // Decisions about what the board and the run page show, kept apart from the components so they can be tested.
 
 /** A finished run stays on the board until its pull request is merged (a PR not read yet counts as not merged). */
@@ -46,17 +47,18 @@ export function linkPaths(text: string, docs: string[], slug: string): Array<str
   return parts;
 }
 
-export interface StepBanner { label: string; position: string; stage: string; percent: number; started: string }
+export interface StepBanner { id: string; label: string; position: string; stage: string; percent: number; started: string }
 
 /**
  * The banner under the Stages pane: what the stage is doing now. Only a running run with a step shows one, so a paused,
  * failed, stopped (dead pid) or finished run, and a status.json written before steps existed, show none and nothing spins.
  */
-export function stepBanner(v: { state: string; stage: string; step?: { i: number; n: number; label: string; started: string } }): StepBanner | null {
+export function stepBanner(v: { state: string; stage: string; step?: { i: number; n: number; id: string; detail?: string; label?: string; started: string } }): StepBanner | null {
   const s = v.step;
   if (v.state !== 'running' || !s || !(s.n > 0) || !(s.i >= 1) || s.i > s.n) return null;
   return {
-    label: s.label,
+    id: s.id,
+    label: stepText(s),
     position: `step ${s.i} of ${s.n}`,
     stage: v.stage,
     percent: Math.round(((s.i - 1) / s.n) * 100),

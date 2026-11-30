@@ -247,14 +247,14 @@ describe('the agent check before the baseline', () => {
     expect(c.out.at(-1)).toMatch(/agent check: claude.* hit the usage limit .*the stage's agent waits for the reset/);
   });
 
-  test('checkStageAgent starts the agent-check step, and SDLC_AGENT_CHECK=off skips the step too', async () => {
+  test('checkStageAgent starts the check-agent step, and SDLC_AGENT_CHECK=off skips the step too', async () => {
     const steps: string[] = [];
     const c = check({ rc: 0 });
     await checkStageAgent({ ...c.ctx, status: { write() {}, beginStep: (k: string) => { steps.push(k); } } } as never, 'spec');
-    expect([steps, c.spawn.mock.calls.length]).toEqual([['agent-check'], 1]);
+    expect([steps, c.spawn.mock.calls.length]).toEqual([['check-agent'], 1]);
     const off = check({ rc: 0 }, { SDLC_AGENT_CHECK: 'off' });
     await checkStageAgent({ ...off.ctx, status: { write() {}, beginStep: (k: string) => { steps.push(k); } } } as never, 'spec');
-    expect([steps, off.spawn.mock.calls.length]).toEqual([['agent-check'], 0]);
+    expect([steps, off.spawn.mock.calls.length]).toEqual([['check-agent'], 0]);
   });
 });
 

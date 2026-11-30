@@ -317,7 +317,7 @@ export async function ensurePushable(ctx: Ctx, opts: { resume: From; fresh: bool
     ctx.out(`Push check: skipped (SDLC_PUSH_CHECK=${ctx.env.SDLC_PUSH_CHECK})`);
     return;
   }
-  ctx.status?.beginStep?.('push-check');
+  ctx.status?.beginStep?.('check-push');
   const git = ctx.git;
   const branch = ctx.branch;
   const f = diagnosePush(ctx, { fresh: opts.fresh });
@@ -405,5 +405,5 @@ export async function ensurePushable(ctx: Ctx, opts: { resume: From; fresh: bool
   const caller = ctx.status.stage;
   report(ctx, f, 'resolve-conflicts', `${branch} conflicts with ${ctx.config.git.base || 'main'}: Resolve conflicts runs now`);
   await resolveConflictsStage(ctx, { inline: { resume: opts.resume, caller } });
-  ctx.status?.beginStep?.('push-check');
+  ctx.status?.beginStep?.('check-push');
 }

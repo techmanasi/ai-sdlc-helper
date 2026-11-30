@@ -89,7 +89,7 @@ export async function reviewPanel(ctx: Ctx, spec: PanelSpec): Promise<PanelResul
   const verdictText = spec.verdictText || { safe: 'The doubt is overridden.', unsafe: 'The doubt stays.' };
   const notRun = (msg: string): PanelResult => ({ ran: false, safe: false, safeCount: 0, count, conclusion: '', opinions: [], notRun: msg });
   if (count === 0) return notRun('Independent review was not run: no reviewers (SDLC_RESOLVE_REVIEWERS=0).');
-  ctx.status?.beginStep?.('review', 'Panel check in progress');
+  ctx.status?.beginStep?.('review-resolution', 'Panel check in progress');
   const shared = sharedReviewersText(panel.map(st => stageModelKey(ctx, st)));
   if (shared) {
     // Reviewers on the same model make the same mistakes: their agreement would prove little, so none is asked.
@@ -99,7 +99,7 @@ export async function reviewPanel(ctx: Ctx, spec: PanelSpec): Promise<PanelResul
     return notRun(msg);
   }
   if (spec.intro) ctx.out(`   ${spec.intro}`);
-  ctx.status?.beginStep?.('review', `${count}/${count} reviewers started`);
+  ctx.status?.beginStep?.('review-resolution', `${count}/${count} reviewers started`);
   ctx.status.agent = 'resolve-review';
   ctx.status.agentStarted = stamp();
   ctx.status.write();
@@ -112,7 +112,7 @@ export async function reviewPanel(ctx: Ctx, spec: PanelSpec): Promise<PanelResul
   let finished = 0;
   const opinions = await Promise.all(panel.map(async (stage, i): Promise<PanelOpinion> => {
     const o = await run(stage, `${stage}-${spec.name}`, spec.reviewPrompt);
-    ctx.status?.beginStep?.('review', `${++finished}/${count} reviewers finished`);
+    ctx.status?.beginStep?.('review-resolution', `${++finished}/${count} reviewers finished`);
     const verdict = o.rc === 0 ? reviewVerdict(o.text) : 'UNSAFE';
     ctx.out(`   reviewer ${i + 1} (${stage}): ${o.rc === 0 ? verdict : `UNSAFE (the agent failed, exit ${o.rc})`}`);
     return { stage, verdict, text: o.rc === 0 ? o.text.trim() : `(the reviewer failed with exit ${o.rc})` };
@@ -126,10 +126,10 @@ export async function reviewPanel(ctx: Ctx, spec: PanelSpec): Promise<PanelResul
   if (!all) {
     const input = spec.inputFile || spec.logFile.replace(/\.md$/, '-input.md');
     fs.writeFileSync(at(ctx, input), [`# ${spec.inputTitle || spec.title}`, '', `The agent's doubt: ${doubt}`, '', ...opinionLines].join('\n'));
-    ctx.status?.beginStep?.('review', 'Started verdict reviewer');
+    ctx.status?.beginStep?.('review-resolution', 'Started verdict reviewer');
     const j = await run('resolve-judge', `resolve-judge-${spec.name}`, spec.judgePrompt || 'resolve-judge');
     conclusion = j.rc === 0 ? j.text.trim().slice(0, 1500) : '';
-    ctx.status?.beginStep?.('review', 'Verdict finished');
+    ctx.status?.beginStep?.('review-resolution', 'Verdict finished');
   }
   fs.writeFileSync(at(ctx, spec.logFile), [
     `# ${spec.title} (${stamp()})`, '',

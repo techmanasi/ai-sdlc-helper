@@ -22,6 +22,7 @@ import { integrationPass, targetTestFiles, testsPass } from './gates.js';
 import { resumeCommand } from './hints.js';
 import { markStage, redPattern, repairPattern, stage } from './stages.js';
 import type { Git } from './git.js';
+import type { StepId } from './steps.js';
 
 /** The stage's name, as the status file, the run page and the recovery hints show it. */
 export const RESOLVE_STAGE = 'Resolve conflicts';
@@ -90,7 +91,7 @@ export interface ResolveOptions {
   /** Called once the stage has something to do (the branch is on the remote and the base was fetched). */
   onStart?: () => void;
   /** Names the step the stage has reached (a key of STEPS['Resolve conflicts']), with an optional detail. Called only after onStart. */
-  onStep?: (key: string, detail?: string) => void;
+  onStep?: (id: StepId, detail?: string) => void;
   /** Resolves a stop on code or test files, and on documentation both sides edited the same lines of; without one, a code stop ends the stage. */
   resolveCode?: (c: CodeConflict) => Promise<CodeResolution>;
   /** The full check of the rebased branch; false stops the stage without pushing. */
@@ -123,7 +124,7 @@ export interface RebaseStopsOptions {
   docDirs?: string[];
   /** Resolves a stop on code or test files, and on documentation both sides edited the same lines of; without one, a code stop ends it. */
   resolveCode?: (c: CodeConflict) => Promise<CodeResolution>;
-  onStep?: (key: string, detail?: string) => void;
+  onStep?: (id: StepId, detail?: string) => void;
   /** Every file resolved is added here, as it is resolved. */
   resolved: FileResolution[];
   out(line: string): void;
@@ -218,6 +219,19 @@ export function trialMerge(git: Git, ours: string, theirs: string): 'clean' | 'c
 }
 
 /**
+ * The files a merge of <theirs> into <ours> would leave conflicted, from a trial merge that touches no checkout; [] when it
+ * is clean, null when git cannot say (no merge-tree --write-tree, or a ref it cannot read).
+ */
+export function conflictingFiles(git: Git, ours: string, theirs: string): string[] | null {
+  const r = spawnSync('git', ['merge-tree', '--write-tree', '--name-only', '--no-messages', ours, theirs], { cwd: git.root, env: git.env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status === 0) return [];
+  // Exit 1 is a conflicted merge only when the merged tree's id comes first; a ref git cannot read also exits 1, with no tree.
+  const lines = String(r.stdout || '').split('\n');
+  if (r.status !== 1 || !/^[0-9a-f]{40,64}$/.test(lines[0].trim())) return null;
+  return [...new Set(lines.slice(1).map(l => l.trim()).filter(Boolean))];
+}
+
+/**
  * Brings <branch> up to date with <remote>/<base>: nothing to do when the branch already contains the base; otherwise a
  * rebase, conflicts resolved commit by commit, the check, and a push with the lease. Every stop leaves the local branch
  * where it was and the remote untouched (a rebased attempt is kept under refs/sdlc-attempt/<branch>).
@@ -263,7 +277,7 @@ async function resolveConflictsOnCleanTree(o: ResolveOptions): Promise<ResolveOu
   if (adopted) out(`   the branch already holds the merged result: checking it and pushing it with the lease`);
 
   // Recovery point: both shas, as refs and in the record, before anything is rewritten.
-  o.onStep?.('prepare');
+  o.onStep?.('save-recovery-point');
   const oldBase = git.run('merge-base', before, upstream).trim();
   git.run('update-ref', `refs/sdlc-backup/${branch}/local`, before);
   git.run('update-ref', `refs/sdlc-backup/${branch}/remote`, remoteSha);
@@ -289,7 +303,7 @@ async function resolveConflictsOnCleanTree(o: ResolveOptions): Promise<ResolveOu
   let codeResolved = false;
   try {
     // A rebase that stops on a conflict "fails"; resolveRebaseStops works through each stop.
-    o.onStep?.('rebase');
+    o.onStep?.('rebase-onto-base');
     let started = '';
     try { git.run('-c', 'core.editor=true', 'rebase', upstream); } catch (e) { started = (e as Error).message; }
     const r = await resolveRebaseStops({ git, upstream, oldBase, docDirs, resolveCode: o.resolveCode, onStep: o.onStep, resolved, out });
@@ -310,7 +324,7 @@ async function resolveConflictsOnCleanTree(o: ResolveOptions): Promise<ResolveOu
     const arrived: string[] = [];
     const maxPushes = o.maxPushes ?? 3;
     for (let pushes = 1; ; pushes++) {
-      o.onStep?.('push');
+      o.onStep?.('push-with-lease');
       const p = leasePush(git, remote, branch, remoteSha);
       if (p.ok) return { kind: 'pushed', resolved, head: git.head(), before, remoteBefore: record.remoteSha, pushes, arrived };
       if (!p.stale) { o.onError?.('resolve conflicts: push', p.message); return stopped(`git push failed: ${p.message}`, false); }
@@ -390,7 +404,7 @@ export async function resolveRebaseStops(o: RebaseStopsOptions): Promise<RebaseS
       }));
       const report = (doubt: string): ConflictReport => ({ commit, files: code, doubt, sides });
       if (!o.resolveCode) return stopped(`code conflict in ${code.join(', ')}`, true, report('no resolver for code conflicts'));
-      o.onStep?.('resolve');
+      o.onStep?.('resolve-conflicts');
       const r = await o.resolveCode({ round, commit, files: code, docs, upstream, oldBase });
       if (!inRebase(git) || sha(git, 'REBASE_HEAD') !== commit.sha) {
         return stopped('the resolver changed the rebase itself (it must only edit the conflicted files)', true, report('the rebase was moved by the resolver'));
@@ -688,11 +702,11 @@ async function fullCheck(ctx: Ctx): Promise<boolean> {
   const ciOnly = (ctx.config.tests as { fullSuite?: string } | undefined)?.fullSuite === 'ci';
   const targets = ciOnly ? targetTestFiles(ctx) : [];
   if (ciOnly) ctx.out('   tests.fullSuite is "ci": the task\'s tests run here, the full suite in CI on the pushed branch');
-  ctx.status?.beginStep?.('tests');
+  ctx.status?.beginStep?.('run-unit-tests');
   const unit = testsPass(ctx, ciOnly && targets.length ? { targetFiles: targets, onlyTargets: true } : {});
   await tick();
   if (!unit) { ctx.failLog = `${ctx.log}/tests.log`; return false; }
-  if (ctx.config.integration?.cmd) ctx.status?.beginStep?.('integration');
+  if (ctx.config.integration?.cmd) ctx.status?.beginStep?.('run-integration-tests');
   if (!(await integrationPass(ctx))) { ctx.failLog = `${ctx.log}/integration.log`; return false; }
   return true;
 }
