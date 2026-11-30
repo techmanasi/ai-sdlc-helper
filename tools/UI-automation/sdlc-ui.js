@@ -127,6 +127,8 @@
     roundErrorToggle: '.round-error-toggle',
     roundError: '.round-error',
     roundAnswered: '.round-answered',
+    roundFold: '.round-fold',
+    roundBody: '.round-body',
     // implement attempts
     attemptRow: '.attempt-row',
     numberedAttempt: '[data-attempt-number]',
@@ -445,6 +447,7 @@
       lost: text($(SELECTORS.roundLost, e)),
       findings: !!$(SELECTORS.roundFindings, e),
       answered: text($(SELECTORS.roundAnswered, e)),
+      folded: $(SELECTORS.roundFold, e)?.getAttribute('aria-expanded') === 'false',
       qaExpanded: $(SELECTORS.roundQaToggle, e)?.getAttribute('aria-expanded') === 'true',
       qaItems: Array.from($(SELECTORS.roundQa, e)?.children || [], li => Array.from(li.children, text)),
       attempts: $$(SELECTORS.attemptRow, e).map(readAttempt),
@@ -465,6 +468,17 @@
     if (!entry) throw new Error(`sdlcUI.toggleRoundError: no round ${n}`);
     const button = $(SELECTORS.roundErrorToggle, entry);
     if (!button) throw new Error(`sdlcUI.toggleRoundError: round ${n} has no error toggle`);
+    button.click();
+    await sleep(50);
+    return rounds();
+  }
+  /** Hides round <n>'s steps, attempts and end card (the arrow beside its title), or shows them again. */
+  async function toggleRound(n) {
+    const pane = $(SELECTORS.stageDetail);
+    const entry = pane && $$(SELECTORS.roundEntry, pane)[n - 1];
+    if (!entry) throw new Error(`sdlcUI.toggleRound: no round ${n}`);
+    const button = $(SELECTORS.roundFold, entry);
+    if (!button) throw new Error(`sdlcUI.toggleRound: round ${n} has no fold arrow`);
     button.click();
     await sleep(50);
     return rounds();
@@ -904,7 +918,7 @@
     board, boardShow, boardFilter, pick, rowAction,
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
-    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, openDoc, closeDialog,
+    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, openDoc, closeDialog,
     permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,
