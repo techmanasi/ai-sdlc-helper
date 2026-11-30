@@ -1059,7 +1059,7 @@ export function Run({ slug }: { slug: string }) {
                              {meta && <span class="round-meta muted">{meta}</span>}
                              <button class="round-fold" type="button" aria-expanded={!folded} aria-controls={bodyId} aria-label={fold.label} title={fold.label}
                                onClick={() => setFoldedRounds(f => toggleRoundFold(f, foldKey))}>{fold.arrow}</button>
-                             {all && <button class="btn btn-xs round-fold-all" type="button" data-sdlc="rounds-fold-all" title={`${all.label} rounds`}
+                             {all && <button class="round-fold-all" type="button" data-sdlc="rounds-fold-all" title={`${all.label} rounds`}
                                onClick={() => setFoldedRounds(f => foldAll(f, allKeys, all.fold))}>{all.label}</button>}
                              {money && <span class="round-money small">{money}</span>}
                              {start && <span class={`round-start round-start-chip ${roundStartTone(r, rounds[idx - 1])}`}>{start}</span>}
