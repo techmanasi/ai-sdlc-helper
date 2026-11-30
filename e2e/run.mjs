@@ -71,8 +71,14 @@ function baseEnv(tmp, bin) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) =>
     !/^(SDLC_|MODEL_|EFFORT_|ANTHROPIC_|AI_SDLC_HELPER_|MAX_|E2E_|CLAUDE_|GIT_|npm_)/.test(k) && !['FROM', 'NODE_OPTIONS'].includes(k)));
   const gitConfig = path.join(tmp, 'gitconfig');
-  fs.writeFileSync(gitConfig, '[user]\n\tname = e2e\n\temail = e2e@example.com\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n'
-    + '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
+  // Every worker calls this with the same <tmp> while other cases commit: rewriting the file in place empties it for a
+  // moment, and a commit then finds no author ("Author identity unknown"). Write it once, whole, by a rename.
+  if (!fs.existsSync(gitConfig)) {
+    const part = `${gitConfig}.${process.pid}`;
+    fs.writeFileSync(part, '[user]\n\tname = e2e\n\temail = e2e@example.com\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n'
+      + '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
+    fs.renameSync(part, gitConfig);
+  }
   return {
     ...env,
     PATH: `${bin}${path.delimiter}${process.env.PATH}`,
