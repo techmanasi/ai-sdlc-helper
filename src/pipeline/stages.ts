@@ -28,7 +28,7 @@ import { withAnswerLines } from './questions.js';
 import { openMovedPr } from './branch-move.js';
 import { commitStageDocs } from './stage-docs.js';
 import { ensurePushable, pushCheckSkipped } from './push-check.js';
-import { CI_CONFLICTS, checkCiAvailability, isRejectedPush, waitForCiAndClassify, type CiStepResult } from './ci.js';
+import { AFTER_RESOLVE_CONFLICT_GRACE_MS, AFTER_RESOLVE_START_MS, CI_CONFLICTS, checkCiAvailability, isRejectedPush, waitForCiAndClassify, type CiStepResult } from './ci.js';
 import { conflictingFiles, resolveConflictsStage } from './resolve-conflicts.js';
 import { acceptRedTests, addTestEntries, readTestList } from './test-list.js';
 import { ciFailureText, ciState, ciStatusLine, ciWarnings, duration, localCounts, setCiStatus } from './ci-rounds.js';
@@ -500,6 +500,14 @@ function fallBack(ctx: Ctx, reason: string): void {
   setCiStatus(ctx, { state: 'unavailable: running locally', reason });
 }
 
+/** This step runs the full suite locally because CI did not start; unlike fallBack, CI stays on for the rest of the run. */
+function localThisStep(ctx: Ctx, reason: string): void {
+  keepError(ctx, 'CI did not start', reason);
+  ctx.status?.failStep?.(ctx.status.stage === 'Finalise' ? 'wait-for-ci' : 'run-full-suite-in-ci', `could not run: ${reason}`);
+  ctx.out(`CI did not start (${reason}): running the full suite locally for this step; CI stays on`);
+  setCiStatus(ctx, { state: 'did not start: running locally', reason });
+}
+
 /**
  * Whether a refused push gets the push check. Not when the developer turned it off, not in Resolve conflicts (it works on
  * the pull request's own branch), and not on a kept attempt ("Fix with Implement"): that branch was reset to a rebased
@@ -682,7 +690,7 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
         for (const f of result.sideEffects.slice(0, 8)) ctx.out(`      ${f.file || f.checkName}${f.testName ? ` :: ${f.testName}` : ''}`);
         continue;
       }
-      // CI has no workflow: the rest of the stage runs the full suite locally, starting with this attempt's gate.
+      // CI has no workflow (the rest of the stage runs locally), or did not start after Resolve conflicts (this gate only).
       if (await successCheck(ctx, { testList: true, testsStep: 'run-full-suite-locally' })) { fixed(); ctx.out(' tests and integration green'); return true; }
     } else if (viaCi) endRound('Red - local gate failed (see the test log)');
     await tick();
@@ -761,7 +769,10 @@ async function awaitCi(ctx: Ctx, sha: string, usedBefore: number, resolved = fal
   ctx.out(`  Full suite in CI: running (${prName}, commit ${short(sha)})`);
   setCiStatus(ctx, { state: 'running', failingChecks: [], warnings: [], sha, runUrl: undefined, reason: undefined });
   const answeredBefore = ctx.ciLastResult !== undefined && ctx.ciLastResult.status !== 'unavailable';
-  let result = await waitForCiAndClassify(ctx, sha, { prUrl: pr, startTime: Date.now(), onRun: runUrl => setCiStatus(ctx, { state: 'running', runUrl }) });
+  // After Resolve conflicts, GitHub first works out whether the PR merges, so CI gets longer to start (never past the CI wait).
+  const startWaitMs = resolved ? Math.min(AFTER_RESOLVE_START_MS, ctx.config.ci.waitMinutes * 60_000) : undefined;
+  const conflictGraceMs = resolved ? AFTER_RESOLVE_CONFLICT_GRACE_MS : undefined;
+  let result = await waitForCiAndClassify(ctx, sha, { prUrl: pr, startTime: Date.now(), startWaitMs, conflictGraceMs, onRun: runUrl => setCiStatus(ctx, { state: 'running', runUrl }) });
   if (result.status === 'unavailable' && result.reason === CI_CONFLICTS) {
     const base = ctx.config.git.base || 'main';
     ctx.status?.failStep?.(ciStep, `could not run: ${prName} conflicts with ${base}`);
@@ -779,11 +790,14 @@ async function awaitCi(ctx: Ctx, sha: string, usedBefore: number, resolved = fal
     await resolveConflictsStage(ctx, { inline: { resume, caller: ctx.status.stage } });
     return awaitCi(ctx, ctx.git.head(), usedBefore, true);
   }
-  // After Resolve conflicts pushed, CI decides only if it starts on the new head; when it does not, the full suite runs
-  // locally. Otherwise "no workflow" falls back only on the first wait (4.3); once CI has answered, a missing check is a
-  // CI problem: pause.
-  if (result.status === 'unavailable' && resolved) result = { ...result, reason: `CI did not start on ${short(sha)} after Resolve conflicts` };
-  else if (result.status === 'unavailable' && answeredBefore) result = { ...result, status: 'timed-out', reason: `CI registered no check for ${short(sha)}` };
+  // After Resolve conflicts pushed, CI decides if it starts on the new head; when it does not, this step alone runs the full
+  // suite locally and CI stays on, so the next attempt goes to CI again (what CI last answered is kept). Otherwise "no
+  // workflow" falls back only on the first wait (4.3); once CI has answered, a missing check is a CI problem: pause.
+  if (result.status === 'unavailable' && resolved) {
+    const minutes = Math.round((startWaitMs ?? 0) / 60_000);
+    return { ...result, reason: `CI did not start on ${short(sha)} within ${minutes} min of Resolve conflicts`, localThisStep: true, sha };
+  }
+  if (result.status === 'unavailable' && answeredBefore) result = { ...result, status: 'timed-out', reason: `CI registered no check for ${short(sha)}` };
   ctx.ciLastResult = result;
   if (result.status === 'timed-out') {
     ctx.out(`  status: ${result.reason ? `${result.reason} (paused)` : ciStatusLine(result, ctx.config.ci.waitMinutes)}`);
@@ -808,6 +822,10 @@ function prConflictFiles(ctx: Ctx, base: string): string[] | null {
 
 /** Acts on a CI result on <sha>: green (remembered as the last green commit), red (side effects feed the next round), or fallback to the local full suite. */
 function settleCi(ctx: Ctx, result: CiStepResult, sha: string): 'green' | 'red' | 'fallback' {
+  if (result.status === 'unavailable' && result.localThisStep) {
+    localThisStep(ctx, result.reason || 'CI did not start');
+    return 'fallback';
+  }
   if (result.status === 'unavailable') {
     fallBack(ctx, result.reason || 'no workflow');
     return 'fallback';
