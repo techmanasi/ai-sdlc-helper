@@ -15,7 +15,7 @@ import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
 import { PrCi } from './PrCi';
 import { agentChanged, defaultChoiceLabel, pickProblem } from './stageAgent';
-import { Cli, copy, CopyButton, ErrorBox, GLYPH, Markdown, Panel, Spinner, stateClass, useApp } from './ui';
+import { Cli, copy, CopyButton, Dropdown, ErrorBox, GearIcon, GLYPH, Markdown, Panel, Spinner, stateClass, useApp } from './ui';
 import { defaultPick, needsResumeConfirm, resumeCommand, resumeOptions } from './resume';
 import { errorDetailsOf, isResumeCommand, recoveryOptions, stopCard, unansweredQuestions, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
 import { handoffBlocks, noteError, noteToSend } from './handoff';
@@ -716,95 +716,12 @@ export function Run({ slug }: { slug: string }) {
       <div class="hero">
         <h1>{slug}</h1>
         <a class="btn btn-s" href={`#/edit/run/${slug}`} onClick={e => { e.preventDefault(); go(`/edit/run/${slug}`); }}>Edit</a>
-        <span class={`chip chip-${v.state.replace(' ', '-')}`}>{v.state === 'running' ? <Spinner /> : GLYPH[v.state]} {v.state}{v.stage ? ` · ${v.stage}` : ''}</span>
-        {stop && (
-          <span class={`chip stop-kind ${stop.tone}`} id="stop-kind" aria-label={`Stop kind: ${stop.label}`} title={stop.cause || `Why the run stopped: ${stop.label}`}>
-            <span aria-hidden="true" class="stop-kind-glyph">{stop.glyph}</span> {stop.label}
-          </span>
-        )}
-        {v.attempt && (
-          <span class={`tag ${v.state === 'running' ? 's-running' : v.state === 'paused' ? 's-paused' : ''}`}>
-            {v.state === 'running' ? `running iteration ${v.attempt}` : `iteration ${v.attempt}`}
-          </span>
-        )}
-        {v.state !== 'not started' && <span class="tag">branch {v.branch}</span>}
-        {v.base && <span class="tag">base {v.base}</span>}
-        {v.pr && (
-          <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
-            <a href={v.pr} target="_blank" rel="noreferrer" class="tag s-done mono" style={{ textDecoration: 'underline' }}>PR ↗</a>
-            {v.prState && <span class={`tag mono ${v.prState === 'MERGED' ? 's-done' : 's-running'}`}>{v.prState.toLowerCase()}</span>}
-          </div>
-        )}
-        {v.ci && (
-          <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
-            <span class="tag mono">CI</span>
-            {v.ci.pr && <a href={v.ci.pr} target="_blank" rel="noreferrer" class="tag mono" style={{ textDecoration: 'underline' }}>PR ↗</a>}
-            {v.ci.pr && <span class="tag mono">{v.ci.prDraft ? 'draft' : 'ready'}</span>}
-            <span class={`tag mono ${v.ci.state.startsWith('green') ? 's-done' : v.ci.state.startsWith('red') ? 's-failed' : v.ci.state.startsWith('running') || v.ci.state === 'waiting' ? 's-running' : 's-paused'}`}>
-              {v.ci.state}{v.ci.reason ? ` (${v.ci.reason})` : ''}
-            </span>
-            {v.ci.sha && <span class="tag mono" title={v.ci.sha}>commit {v.ci.sha.slice(0, 7)}</span>}
-            {v.ci.state.startsWith('red') && v.ci.failingChecks.length > 0 && <span class="small mono s-failed">checks: {v.ci.failingChecks.join(', ')}</span>}
-          </div>
-        )}
-        {v.ci && v.ci.warnings.length > 0 && (
-          <ul class="small mono s-paused" style={{ margin: '2px 0', paddingLeft: '18px' }}>{v.ci.warnings.map(w => <li>{w}</li>)}</ul>
-        )}
-        {v.note && <span class="tag s-paused">{v.note}</span>}
-      </div>
-      <ErrorBox error={error} />
-      {v.message && <div class="error">{v.message}</div>}
-      <div class="col" style={{ gap: '10px' }}>
-        <div class="row" style={{ alignItems: 'center' }}>
-          {!primaryDuplicated && (
-            <button class="btn btn-p" type="button" disabled={running || !!busy} onClick={() => launch(startLabel, () => startRun(v.state === 'not started' ? undefined : v.state === 'refused' ? v.resumeFrom || undefined : resumeKey, envObj))}>{busy === startLabel ? <><Spinner /> Starting…</> : startLabel}</button>
-          )}
-          <button class="btn" type="button" id="open-pick" aria-expanded={picking} aria-controls="resume-pick" disabled={v.state === 'not started' || !!busy} onClick={() => { setPick(defaultPick(options)); setPicking(!picking); }}>Resume at… {picking ? '▴' : '▾'}</button>
-          {confirm === 'stop'
-            ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => act('Stop', () => api.stop(project, slug))}>{busy === 'Stop' ? <><Spinner /> Stopping…</> : 'Confirm stop'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep running</button></>
-            : <button class="btn" type="button" disabled={!running || !!busy} onClick={() => setConfirm('stop')}>Stop</button>}
-          {v.undo && (confirm === 'undo'
-            ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => act('Undo', async () => { const o = await api.undo(project, slug); setConfirm(''); return o; })}>{busy === 'Undo' ? <><Spinner /> Undoing…</> : 'Confirm undo'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep it</button></>
-            : <button class="btn" type="button" disabled={!!busy} title={`Put the branch and files back as they were before the last start (${v.undo.from}, ${v.undo.at}). Stops the run if it is running; what is thrown away is saved in git.`} onClick={() => setConfirm('undo')}>Undo last start</button>)}
-          {v.worktree && (
-            <span class="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
-              <button class="btn" type="button" disabled={!!busy} onClick={openInEditor}>{busy === 'Open in editor' ? <><Spinner /> Opening…</> : 'Open in editor'}</button>
-              {editorErr && <span class="error" role="alert" style={{ padding: '8px 12px' }}>{editorErr}</span>}
-            </span>
-          )}
-          {v.worktree && <CopyButton text={v.worktree} label="Copy path" />}
-        </div>
-        {picking && (
-          <fieldset id="resume-pick" class="panel col" style={{ gap: '6px', margin: 0 }} onKeyDown={e => { if ((e as KeyboardEvent).key === 'Escape') setPicking(false); }}>
-            <legend class="small muted">Resume the existing branch at</legend>
-            {options.map(o => (
-              <label style={{ display: 'flex', gap: '8px', alignItems: 'baseline', opacity: o.enabled ? 1 : 0.6, cursor: o.enabled ? 'pointer' : 'not-allowed' }}>
-                <input type="radio" name="resume-stage" value={o.key} checked={pick === o.key} disabled={!o.enabled} onChange={() => setPick(o.key)} />
-                <span>{o.name}</span>
-                {o.note && <span class="small muted">{o.enabled ? o.note : o.note.startsWith('refused') ? `${o.name} ${o.note}` : o.note}</span>}
-              </label>
-            ))}
-            {handoffBlocks(v).finding && <p class="small muted pb col" id="handoff-finding" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{handoffBlocks(v).finding}</p>}
-            <label class="col small muted" style={{ gap: '4px' }}>
-              {handoffBlocks(v).label(STAGES.find(s => s.key === pick)?.name || pick || 'resumed stage')}
-              <textarea class="inp" id="resume-note" rows={3} value={note} onInput={e => setNote((e.target as HTMLTextAreaElement).value)} />
-              {noteError(note) && <span class="s-failed">{noteError(note)}</span>}
-            </label>
-            <div class="row" style={{ alignItems: 'center' }}>
-              <button class="btn btn-p" type="button" disabled={!pick || !!busy || running || !!noteError(note)} onClick={() => {
-                const key = pick;
-                const name = STAGES.find(s => s.key === key)?.name || key;
-                if (needsResumeConfirm(key)) { setResumeAsk({ key, name }); return; }
-                launch(`Resume at ${name}`, async () => { const o = await startRun(key, envObj, noteToSend(note)); setPicking(false); setNote(''); return o; });
-              }}>{busy.startsWith('Resume at') ? <><Spinner /> Resuming…</> : 'Go'}</button>
-              <button class="btn" type="button" onClick={() => { setPicking(false); document.getElementById('open-pick')?.focus(); }}>Cancel</button>
-              {pick && <span class="mono small muted">{resumeCommand(slug, pick)}</span>}
-            </div>
-          </fieldset>
-        )}
-        <details class="small" open={forceActive || undefined}>
-          <summary style={{ cursor: 'pointer' }}>Run options: {runOptionSummary || 'project defaults, no auto-accept'}</summary>
-          <div class="col" style={{ gap: '6px', marginTop: '8px' }}>
+        <Dropdown
+          label={`Run options: ${runOptionSummary || 'project defaults, no auto-accept'}`} align="left" class="run-options-gear"
+          button={<><GearIcon />{(runOptionSummary || forceActive) && <span class="dropdown-dot" aria-hidden="true" />}</>}
+        >
+          <div class="col small" id="run-options" style={{ gap: '6px' }}>
+            <p class="run-options-summary muted" style={{ margin: 0 }}>Run options: {runOptionSummary || 'project defaults, no auto-accept'}</p>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', userSelect: 'none' }}>
               <input
                 type="checkbox"
@@ -859,7 +776,99 @@ export function Run({ slug }: { slug: string }) {
               </div>
             )}
           </div>
-        </details>
+        </Dropdown>
+        <span class={`chip chip-${v.state.replace(' ', '-')}`}>{v.state === 'running' ? <Spinner /> : GLYPH[v.state]} {v.state}{v.stage ? ` · ${v.stage}` : ''}</span>
+        {stop && (
+          <span class={`chip stop-kind ${stop.tone}`} id="stop-kind" aria-label={`Stop kind: ${stop.label}`} title={stop.cause || `Why the run stopped: ${stop.label}`}>
+            <span aria-hidden="true" class="stop-kind-glyph">{stop.glyph}</span> {stop.label}
+          </span>
+        )}
+        {v.attempt && (
+          <span class={`tag ${v.state === 'running' ? 's-running' : v.state === 'paused' ? 's-paused' : ''}`}>
+            {v.state === 'running' ? `running iteration ${v.attempt}` : `iteration ${v.attempt}`}
+          </span>
+        )}
+        {v.base && <span class="tag">base {v.base}</span>}
+        {v.pr && (
+          <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
+            <a href={v.pr} target="_blank" rel="noreferrer" class="tag s-done mono" style={{ textDecoration: 'underline' }}>PR ↗</a>
+            {v.prState && <span class={`tag mono ${v.prState === 'MERGED' ? 's-done' : 's-running'}`}>{v.prState.toLowerCase()}</span>}
+          </div>
+        )}
+        {v.ci && (
+          <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
+            <span class="tag mono">CI</span>
+            {v.ci.pr && <a href={v.ci.pr} target="_blank" rel="noreferrer" class="tag mono" style={{ textDecoration: 'underline' }}>PR ↗</a>}
+            {v.ci.pr && <span class="tag mono">{v.ci.prDraft ? 'draft' : 'ready'}</span>}
+            <span class={`tag mono ${v.ci.state.startsWith('green') ? 's-done' : v.ci.state.startsWith('red') ? 's-failed' : v.ci.state.startsWith('running') || v.ci.state === 'waiting' ? 's-running' : 's-paused'}`}>
+              {v.ci.state}{v.ci.reason ? ` (${v.ci.reason})` : ''}
+            </span>
+            {v.ci.sha && <span class="tag mono" title={v.ci.sha}>commit {v.ci.sha.slice(0, 7)}</span>}
+            {v.ci.state.startsWith('red') && v.ci.failingChecks.length > 0 && <span class="small mono s-failed">checks: {v.ci.failingChecks.join(', ')}</span>}
+          </div>
+        )}
+        {v.ci && v.ci.warnings.length > 0 && (
+          <ul class="small mono s-paused" style={{ margin: '2px 0', paddingLeft: '18px' }}>{v.ci.warnings.map(w => <li>{w}</li>)}</ul>
+        )}
+        {v.note && <span class="tag s-paused">{v.note}</span>}
+      </div>
+      <ErrorBox error={error} />
+      {v.message && <div class="error">{v.message}</div>}
+      <div class="col" style={{ gap: '10px' }}>
+        <div class="row" style={{ alignItems: 'center' }}>
+          {!primaryDuplicated && (
+            <button class="btn btn-p" type="button" disabled={running || !!busy} onClick={() => launch(startLabel, () => startRun(v.state === 'not started' ? undefined : v.state === 'refused' ? v.resumeFrom || undefined : resumeKey, envObj))}>{busy === startLabel ? <><Spinner /> Starting…</> : startLabel}</button>
+          )}
+          <button class="btn" type="button" id="open-pick" aria-expanded={picking} aria-controls="resume-pick" disabled={v.state === 'not started' || !!busy} onClick={() => { setPick(defaultPick(options)); setPicking(!picking); }}>Resume at… {picking ? '▴' : '▾'}</button>
+          {confirm === 'stop'
+            ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => act('Stop', () => api.stop(project, slug))}>{busy === 'Stop' ? <><Spinner /> Stopping…</> : 'Confirm stop'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep running</button></>
+            : <button class="btn" type="button" disabled={!running || !!busy} onClick={() => setConfirm('stop')}>Stop</button>}
+          {v.undo && (confirm === 'undo'
+            ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => act('Undo', async () => { const o = await api.undo(project, slug); setConfirm(''); return o; })}>{busy === 'Undo' ? <><Spinner /> Undoing…</> : 'Confirm undo'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep it</button></>
+            : <button class="btn" type="button" disabled={!!busy} title={`Put the branch and files back as they were before the last start (${v.undo.from}, ${v.undo.at}). Stops the run if it is running; what is thrown away is saved in git.`} onClick={() => setConfirm('undo')}>Undo last start</button>)}
+          {v.worktree && (
+            <span class="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <button class="btn" type="button" disabled={!!busy} onClick={openInEditor}>{busy === 'Open in editor' ? <><Spinner /> Opening…</> : 'Open in editor'}</button>
+              {editorErr && <span class="error" role="alert" style={{ padding: '8px 12px' }}>{editorErr}</span>}
+            </span>
+          )}
+          {v.worktree && <CopyButton text={v.worktree} label="Copy path" />}
+          <Dropdown label="Details" align="left" class="run-details">
+            <Cli args={startArgs} />
+            {envArgs.length > 0 && <p class="mono small muted" style={{ margin: 0 }}>with {envArgs.join(' ')}</p>}
+            {v.state !== 'not started' && <p class="small muted" style={{ margin: 0 }}>branch <span class="mono">{v.branch}</span></p>}
+            {v.movedFrom && <p class="small muted" style={{ margin: 0 }}>moved from <span class="mono">{v.movedFrom.branch}</span>: {v.movedFrom.reasonText || v.movedFrom.reason}</p>}
+            {v.discarded && <p class="small muted" style={{ margin: 0 }}>Discarded before. To get that branch back: <span class="mono">{v.discarded}</span></p>}
+          </Dropdown>
+        </div>
+        {picking && (
+          <fieldset id="resume-pick" class="panel col" style={{ gap: '6px', margin: 0 }} onKeyDown={e => { if ((e as KeyboardEvent).key === 'Escape') setPicking(false); }}>
+            <legend class="small muted">Resume the existing branch at</legend>
+            {options.map(o => (
+              <label style={{ display: 'flex', gap: '8px', alignItems: 'baseline', opacity: o.enabled ? 1 : 0.6, cursor: o.enabled ? 'pointer' : 'not-allowed' }}>
+                <input type="radio" name="resume-stage" value={o.key} checked={pick === o.key} disabled={!o.enabled} onChange={() => setPick(o.key)} />
+                <span>{o.name}</span>
+                {o.note && <span class="small muted">{o.enabled ? o.note : o.note.startsWith('refused') ? `${o.name} ${o.note}` : o.note}</span>}
+              </label>
+            ))}
+            {handoffBlocks(v).finding && <p class="small muted pb col" id="handoff-finding" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{handoffBlocks(v).finding}</p>}
+            <label class="col small muted" style={{ gap: '4px' }}>
+              {handoffBlocks(v).label(STAGES.find(s => s.key === pick)?.name || pick || 'resumed stage')}
+              <textarea class="inp" id="resume-note" rows={3} value={note} onInput={e => setNote((e.target as HTMLTextAreaElement).value)} />
+              {noteError(note) && <span class="s-failed">{noteError(note)}</span>}
+            </label>
+            <div class="row" style={{ alignItems: 'center' }}>
+              <button class="btn btn-p" type="button" disabled={!pick || !!busy || running || !!noteError(note)} onClick={() => {
+                const key = pick;
+                const name = STAGES.find(s => s.key === key)?.name || key;
+                if (needsResumeConfirm(key)) { setResumeAsk({ key, name }); return; }
+                launch(`Resume at ${name}`, async () => { const o = await startRun(key, envObj, noteToSend(note)); setPicking(false); setNote(''); return o; });
+              }}>{busy.startsWith('Resume at') ? <><Spinner /> Resuming…</> : 'Go'}</button>
+              <button class="btn" type="button" onClick={() => { setPicking(false); document.getElementById('open-pick')?.focus(); }}>Cancel</button>
+              {pick && <span class="mono small muted">{resumeCommand(slug, pick)}</span>}
+            </div>
+          </fieldset>
+        )}
         <div class="row" style={{ alignItems: 'center' }}>
           <span class="small s-failed">Whole run</span>
           {confirm === 'restart'
@@ -873,14 +882,10 @@ export function Run({ slug }: { slug: string }) {
         {confirm === 'discard' && <p class="small s-failed" style={{ margin: 0 }}>Deletes the worktree at {v.worktree || 'its folder'}, the branch {v.branch} (its tip is saved) and the run record.</p>}
         {confirm.startsWith('discard-stage:') && <p class="small s-failed" style={{ margin: 0 }}>Deletes only the files {STAGES.find(x => x.key === confirm.slice(14))?.name} made and have not been committed. The other stages, their files and the logs stay; start the run again from that stage afterwards.</p>}
       </div>
-      <Cli args={startArgs} />
-      {envArgs.length > 0 && <p class="mono small muted" style={{ margin: 0 }}>with {envArgs.join(' ')}</p>}
-      {v.movedFrom && <p class="small muted" style={{ margin: 0 }}>moved from <span class="mono">{v.movedFrom.branch}</span>: {v.movedFrom.reasonText || v.movedFrom.reason}</p>}
-      {v.discarded && <p class="small muted" style={{ margin: 0 }}>Discarded before. To get that branch back: <span class="mono">{v.discarded}</span></p>}
 
       <Panel title="Stages" extra={<span class="small muted">Pick a stage to see its steps and set its agent, model and effort (they apply when the run starts or resumes)</span>}>
         <StageRail
-          stages={railStages} timeline={v.timeline} step={v.state === 'running' ? v.step : undefined} attempts={implementAttempts} attemptMax={attemptMax} reviewRounds={v.reviewRounds} locked={!!lock} lockOpen={lockOpen}
+          status={<StepBar v={v} />} stages={railStages} timeline={v.timeline} step={v.state === 'running' ? v.step : undefined} attempts={implementAttempts} attemptMax={attemptMax} reviewRounds={v.reviewRounds} locked={!!lock} lockOpen={lockOpen}
           shown={shownKey} followed={followedKey} pr={prBadge(v)} phone={phone} phoneOpen={phoneIsOpen} onSelect={pickStage}
           agentStages={catalog?.stages || []}
           stageEditor={stage => <div class="col" style={{ gap: '8px' }}>
@@ -1056,7 +1061,6 @@ export function Run({ slug }: { slug: string }) {
           }}
         />
       </Panel>
-      <StepBar v={v} />
 
       <div class="split">
         <div class="wide col">

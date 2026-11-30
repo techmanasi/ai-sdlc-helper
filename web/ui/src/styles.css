@@ -309,6 +309,18 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pri); }
 .rail2-wrap { display: flex; flex-direction: column; padding: 12px 14px 14px; --tone: var(--ln2); }
 .rail2-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .rail2-head .lbl { font-size: 11px; letter-spacing: .08em; }
+.rail2-status { flex: 1; min-width: 0; }
+.rail2-status:empty { display: none; }
+.rail2-head .rail2-gear { margin-left: auto; }
+.rail2-setting { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.rail2-setting .segs { flex-wrap: nowrap; }
+/* a button that opens a panel under it (the stage rail's gear, Run options, Details) */
+.dropdown { position: relative; display: inline-flex; }
+.dropdown-btn[aria-expanded="true"] { border-color: var(--tx); }
+.dropdown-btn:not(.dropdown-text) { padding: 0 8px; }
+.dropdown-panel { position: absolute; top: calc(100% + 6px); z-index: 30; width: max-content; min-width: 220px; max-width: min(720px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--ln); border-radius: 8px; background: var(--pn); box-shadow: 0 8px 24px rgba(0, 0, 0, .14); display: flex; flex-direction: column; gap: 8px; }
+.dropdown-right { right: 0; }
+.dropdown-left { left: 0; }
 .cost-modes .seg { min-height: 28px; font-size: 11px; }
 .rail2-frame { position: relative; z-index: 1; margin-bottom: -1px; }
 .rail2 { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 1px; scrollbar-width: thin; }
@@ -548,3 +560,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pri); }
 @media (max-width: 800px) {
   .completed-workspace { grid-template-columns: minmax(0, 1fr); }
 }
+.dropdown-panel[hidden] { display: none; }
+.dropdown-btn { position: relative; }
+.dropdown-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--wait, #e3b341); }
+.dropdown-panel .cli { min-width: min(620px, calc(100vw - 64px)); }

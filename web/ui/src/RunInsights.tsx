@@ -7,7 +7,7 @@ import type { AttemptRound, LockOpen, LockView, RunView, StageRound, StepSpan, T
 import { cacheShare, costCell, costModeShown, costNotes, durationText, hasUsage, lockSentence, openSentence, readCostMode, saveCostMode, tileCostText, tileLine, tokensText, usageText, type CostMode, type TileState, totalCells } from './insights';
 import { attemptGroups, attemptGroupsLabel, attemptRowDetails, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, shownGroups, stepPills, type AttemptGroup, type AttemptMark, type NumberedAttempt } from './stagePane';
 import { popoverPosition } from './stageAgent';
-import { CopyButton, Panel, Spinner } from './ui';
+import { CopyButton, Dropdown, GearIcon, Panel, Spinner } from './ui';
 
 /** The time now, refreshed every second while `on` (a running stage shows its elapsed time). */
 function useNow(on: boolean): number {
@@ -158,7 +158,7 @@ const COST_MODE_LABELS: Record<CostMode, string> = { cost: 'Cost', tokens: 'Toke
 /** The viewer's choice of what the tiles show. Only drawn when a round recorded a dollar cost. */
 export function CostModeToggle({ mode, onPick }: { mode: CostMode; onPick(m: CostMode): void }) {
   return (
-    <div class="rail2-head">
+    <div class="rail2-setting">
       <span class="lbl">Show cost</span>
       <span class="segs cost-modes" role="group" aria-label="Show cost">
         {COST_MODES.map(m => (
@@ -178,7 +178,9 @@ export function CostModeToggle({ mode, onPick }: { mode: CostMode; onPick(m: Cos
  * wider than the window folds leading done stages and scrolls sideways, with an arrow at an edge that hides tiles;
  * on a phone it is a column and the pane opens under the tile.
  */
-export function StageRail({ stages, timeline, step, attempts, attemptMax, reviewRounds, locked, lockOpen, shown, followed, pr, phone, phoneOpen, onSelect, agentStages, stageEditor, renderPane }: {
+export function StageRail({ status, stages, timeline, step, attempts, attemptMax, reviewRounds, locked, lockOpen, shown, followed, pr, phone, phoneOpen, onSelect, agentStages, stageEditor, renderPane }: {
+  /** The live status line (what the run is doing now), drawn above the tiles; nothing while the run is not running. */
+  status?: ComponentChildren;
   stages: RailStage[];
   timeline?: Timeline;
   step?: RunView['step'];
@@ -301,7 +303,12 @@ export function StageRail({ stages, timeline, step, attempts, attemptMax, review
   }, [editorKey]);
   return (
     <div class={`rail2-wrap ${phone ? 'rail2-phone' : ''}`}>
-      {costShown && <CostModeToggle mode={costMode} onPick={pickCostMode} />}
+      {(status || costShown) && <div class="rail2-head">
+        <div class="rail2-status">{status}</div>
+        {costShown && <Dropdown label="Stage view settings" button={<GearIcon />} class="rail2-gear">
+          <CostModeToggle mode={costMode} onPick={pickCostMode} />
+        </Dropdown>}
+      </div>}
       <div class="rail2-frame">
         <div class="rail2" role="tablist" aria-label="Stages" ref={track} onScroll={measure} onWheel={hand} onTouchStart={hand} onPointerDown={hand}>
           {fold.folded.length > 0 && (

@@ -1,6 +1,6 @@
 // Small pieces every screen uses: the CLI strip, state and Future tags, a Markdown preview, and the shared app context.
 import { createContext } from 'preact';
-import { useContext, useMemo, useState } from 'preact/hooks';
+import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { cliLine, type ViewState } from './api';
 import { parseMarkdown, type Inline } from './markdown';
@@ -119,4 +119,41 @@ export function Markdown({ text }: { text: string }) {
     }
   });
   return <div class="md">{blocks}</div>;
+}
+
+/** A cog for the buttons that open settings. */
+export const GearIcon = () => (
+  <svg class="gear-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+/**
+ * A button that opens a panel under it; a click outside or Escape closes it. <label> names the button for screen readers
+ * (and is its text unless <button> is given); <align> puts the panel under the button's right or left edge.
+ */
+export function Dropdown({ label, button, class: cls = '', align = 'right', open: openFirst = false, children }: {
+  label: string; button?: ComponentChildren; class?: string; align?: 'left' | 'right'; open?: boolean; children: ComponentChildren;
+}) {
+  const [open, setOpen] = useState(openFirst);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: Event) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', escape); };
+  }, [open]);
+  return (
+    <div class={`dropdown ${cls}`.trim()} ref={box}>
+      <button
+        type="button" class={`btn btn-s dropdown-btn ${button ? '' : 'dropdown-text'}`} aria-label={button ? label : undefined}
+        title={button ? label : undefined} aria-expanded={open ? 'true' : 'false'} aria-haspopup="true" onClick={() => setOpen(!open)}
+      >{button || label}</button>
+      {/* kept in the page while closed, so its controls keep their state and stay readable */}
+      <div class={`dropdown-panel dropdown-${align}`} role="group" aria-label={label} hidden={!open}>{children}</div>
+    </div>
+  );
 }
