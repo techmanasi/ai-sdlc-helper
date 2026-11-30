@@ -24,6 +24,7 @@ import { useSyncLabel } from './useSyncLabel';
 import { useStream } from './useStream';
 import { applyRunEvent } from './stream';
 import { staleLabel } from './stale';
+import { roundFoldKey, roundFoldView, toggleRoundFold, type FoldedRounds } from './roundFold';
 import { buildDocTree, defaultDirOpen, isStageDirOpen, recordStageDir, type DocTreeNode, type StageDirState } from './tree';
 
 /** What the stage is doing now, under the Stages pane. The elapsed time ticks in the browser only; nothing is written for it. */
@@ -235,6 +236,8 @@ export function Run({ slug }: { slug: string }) {
   const [createPr, setCreatePr] = useState(false);
   const [catalog, setCatalog] = useState<SettingsView | null>(null);
   useEffect(() => { api.settings(project).then(setCatalog).catch(() => setCatalog(null)); }, [project]);
+  /** Rounds whose steps the user hid with the arrow beside the round's title. */
+  const [foldedRounds, setFoldedRounds] = useState<FoldedRounds>(new Set());
   const [picking, setPicking] = useState(false);
   const [pick, setPick] = useState('');
   /** The user's optional instruction for the agent of the stage picked (kept apart from the pipeline's finding). */
@@ -997,6 +1000,10 @@ export function Run({ slug }: { slug: string }) {
                      const error = s.key === 'implement' ? implementRoundError(r, attempts) : roundError(r, s.key, attempts);
                      const questions = kind === 'questions' ? roundQuestions(r) : [];
                      const answered = idx > 0 ? answeredBetween(rounds[idx - 1], r) : '';
+                     const foldKey = roundFoldKey(slug, s.key, idx + 1);
+                     const folded = foldedRounds.has(foldKey);
+                     const fold = roundFoldView(folded, idx + 1);
+                     const bodyId = `round-body-${s.key}-${idx + 1}`;
                      return (
                        <div class="round-entry" key={`${idx}-${r.started}`}>
                          {answered && <p class="round-answered small">{answered}</p>}
@@ -1005,9 +1012,12 @@ export function Run({ slug }: { slug: string }) {
                              <span class={`round-node ${live ? 'round-node-live' : 'round-node-done'}`} aria-hidden="true" />
                              <span>Round {idx + 1}{live && ' · running'}</span>
                              {meta && <span class="round-meta muted">{meta}</span>}
+                             <button class="round-fold" type="button" aria-expanded={!folded} aria-controls={bodyId} aria-label={fold.label} title={fold.label}
+                               onClick={() => setFoldedRounds(f => toggleRoundFold(f, foldKey))}>{fold.arrow}</button>
                              {money && <span class="round-money small">{money}</span>}
                              {start && <span class={`round-start round-start-chip ${roundStartTone(r, rounds[idx - 1])}`}>{start}</span>}
                            </h4>
+                           <div class="round-body" id={bodyId} hidden={folded}>
                            {split && items?.length
                              ? split.before.length > 0 && <StepList round={{ ...r, steps: split.before }} state="done" updated={v.updated} />
                              : <StepList round={r} state={idx + 1 === roundNo && latest ? st : 'done'} plan={idx + 1 === roundNo ? split ? beforeAttemptPlan(plan) : plan : []} updated={v.updated} />}
@@ -1022,6 +1032,7 @@ export function Run({ slug }: { slug: string }) {
                              {(path || error) && <RoundActions key={`${project}/${slug}/${s.key}`} number={idx + 1} error={error}
                                onFindings={path ? () => openFile(path) : undefined} />}
                            </div>}
+                           </div>
                            {idx === rounds.length - 1 && wayOnBlock(s.key)}
                          </section>
                        </div>

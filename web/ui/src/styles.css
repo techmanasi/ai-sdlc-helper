@@ -392,6 +392,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pri); }
 .round-entry + .round-entry { padding-top: 4px; }
 .round-heading { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .round-current .round-node-done { border-color: var(--tx); }
+.round-fold { align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0; font-size: 17px; line-height: 1; color: color-mix(in srgb, var(--tx) 75%, var(--mu)); background: none; border: 1px solid var(--ln2); border-radius: 5px; cursor: pointer; }
+.round-fold:hover, .round-fold:focus-visible { color: var(--tx); border-color: var(--ln2); }
+.round-body { display: flex; flex-direction: column; min-width: 0; gap: 7px; }
+.round-body[hidden] { display: none; }
 .round-node, .round-end-node { position: absolute; top: 4px; left: -25px; width: 13px; height: 13px; border: 2px solid var(--mu); border-radius: 50%; background: var(--pn); }
 .round-node-live { border-color: var(--run); background: var(--run); }
 .round-meta, .round-start-chip, .round-money { font-size: 12px; font-weight: normal; }
