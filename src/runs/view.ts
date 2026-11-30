@@ -53,7 +53,7 @@ export interface RunView {
   wait?: WaitLine;
   agentStarted: string;
   /** What the stage is doing now (step i of n); absent when status.json carries none or it is malformed. */
-  step?: { i: number; n: number; label: string; started: string };
+  step?: { i: number; n: number; label: string; started: string; key?: string };
   runStarted: string;
   updated: string;
   record: Partial<RunRecord> | null;
@@ -249,9 +249,9 @@ const FROM_TO_STAGE: Record<string, string> = {
 /** The step from status.json as `{ step }`, or `{}` when it is missing or malformed (an older status file has none). */
 export function stepOf(raw: any): { step?: NonNullable<RunView['step']> } {
   if (!raw || typeof raw !== 'object') return {};
-  const { i, n, label, started } = raw;
+  const { i, n, label, started, key } = raw;
   if (!Number.isFinite(i) || !Number.isFinite(n) || typeof label !== 'string' || !label || typeof started !== 'string') return {};
-  return { step: { i, n, label, started } };
+  return { step: { i, n, label, started, ...(typeof key === 'string' && key ? { key } : {}) } };
 }
 
 function viewState(rec: Partial<RunRecord> | null, status: any): ViewState {
