@@ -104,7 +104,10 @@ textarea.inp { resize: vertical; }
 /* what the running stage is doing now, under the Stages pane */
 .stepbar { border: 1px solid var(--ln); background: var(--pn2); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; color: var(--run); }
 .stepbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.stepbar-row strong { color: var(--tx); font-weight: 500; }
+.stepbar-trail { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.stepbar-part { color: var(--mu); font-size: 13px; }
+.stepbar-step { color: var(--tx); font-weight: 500; }
+.stepbar-trail > span + span::before { content: '›'; margin-right: 6px; color: var(--mu); font-weight: 400; }
 .stepbar-track { height: 3px; border-radius: 2px; background: var(--ln); overflow: hidden; }
 .stepbar-fill { height: 100%; background: var(--run); transition: width 0.3s ease; }
 @media (prefers-reduced-motion: reduce) { .stepbar-fill { transition: none; } }
@@ -397,7 +400,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pri); }
 .round-body { display: flex; flex-direction: column; min-width: 0; gap: 7px; }
 .round-body[hidden] { display: none; }
 .round-node, .round-end-node { position: absolute; top: 4px; left: -25px; width: 13px; height: 13px; border: 2px solid var(--mu); border-radius: 50%; background: var(--pn); }
-.round-node-live { border-color: var(--run); background: var(--run); }
+/* the running round's node is a loader in the running colour */
+.round-node-live { border-color: var(--run); border-right-color: transparent; background: var(--pn); animation: spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .round-node-live { animation: none; border-right-color: var(--run); } }
 .round-meta, .round-start-chip, .round-money { font-size: 12px; font-weight: normal; }
 .round-money, .round-lost { font-family: var(--monof); }
 .round-node-live + span { color: var(--run); }

@@ -92,7 +92,7 @@ export function AttemptRows({ items, max, onOpenLog, label = 'Implement attempts
               <div class="attempt-meta">
                 {pills.length > 0 && <ol class="steps attempt-steps">
                   {pills.map((pill, i) => <li key={`${i}-${pill.label}`} class={`step step-${pill.state}`} data-attempt-state={pill.state}>
-                    <span class="step-dot" aria-hidden="true">{{ ok: '✓', bad: '✗', live: '●', todo: '○', cut: '⏸' }[pill.state]}</span>
+                    <span class="step-dot" aria-hidden="true">{pill.state === 'live' ? <Spinner /> : { ok: '✓', bad: '✗', todo: '○', cut: '⏸' }[pill.state]}</span>
                     <span class="step-label">{pill.label}</span>
                     {pill.time && <span class="step-time mono">· {pill.time}</span>}
                     {mode !== 'off' && pill.tokens != null && <span class="mono">· {pill.tokens === 0 ? '0' : tokensText(pill.tokens)}</span>}

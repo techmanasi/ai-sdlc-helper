@@ -10,6 +10,7 @@ import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, S
 import { agentNote, answeredBetween, attemptsByRound, attemptSteps, beforeAttemptPlan, backBar, findingsDoc, followedStage, followNote, implementRoundError, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndGlyph, roundEndKind, roundEndParts, roundQuestions, roundLost, roundMoneyText, roundTokens, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
 import { stageAgentSetting, tileAgentText } from './tileAgent';
+import { stepTrail } from './stepTrail';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
 import { PrCi } from './PrCi';
@@ -31,6 +32,8 @@ import { buildDocTree, defaultDirOpen, isStageDirOpen, recordStageDir, type DocT
 /** What the stage is doing now, under the Stages pane. The elapsed time ticks in the browser only; nothing is written for it. */
 function StepBar({ v }: { v: RunView }) {
   const b = stepBanner(v);
+  const stageKey = STAGES.find(s => s.name === v.stage)?.key || '';
+  const trail = b ? stepTrail({ stage: b.stage, step: b.label, stepKey: v.step?.key, record: v.models?.[stageKey], model: v.model }) : [];
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!b) return undefined;
@@ -42,8 +45,8 @@ function StepBar({ v }: { v: RunView }) {
     <div class="stepbar" role="status" aria-live="polite">
       <div class="stepbar-row">
         <Spinner />
-        <strong>{b.label}</strong>
-        <span class="small muted">{b.position}{b.stage ? ` · ${b.stage}` : ''}{elapsedText(b.started, now) ? ` · ${elapsedText(b.started, now)}` : ''}</span>
+        <span class="stepbar-trail">{trail.map((part, i) => <span key={i} class={i === 1 ? 'stepbar-step' : 'stepbar-part'}>{part}</span>)}</span>
+        <span class="small muted">{b.position}{elapsedText(b.started, now) ? ` · ${elapsedText(b.started, now)}` : ''}</span>
       </div>
       <div class="stepbar-track" aria-hidden="true"><div class="stepbar-fill" style={{ width: `${b.percent}%` }} /></div>
     </div>
