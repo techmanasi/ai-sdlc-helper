@@ -255,10 +255,16 @@ export function stageFlags(ctx: Ctx, stage: AgentStage): { args: string[]; env: 
 
 /** "<agent>:<model>" a stage runs with (the agent's own default when no model is chosen). Two reviewers with the same one are not independent. */
 export function stageModelKey(ctx: Ctx, stage: AgentStage): string {
+  const agent = stageAgent(ctx, stage);
+  return `${agent.harness}:${agent.model || '(default)'}`;
+}
+
+/** The agent <stage> runs with and the model handed to it: '' when that agent's own default picks the model. */
+export function stageAgent(ctx: Ctx, stage: AgentStage): { harness: string; model: string } {
   const harness = defaultRegistry.get(harnessFor(ctx.config, stage)) || defaultRegistry.get('claude')!;
   const sm = stageModel(stage, modelEnvOf(ctx));
   const sel = harnessSelection(ctx, stage, { model: sm.provider.model, effort: sm.effort, hasEffort: sm.provider.effortFlag }, harness);
-  return `${harness.id}:${sel.model || '(default)'}`;
+  return { harness: harness.id, model: sel.model || '' };
 }
 
 /** The tool notes for <stage>: `when:` sections look at the last gate run's tests.log and at test-issues.md. */

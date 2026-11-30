@@ -12,8 +12,8 @@ import { snapshot } from '../changes/index.js';
 import { repoRulesFile } from '../permissions/index.js';
 import { Keys, testLayout } from '../testcheck/keys.js';
 import { HANDOFF_STAGES, takeHandoff, writeHandoff } from './handoff.js';
-import { AGENT_STAGES, Exit, FROM_STAGES, SetupError, at, setAside, stamp, stop, tick, type Ctx, type From } from './context.js';
-import { spawnAgentProcess, type AgentSpawn } from './agent.js';
+import { AGENT_STAGES, Exit, type AgentStage, FROM_STAGES, SetupError, at, setAside, stamp, stop, tick, type Ctx, type From } from './context.js';
+import { spawnAgentProcess, stageAgent, type AgentSpawn } from './agent.js';
 import { projectRoot } from '../runs/records.js';
 import { Git } from './git.js';
 import { envModels, modelEnvOf, registryFile, stageModels, validateStageCatalogs } from './models.js';
@@ -117,6 +117,13 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
     // Resolved model and effort of every stage, for the status file (and a bad value fails here, before any agent).
     await validateStageCatalogs(modelEnvOf(ctx), from);
     ctx.status.models = stageModels(modelEnvOf(ctx), from);
+    // The agent each stage runs with and the model it is handed, so the board can name them before the stage runs.
+    for (const [stage, m] of Object.entries(ctx.status.models)) {
+      const agent = stageAgent(ctx, stage as AgentStage);
+      // A provider-routed model reaches the agent without its provider prefix: keep the name the settings gave.
+      const harnessModel = agent.model && m.model.endsWith(`/${agent.model}`) ? m.model : agent.model;
+      ctx.status.models[stage] = { ...m, harness: agent.harness, harnessModel };
+    }
     ctx.status.write();
     await stages(ctx);
   } catch (e) {
