@@ -279,7 +279,7 @@ describe('CI stage orchestration (spec 4, 7, 9)', () => {
     const ctx = context();
     Object.assign(ctx.status, { ci: { pr: 'https://github.com/acme/repo/pull/12' } });
     Object.assign(ctx.git, { runTimeout: vi.fn(() => '') });
-    ctx.ciLastResult = { status: 'red', sideEffects: [], nonBlocking: [], testFiles: [] } as typeof ctx.ciLastResult;
+    Object.assign(ctx, { ciLastResult: { status: 'red' } });
     ci.wait
       .mockResolvedValueOnce({ status: 'unavailable', reason: 'conflicts with the base branch', sideEffects: [], nonBlocking: [], testFiles: [] })
       .mockResolvedValueOnce({ status: 'unavailable', reason: 'no workflow', sideEffects: [], nonBlocking: [], testFiles: [] });
