@@ -25,11 +25,11 @@ import { formatRecoveryCli, stageRecoveryHint } from './hints.js';
 import { keepError } from './errors.js';
 import { appendRound, priorStarts } from './observe.js';
 import { redCommitTestFiles, resultsAt } from './gates.js';
-import { reviewLoop } from './review-gate.js';
+import { continueAfterFixRedTests, restoreFixLoopAtRedTests, reviewLoop } from './review-gate.js';
 import { adoptKeptAttempt, resolveConflictsStage } from './resolve-conflicts.js';
 import {
   implementStage, markStage, planStage, redTestsStage, resumeAtTests, finaliseStage, specStage,
-  testRepairStage,
+  testRepairStage, type RedTestsResult,
 } from './stages.js';
 
 export interface PipelineOptions {
@@ -297,6 +297,7 @@ async function stages(ctx: Ctx): Promise<void> {
   // A start from Spec writes the code again: an earlier pull request's CI failure, merge failure and review comments are about code
   // that is being redone, and an agent given them works on those instead of the task. Moved aside like the logs.
   if (fromN <= 1) setAside(ctx, ['ci-failure.md', 'merge-failure.md', 'pr-comments.md'].map(f => `${ctx.docs}/${f}`));
+  if (fromN <= 2) setAside(ctx, [`${ctx.log}/review-rounds.json`]);
 
   // Baseline of already-dirty files, so Finalise commits only what this cycle changed (never the developer's own work).
   const baseline = path.join(ctx.root, ctx.log, 'baseline.json');
@@ -306,18 +307,36 @@ async function stages(ctx: Ctx): Promise<void> {
   }
   await tick();
 
+  const restoredFix = ctx.from === 'red-tests' ? restoreFixLoopAtRedTests(ctx) : null;
+
   if (fromN <= 1) { await sync('spec'); await specStage(ctx); }
   if (fromN <= 2) { await sync('plan'); await planStage(ctx); }
   // The push check: before Red tests commits and pushes anything, the branch is made pushable (or the run moves to a new
   // branch). (A kept attempt, SDLC_ON_ATTEMPT=1, starts at Implement only: adoptKeptAttempt stops any other start, so it
   // never gets here.)
   if (fromN <= 3) { await sync('red-tests'); await ensurePushable(ctx, { resume: 'red-tests', fresh: ctx.from === 'spec' || ctx.from === 'plan' }); }
-  if (fromN <= 3) await redTestsStage(ctx);
-  else resumeAtTests(ctx);
+  let redResult: RedTestsResult | undefined;
+  if (fromN <= 3) {
+    if (restoredFix) {
+      try { redResult = await redTestsStage(ctx); }
+      finally {
+        if (ctx.promptExtra) {
+          const rest = { ...ctx.promptExtra };
+          delete rest.REVIEW_FINDINGS;
+          ctx.promptExtra = Object.keys(rest).length ? rest : undefined;
+        }
+        ctx.reviewFindings = undefined;
+      }
+    } else {
+      redResult = await redTestsStage(ctx);
+    }
+  } else resumeAtTests(ctx);
   if (!ctx.origRedSha) ctx.origRedSha = ctx.redSha;
   await tick();
 
-  if (fromN <= 5) {
+  if (restoredFix) {
+    await continueAfterFixRedTests(ctx, restoredFix.round, redResult, sync);
+  } else if (fromN <= 5) {
     const redJson = path.join(ctx.root, ctx.log, 'red.json');
     if (!fs.existsSync(redJson)) {
       resultsAt(ctx, ctx.origRedSha, `${ctx.log}/red.json`, redCommitTestFiles(ctx));

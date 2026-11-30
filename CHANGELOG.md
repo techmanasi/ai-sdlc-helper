@@ -34,6 +34,10 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   stops and goes back to Plan.
 - Every new test, and every row of a parameterised test, must have a unique name in its file; the red gate stops names
   that repeat after one Red tests retry.
+- Review fix-loop Red tests evaluate each newly added or renamed case by finding kind (`blocker` failing on current code,
+  `missing-test` passing on current code and failing at the original red commit), skip Implement when all accepted cases
+  cover `missing-test` findings (`implement-skipped` with accepted files shown on the Run page), restore active findings
+  on `--from red-tests`, and persist cumulative `review.maxLoops` counts across starts (archived on Spec or Plan restarts).
 
 ### Fixed
 - The env quick buttons add a row for you to fill in (#179).

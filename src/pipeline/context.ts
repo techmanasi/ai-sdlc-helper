@@ -90,6 +90,8 @@ export interface Ctx {
   lockSha: string;
   /** Extra {{PLACEHOLDER}} values for the prompts of the next agent (the Review round, the findings Red tests must cover). */
   promptExtra?: Record<string, string>;
+  /** Structured open Review findings for the current fix-loop Red tests round. */
+  reviewFindings?: { kind: 'blocker' | 'missing-test'; file: string; criterion: string; reason: string }[];
   /** The note a stop left for this start's first agent ({{HANDOFF}}), until that agent finishes. */
   handoff?: { to: From; from: string; text: string };
   origRedSha: string;

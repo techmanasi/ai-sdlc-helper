@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runSuites, summary, holds, type RunAll } from '../runners/run.js';
 import { suiteFiles } from '../runners/files.js';
+import { globToRegex } from '../config/globs.js';
 import { testRunDefaults } from '../config/settings.js';
 import { spawnShell } from '../shell.js';
 import type { RunResult } from '../runners/types.js';
@@ -106,6 +107,19 @@ export function targetTestFiles(ctx: Ctx): string[] {
 export function newTestFiles(ctx: Ctx): string[] {
   const changed = ctx.git.lines('ls-files', '-m', '-o', '-d', '--exclude-standard', '--', ...(ctx.layout?.testPathspecs || []));
   return [...new Set(changed.map(f => f.trim()).filter(Boolean))].sort()
+    .filter(f => fs.existsSync(at(ctx, f)) && ctx.config.suites.some(s => holds(s, f)));
+}
+
+/** Test files added or modified in the working tree or index relative to HEAD (including untracked files) that a suite holds. */
+export function fixLoopTestFiles(ctx: Ctx): string[] {
+  const specs = ctx.layout?.testPathspecs || [];
+  const tracked = ctx.git.tryRun('diff', '--name-only', 'HEAD', '--', ...specs);
+  const untracked = ctx.git.lines('ls-files', '--others', '--exclude-standard', '--', ...specs);
+  const files = [
+    ...(tracked ? tracked.split(/\r?\n/) : []),
+    ...untracked,
+  ].map(f => f.trim()).filter(Boolean);
+  return [...new Set(files)].sort()
     .filter(f => fs.existsSync(at(ctx, f)) && ctx.config.suites.some(s => holds(s, f)));
 }
 
@@ -426,4 +440,190 @@ export function testsPassAt(
   opts: { targetFiles?: string[]; onlyTargets?: boolean; noAllowFailures?: boolean } = {},
 ): boolean {
   return withWorktreeAt(ctx, sha, copyFiles, wt => testsPass(ctx, { ...opts, root: wt }));
+}
+
+export interface GateFinding {
+  kind: 'blocker' | 'missing-test';
+  file: string;
+  criterion: string;
+  reason: string;
+}
+
+export type FixLoopGateResult =
+  | { ok: true; acceptedFiles: string[]; needsImplement: boolean }
+  | { ok: false; message: string };
+
+const caseKey = (file: string, name: string): string => `${file}\0${name}`;
+
+function isSuiteTestFile(ctx: Ctx, file: string): boolean {
+  if (ctx.layout?.testPatterns?.length) {
+    return ctx.layout.testPatterns.some(p => new RegExp(p).test(file));
+  }
+  for (const s of ctx.config.suites) {
+    const prefix = s.dir === '.' ? '' : `${s.dir}/`;
+    for (const g of s.testGlobs || []) {
+      const pat = globToRegex(prefix + g.replace(/^\.\//, ''));
+      if (new RegExp(pat).test(file)) return true;
+    }
+  }
+  return false;
+}
+
+/** Copies non-test additions/modifications and removes non-test deletions relative to HEAD into a detached worktree. */
+function overlayNonTestChanges(ctx: Ctx, wt: string): void {
+  const tracked = ctx.git.tryRun('diff', '--name-only', 'HEAD') || '';
+  const untracked = ctx.git.lines('ls-files', '--others', '--exclude-standard');
+  const changed = [...new Set([...tracked.split(/\r?\n/), ...untracked].map(f => f.trim()).filter(Boolean))];
+  const skipPrefixes = [ctx.log, ctx.docs].filter(Boolean).map(d => `${d.replace(/\/$/, '')}/`);
+  for (const f of changed) {
+    if (isSuiteTestFile(ctx, f)) continue;
+    if (skipPrefixes.some(p => f.startsWith(p))) continue;
+    const src = at(ctx, f);
+    const dst = path.join(wt, f);
+    if (fs.existsSync(src)) {
+      if (fs.statSync(src).isFile()) {
+        fs.mkdirSync(path.dirname(dst), { recursive: true });
+        fs.copyFileSync(src, dst);
+      }
+    } else {
+      fs.rmSync(dst, { force: true });
+    }
+  }
+}
+
+/** Inventories pre-fix test cases in HEAD for existing changed test files, with current non-test changes overlaid. */
+function priorTestInventory(ctx: Ctx, existingFiles: string[]): { keys: Set<string> } | { error: string } {
+  try {
+    return withWorktreeAt(ctx, 'HEAD', [], wt => {
+      overlayNonTestChanges(ctx, wt);
+      const r = runSuites(ctx.config, { root: wt, ...testRuns(ctx), files: existingFiles, env: ctx.env });
+      if ('error' in r) return { error: r.error };
+      if (r.merged.noReport || r.merged.suiteErrors.length > 0) {
+        return { error: r.merged.suiteErrors[0]?.message || 'prior inventory produced no report' };
+      }
+      const keys = new Set<string>();
+      for (const t of r.merged.tests) {
+        if (t.file) keys.add(caseKey(t.file, t.name));
+      }
+      return { keys };
+    });
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Evaluates fix-loop Red tests per case against current code and origRedSha. */
+export function evaluateFixLoopGate(ctx: Ctx, candidateFiles: string[], findings: GateFinding[]): FixLoopGateResult {
+  const currentRun = runSuites(ctx.config, { root: ctx.root, ...testRuns(ctx), files: candidateFiles, env: ctx.env });
+  if ('error' in currentRun) {
+    fs.writeFileSync(at(ctx, `${ctx.log}/tests.log`), `ERROR: ${currentRun.error}\n`);
+    return { ok: false, message: `RED GATE FAILED (fix loop): test runner failed: ${currentRun.error}. See ${ctx.log}/tests.log` };
+  }
+  recordResults(ctx, currentRun, at(ctx, `${ctx.log}/tests.log`));
+  const merged = currentRun.merged;
+  if (merged.noReport) {
+    return { ok: false, message: `RED GATE FAILED (fix loop): test runner produced no report. See ${ctx.log}/tests.log` };
+  }
+  if (merged.suiteErrors.length > 0) {
+    const first = merged.suiteErrors[0];
+    return { ok: false, message: `RED GATE FAILED (fix loop): suite error in ${first.file || '(unknown file)'}: ${first.message.split('\n')[0]}. See ${ctx.log}/tests.log` };
+  }
+  const wanted = new Set(candidateFiles);
+  const currentTests = merged.tests.filter(t => t.file && wanted.has(t.file));
+  if (currentTests.length === 0) {
+    return { ok: false, message: `RED GATE FAILED (fix loop): test runner reported no test cases for ${candidateFiles.join(', ')}. See ${ctx.log}/tests.log` };
+  }
+  const seen = new Set<string>();
+  const dupes: string[] = [];
+  for (const t of currentTests) {
+    const k = caseKey(t.file!, t.name);
+    if (seen.has(k)) dupes.push(`${t.file} :: ${t.name}`);
+    else seen.add(k);
+  }
+  if (dupes.length > 0) {
+    return { ok: false, message: `RED GATE FAILED (fix loop): duplicate test name(s) in candidate files:\n  ${[...new Set(dupes)].join('\n  ')}` };
+  }
+
+  const existingFiles = candidateFiles.filter(f => ctx.git.tryRun('cat-file', '-e', `HEAD:${f}`) !== null);
+  let priorKeys = new Set<string>();
+  if (existingFiles.length > 0) {
+    const inv = priorTestInventory(ctx, existingFiles);
+    if ('error' in inv) {
+      return { ok: false, message: `RED GATE FAILED (fix loop): could not inventory pre-fix test cases: ${inv.error}. See ${ctx.log}/tests.log` };
+    }
+    priorKeys = inv.keys;
+  }
+
+  const candidates = currentTests.filter(t => !priorKeys.has(caseKey(t.file!, t.name)));
+  if (candidates.length === 0) {
+    return { ok: false, message: `RED GATE FAILED (fix loop): no newly added or renamed test case found in ${candidateFiles.join(', ')}. Changed assertions must use a new unique test name.` };
+  }
+  const skipped = candidates.filter(t => t.status === 'skipped');
+  if (skipped.length > 0) {
+    return { ok: false, message: `RED GATE FAILED (fix loop): new test case(s) were skipped on current code:\n  ${skipped.map(t => `${t.file} :: ${t.name}`).join('\n  ')}` };
+  }
+
+  const failingCandidates = candidates.filter(t => t.status === 'failed');
+  const passingCandidates = candidates.filter(t => t.status === 'passed');
+
+  if (passingCandidates.length > 0) {
+    if (!ctx.origRedSha) {
+      return { ok: false, message: 'RED GATE FAILED (fix loop): original red commit is unavailable to verify passing test(s).' };
+    }
+    const passingFiles = [...new Set(passingCandidates.map(t => t.file!))].sort();
+    let baseRun: RunAll | { error: string };
+    try {
+      baseRun = withWorktreeAt(ctx, ctx.origRedSha, passingFiles, wt =>
+        runSuites(ctx.config, { root: wt, ...testRuns(ctx), files: passingFiles, env: ctx.env }),
+      );
+    } catch (e) {
+      return { ok: false, message: `RED GATE FAILED (fix loop): could not run baseline at ${ctx.origRedSha}: ${(e as Error).message}` };
+    }
+    if ('error' in baseRun) {
+      return { ok: false, message: `RED GATE FAILED (fix loop): baseline runner failed: ${baseRun.error}` };
+    }
+    if (baseRun.merged.noReport || baseRun.merged.suiteErrors.length > 0) {
+      const err = baseRun.merged.suiteErrors[0];
+      const detail = err ? `${err.file || '(unknown file)'}: ${err.message.split('\n')[0]}` : 'no report';
+      return { ok: false, message: `RED GATE FAILED (fix loop): baseline suite failed at original red commit (${detail}). Put implementation-only imports inside the test cases.` };
+    }
+    const insufficient: string[] = [];
+    const vacuous: string[] = [];
+    for (const c of passingCandidates) {
+      const matches = baseRun.merged.tests.filter(t => t.file === c.file && t.name === c.name);
+      if (matches.length === 0) insufficient.push(`${c.file} :: ${c.name} (missing at base commit)`);
+      else if (matches.length > 1) insufficient.push(`${c.file} :: ${c.name} (ambiguous at base commit)`);
+      else if (matches[0].status === 'skipped') insufficient.push(`${c.file} :: ${c.name} (skipped at base commit)`);
+      else if (matches[0].status === 'passed') vacuous.push(`${c.file} :: ${c.name}`);
+    }
+    if (insufficient.length > 0) {
+      return { ok: false, message: `RED GATE FAILED (fix loop): baseline verification produced insufficient evidence:\n  ${insufficient.join('\n  ')}` };
+    }
+    if (vacuous.length > 0) {
+      return {
+        ok: false,
+        message: [
+          'RED GATE FAILED: test(s) already pass at base commit and on current code:',
+          ...vacuous.map(v => `  ${v}`),
+          'Open findings:',
+          ...findings.map(f => `  [${f.kind}] ${f.file}: ${f.criterion}: ${f.reason}`),
+        ].join('\n'),
+      };
+    }
+  }
+
+  const blockers = findings.filter(f => f.kind === 'blocker');
+  if (blockers.length > 0 && failingCandidates.length === 0) {
+    return {
+      ok: false,
+      message: [
+        'RED GATE FAILED: blocker finding has no failing test on current code.',
+        'Open blocker findings:',
+        ...blockers.map(f => `  [blocker] ${f.file}: ${f.criterion}: ${f.reason}`),
+      ].join('\n'),
+    };
+  }
+
+  const acceptedFiles = [...new Set(candidates.map(t => t.file!))].sort();
+  return { ok: true, acceptedFiles, needsImplement: failingCandidates.length > 0 };
 }

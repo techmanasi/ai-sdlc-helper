@@ -231,6 +231,29 @@ export function stageRecoveryHint(ctx: RecoveryContext): StageRecovery {
     };
   }
 
+  // Fix-loop red-gate stops: resume at Red tests, never at Plan, Spec or Implement.
+  const fixLoopVacuous = /RED GATE FAILED: test\(s\) already pass at base commit and on current code:([\s\S]*?)(?=\nSDLC: |\nERROR: |$)/.exec(latest);
+  const fixLoopBlocker = /RED GATE FAILED: blocker finding has no failing test on current code\.([\s\S]*?)(?=\nSDLC: |\nERROR: |$)/.exec(latest);
+  const fixLoopOther = /RED GATE FAILED \(fix loop\): ([^\n]+(?:\n {2}[^\n]+)*)/.exec(latest);
+  if (fixLoopVacuous || fixLoopBlocker || fixLoopOther) {
+    const rawBlock = (fixLoopVacuous || fixLoopBlocker || fixLoopOther)![0].trim();
+    const detailLines = rawBlock.split('\n').slice(1).map(l => l.trim()).filter(l => l && !/^Open (?:blocker )?findings:$/.test(l));
+    const head = fixLoopVacuous
+      ? 'Fix-loop test(s) already pass at base commit and on current code.'
+      : fixLoopBlocker
+        ? 'Blocker finding has no failing test on current code.'
+        : (fixLoopOther![1] || 'Fix-loop red gate failed.').trim();
+    return {
+      stage: 'Red tests',
+      diagnosis: detailLines.length ? `${head} ${detailLines.join(' | ')}` : head,
+      autoAction: { label: 'Resume at Red tests', command: `ai-sdlc-helper start ${ctx.slug} --from red-tests` },
+      manualAction: {
+        file: 'logs/tests.log',
+        instruction: 'Inspect the test results in logs/tests.log and update the test assertions for the named findings, then resume at Red tests.',
+      },
+    };
+  }
+
   // New tests that already pass test behaviour that exists: the spec or plan should have said so, so the fix is there, not in Red tests.
   const already = /RED GATE FAILED: (\d+) new test\(s\) already pass before implementation/.exec(latest);
   if (already) {

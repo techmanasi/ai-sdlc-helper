@@ -75,6 +75,7 @@
     question: 'textarea[id^="q"]',
     dialog: '[role="dialog"]',
     fileBody: '.file-md, pre.code',
+    reviewAcceptedFiles: '.review-accepted-files',
     // new item / edit
     slug: '#slug',
     type: '#type',
@@ -323,6 +324,7 @@
   }
   function run() {
     const cost = panel('Cost and tokens');
+    const review = panel('Review rounds');
     return {
       slug: text($(SELECTORS.heroTitle)),
       state: text($(SELECTORS.heroChip)),
@@ -338,6 +340,12 @@
       // a run ready after a stage discard: which stage was discarded and how to retry it
       discarded: text($(SELECTORS.discardedStage)),
       panels: panelTitles(),
+      ...(review ? {
+        reviewRounds: $$('details', review).map(d => ({
+          summary: text($('summary', d)),
+          acceptedFiles: text($(SELECTORS.reviewAcceptedFiles, d)),
+        })),
+      } : {}),
       // the run's own buttons; the stage tiles are in stages, a panel's buttons are read through panel(<title>)
       buttons: buttons($('.col', main())).filter(b => !b.tile && !b.inPanel).map(b => b.label + (b.disabled ? ' (disabled)' : '')),
       output: output(8),

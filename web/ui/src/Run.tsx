@@ -1287,6 +1287,9 @@ export function Run({ slug }: { slug: string }) {
                     <ul class="small" style={{ margin: '4px 0', paddingLeft: '18px' }}>
                       {r.findings.map(f => <li><span class="mono">{f.file}</span> {f.kind === 'missing-test' ? '(missing test) ' : ''}{f.criterion}: {f.reason} <span class="muted">[{f.status}]</span></li>)}
                     </ul>
+                    {r.acceptedFiles && r.acceptedFiles.length > 0 && (
+                      <div class="small muted review-accepted-files">Accepted files: <span class="mono">{r.acceptedFiles.join(', ')}</span></div>
+                    )}
                   </details>
                 ))}
               </div>

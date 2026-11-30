@@ -112,3 +112,10 @@ From trying detection and `init-tests` on other projects:
 - Mention existing test files found outside any runner's patterns.
 - Offer the `__tests__` folder convention when the project already uses it.
 - Label CommonJS projects as such in the project summary (not only "not ES modules").
+
+## Review fix loop
+
+- **Two comparison trees:** fix-loop Red tests scope candidates to test files added or changed relative to `HEAD` (including staged and untracked files). For existing modified test files, a detached worktree at `HEAD` with current non-test changes overlaid inventories pre-fix cases so only newly added or renamed cases count. Passing candidates are then checked against the original Red tests commit (`origRedSha`) with the candidate test files overlaid.
+- **Case identity and finding kinds:** every new or modified test case must have a unique runner-visible `(file, name)` identity. `blocker` findings require at least one newly failing case on the current tree; `missing-test` cases pass on the current tree and must fail as named cases at `origRedSha`. A case that passes on both trees is rejected as vacuous, and suite-load errors, missing/ambiguous reports, or skipped cases are rejected as insufficient evidence.
+- **Skip behavior:** when every accepted case passes on the current tree (and fails at `origRedSha`) and no `blocker` finding is open, the tests are committed and locked, `logs/review-rounds.json` records `implement-skipped` with `acceptedFiles`, Implement and Test repair are skipped, and the pipeline returns directly to Review without modifying `decisions.md`.
+- **Recovery and cumulative loop limit:** fix-loop red-gate stops offer `Resume at Red tests` (`--from red-tests`), never Plan, Spec, or Implement. Resuming at `--from red-tests` restores open findings from `logs/review-rounds.json` without stripping implementation commits. Loop ordinals are persisted in `logs/review-rounds.json` and counted cumulatively across starts against `review.maxLoops`; an explicit restart from Spec or Plan archives `logs/review-rounds.json` to `logs/previous/` and resets the loop count.

@@ -12,7 +12,7 @@ import { agentFor, harnessFor } from '../config/settings.js';
 import { at, setAside, stamp, stop, stopIfAborted, tick, type Ctx, type From } from './context.js';
 import { promptValues, runAgent, runAudit, stageFlags, stageNotes } from './agent.js';
 import {
-  newPassingTests, newTestFiles, repeatedTestNames, redCommitTestFiles, repairTestFiles, resultsAt, resultsNow, runToLog, successCheck, targetTestFiles, testsPass, testsPassAt,
+  evaluateFixLoopGate, fixLoopTestFiles, newPassingTests, newTestFiles, repeatedTestNames, redCommitTestFiles, repairTestFiles, resultsAt, resultsNow, runToLog, successCheck, targetTestFiles, testsPass, testsPassAt,
 } from './gates.js';
 import { finalisePattern, implementPattern, redPattern, repairPattern } from './git.js';
 import { renderPrompt } from './prompts.js';
@@ -346,8 +346,13 @@ function redRetryNote(repeated: string[], passing: string[]): string {
   return parts.join('\n');
 }
 
+export interface RedTestsResult {
+  acceptedFiles: string[];
+  needsImplement: boolean;
+}
+
 /** Red tests: the agent writes failing tests; they must fail (red gate), then they are committed and locked. */
-export async function redTestsStage(ctx: Ctx): Promise<void> {
+export async function redTestsStage(ctx: Ctx): Promise<RedTestsResult> {
   stage(ctx, '3/6 Red tests (red gate)');
   await tick();
   if (!exists(at(ctx, `${ctx.docs}/plan-1.md`))) stop(ctx, `FROM=${ctx.from} but ${ctx.docs}/plan-1.md is missing: run Plan first`);
@@ -373,6 +378,7 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
   // fix loop: the defect is in the tests, and only the Red tests agent may edit them.
   let limit = maxAttempts;
   let gateFiles: string[] = [];
+  let fixResult: RedTestsResult | undefined;
   for (let attempt = 1; ; attempt++) {
     ctx.status.attempt = `${attempt}/${limit}`;
     ctx.status.write();
@@ -390,9 +396,17 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
     }
     // Only the tests this task added or changed (or existing red tests on a resumed run) are run: the rest of the suite is
     // slow, and an unrelated failure there must not make a new test that passes look red.
-    const added = newTestFiles(ctx);
+    const added = fixing ? fixLoopTestFiles(ctx) : newTestFiles(ctx);
     const allTaskTests = [...new Set([...existingTests, ...added])];
-    if (allTaskTests.length === 0) stop(ctx, `RED GATE FAILED: the Red tests agent added or changed no test file. See ${ctx.log}/tests.log`);
+    if (fixing) {
+      if (added.length === 0) {
+        const msg = `RED GATE FAILED (fix loop): the Red tests agent added or changed no test file. See ${ctx.log}/tests.log`;
+        keepError(ctx, 'red gate', msg);
+        stop(ctx, msg, 1, 'red-tests');
+      }
+    } else if (allTaskTests.length === 0) {
+      stop(ctx, `RED GATE FAILED: the Red tests agent added or changed no test file. See ${ctx.log}/tests.log`);
+    }
     gateFiles = added.length > 0 ? added : existingTests;
     // A test file the project's lint or typecheck rejects fails CI after Implement, which may not edit it: catch it here,
     // where the agent that wrote the test can fix it, before the suite is even run.
@@ -410,7 +424,16 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
       const shown = staticFails.slice(0, 20).concat(staticFails.length > 20 ? [`... and ${staticFails.length - 20} more`] : []);
       stop(ctx, [head, ...shown, `See ${ctx.log}/red-checks.log`].join('\n'), 1, 'red-tests');
     }
-    const redPassed = hasImplSince(ctx, firstRedSha) && !fixing
+    if (fixing) {
+      const res = evaluateFixLoopGate(ctx, added, ctx.reviewFindings || []);
+      if ('message' in res) {
+        keepError(ctx, 'red gate', res.message);
+        stop(ctx, res.message, 1, 'red-tests');
+      }
+      fixResult = { acceptedFiles: res.acceptedFiles, needsImplement: res.needsImplement };
+      break;
+    }
+    const redPassed = hasImplSince(ctx, firstRedSha)
       ? testsPassAt(ctx, firstRedSha, allTaskTests, { targetFiles: gateFiles, onlyTargets: true, noAllowFailures: true })
       : testsPass(ctx, { targetFiles: gateFiles, onlyTargets: true, noAllowFailures: true });
     if (redPassed) stop(ctx, `RED GATE FAILED: new tests pass before implementation. See ${ctx.log}/tests.log`);
@@ -458,6 +481,7 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
   // The full suite in CI: the tests are locked, so push and open the draft PR now (a failed red gate never gets here).
   if (ctx.config.tests.fullSuite === 'ci') await openCi(ctx);
   else if (ctx.movedFrom) await openMovedPr(ctx);
+  return fixResult || { acceptedFiles: gateFiles, needsImplement: true };
 }
 
 /** Whether the full suite runs in CI for this run: the setting is on and CI has not been given up on. */
