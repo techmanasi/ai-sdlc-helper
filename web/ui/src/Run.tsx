@@ -29,7 +29,7 @@ import { useSyncLabel } from './useSyncLabel';
 import { useStream } from './useStream';
 import { applyRunEvent } from './stream';
 import { staleLabel } from './stale';
-import { roundFoldKey, roundFoldView, toggleRoundFold, type FoldedRounds } from './roundFold';
+import { foldAll, foldAllView, roundFoldKey, roundFoldView, roundFromHash, roundHash, roundSectionId, toggleRoundFold, type FoldedRounds } from './roundFold';
 import { buildDocTree, defaultDirOpen, isStageDirOpen, recordStageDir, type DocTreeNode, type StageDirState } from './tree';
 
 /** What the stage is doing now, under the Stages pane. The elapsed time ticks in the browser only; nothing is written for it. */
@@ -264,6 +264,7 @@ export function Run({ slug }: { slug: string }) {
   const [picked, setPicked] = useState<{ key: string; at: string }>({ key: '', at: '' });
   /** The round of that stage on view (0: the latest). */
   const [pickedRound, setPickedRound] = useState(0);
+  const scrollToRound = useRef('');
   /** On a phone the details open under a tapped stage; 'auto' leaves it to the run (a stop opens it). */
   const [phoneMode, setPhoneMode] = useState<'auto' | 'open' | 'shut'>('auto');
   const phone = usePhone();
@@ -424,6 +425,29 @@ export function Run({ slug }: { slug: string }) {
     if (phone && phoneIsOpen && key === shownKey) { setPhoneMode('shut'); return; }
     setPicked({ key, at: followedKey }); setPickedRound(0); setPhoneMode('open');
   };
+  // A round link (a round chip, or a shared #/run/<slug>?round=<stage>-<n>) shows that stage, opens the round if it was
+  // folded and scrolls to it once it is drawn; the route stays the same, so nothing reloads.
+  const goToRound = (stage: string, round: number) => {
+    if (stage !== shownKey) setPicked({ key: stage, at: followedKey });
+    setPickedRound(round); setPhoneMode('open');
+    setFoldedRounds(f => foldAll(f, [roundFoldKey(slug, stage, round)], false));
+    scrollToRound.current = roundSectionId(stage, round);
+  };
+  const goToRoundRef = useRef(goToRound);
+  goToRoundRef.current = goToRound;
+  useEffect(() => {
+    const follow = () => { const r = roundFromHash(location.hash); if (r) goToRoundRef.current(r.stage, r.round); };
+    follow();
+    addEventListener('hashchange', follow);
+    return () => removeEventListener('hashchange', follow);
+  }, [slug]);
+  useEffect(() => {
+    const id = scrollToRound.current;
+    const el = id && document.getElementById(id);
+    if (!el) return;
+    scrollToRound.current = '';
+    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
   const openOutput = () => {
     const output = document.getElementById('run-output');
     if (!output) return;
@@ -996,7 +1020,7 @@ export function Run({ slug }: { slug: string }) {
                  <div class="pane-steps">
                   <h3 class="eyebrow">{grouped?.perRound.some(items => items.length) ? 'Rounds and attempts · newest last' : <>{st === 'pending' ? 'Steps · not started' : `Steps · round ${roundNo}`}{round?.started ? ` · started ${round.started.slice(11, 16)}` : ''}</>}</h3>
                   {waits.length > 0 && <p class="small muted pane-waits">Starts after {waits.join(' and ')}</p>}
-                  <RoundChips count={rounds.length} picked={roundNo} onPick={setPickedRound} />
+                  <RoundChips count={rounds.length} picked={roundNo} href={n => roundHash(slug, s.key, n)} onPick={n => goToRound(s.key, n)} />
                   {rounds.length === 0 && <StepList state={latest ? st : 'done'} plan={plan} updated={v.updated} />}
                   {rounds.length === 0 && wayOnBlock(s.key)}
                   <div class="round-list round-rail">
@@ -1023,16 +1047,20 @@ export function Run({ slug }: { slug: string }) {
                      const folded = foldedRounds.has(foldKey);
                      const fold = roundFoldView(folded, idx + 1);
                      const bodyId = `round-body-${s.key}-${idx + 1}`;
+                     const allKeys = idx === 0 && rounds.length > 1 ? rounds.map((_, i) => roundFoldKey(slug, s.key, i + 1)) : [];
+                     const all = allKeys.length ? foldAllView(foldedRounds, allKeys) : null;
                      return (
                        <div class="round-entry" key={`${idx}-${r.started}`}>
                          {answered && <p class="round-answered small">{answered}</p>}
-                         <section class={`round-section ${idx + 1 === roundNo ? 'round-current' : ''}`} aria-label={`Round ${idx + 1}`}>
+                         <section id={roundSectionId(s.key, idx + 1)} class={`round-section ${idx + 1 === roundNo ? 'round-current' : ''}`} aria-label={`Round ${idx + 1}`}>
                            <h4 class="round-heading">
                              <span class={`round-node ${live ? 'round-node-live' : 'round-node-done'}`} aria-hidden="true" />
                              <span>Round {idx + 1}{live && ' · running'}</span>
                              {meta && <span class="round-meta muted">{meta}</span>}
                              <button class="round-fold" type="button" aria-expanded={!folded} aria-controls={bodyId} aria-label={fold.label} title={fold.label}
                                onClick={() => setFoldedRounds(f => toggleRoundFold(f, foldKey))}>{fold.arrow}</button>
+                             {all && <button class="btn btn-xs round-fold-all" type="button" data-sdlc="rounds-fold-all" title={`${all.label} rounds`}
+                               onClick={() => setFoldedRounds(f => foldAll(f, allKeys, all.fold))}>{all.label}</button>}
                              {money && <span class="round-money small">{money}</span>}
                              {start && <span class={`round-start round-start-chip ${roundStartTone(r, rounds[idx - 1])}`}>{start}</span>}
                            </h4>

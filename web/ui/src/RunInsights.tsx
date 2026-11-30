@@ -425,12 +425,13 @@ export function BackBar({ text, back, onBack }: { text: string; back: string; on
 }
 
 /** Round chips: "Round 1" to "Round N" for a stage that ran more than once, the picked one inverted. */
-export function RoundChips({ count, picked, onPick }: { count: number; picked: number; onPick(n: number): void }) {
+/** The round chips: each links to its round in the list below (a hash link, so the page does not reload). */
+export function RoundChips({ count, picked, href, onPick }: { count: number; picked: number; href(n: number): string; onPick(n: number): void }) {
   if (count < 2) return null;
   return (
     <div class="rchips" role="group" aria-label="Rounds">
       {Array.from({ length: count }, (_, i) => i + 1).map(n => (
-        <button type="button" class={`rchip ${n === picked ? 'rchip-on' : ''}`} aria-pressed={n === picked} onClick={() => onPick(n)}>Round {n}</button>
+        <a class={`rchip ${n === picked ? 'rchip-on' : ''}`} href={href(n)} aria-current={n === picked ? 'true' : undefined} onClick={() => onPick(n)}>Round {n}</a>
       ))}
     </div>
   );

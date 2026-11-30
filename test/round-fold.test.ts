@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { roundFoldKey, roundFoldView, toggleRoundFold } from '../web/ui/src/roundFold.js';
+import { foldAll, foldAllView, roundFoldKey, roundFoldView, roundFromHash, roundHash, roundSectionId, toggleRoundFold } from '../web/ui/src/roundFold.js';
 
 describe('folding a round in the rounds timeline', () => {
   it('shows a down arrow while the steps show and a right arrow once they are hidden', () => {
@@ -25,5 +25,26 @@ describe('folding a round in the rounds timeline', () => {
       roundFoldKey('run-a', 'review', 1), roundFoldKey('run-b', 'implement', 1),
     ]);
     expect(keys.size).toBe(4);
+  });
+});
+
+describe('collapse all and round links', () => {
+  const keys = [1, 2, 3].map(n => roundFoldKey('run-a', 'implement', n));
+  it('collapses every round of the stage, then offers to expand them all, leaving other stages alone', () => {
+    const other = roundFoldKey('run-a', 'plan', 1);
+    expect(foldAllView(new Set([keys[0]]), keys)).toEqual({ fold: true, label: 'Collapse all' });
+    const all = foldAll(new Set([other]), keys, true);
+    expect([...all].sort()).toEqual([...keys, other].sort());
+    expect(foldAllView(all, keys)).toEqual({ fold: false, label: 'Expand all' });
+    expect([...foldAll(all, keys, false)]).toEqual([other]);
+  });
+  it('links a round under the run route, and reads it back; anything else names no round', () => {
+    expect(roundHash('fix-loop', 'implement', 14)).toBe('#/run/fix-loop?round=implement-14');
+    expect(roundFromHash('#/run/fix-loop?round=implement-14')).toEqual({ stage: 'implement', round: 14 });
+    expect(roundFromHash('#/run/fix-loop?round=red-tests-2')).toEqual({ stage: 'red-tests', round: 2 });
+    expect(roundFromHash('#/run/fix-loop')).toBeNull();
+    expect(roundFromHash('#/run/fix-loop?round=implement-0')).toBeNull();
+    expect(roundFromHash('#/run/fix-loop?round=<b>-1')).toBeNull();
+    expect(roundSectionId('implement', 3)).toBe('round-implement-3');
   });
 });
