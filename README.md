@@ -268,4 +268,24 @@ npm run build
 
 To follow work on several branches at once, see [docs/watching.md](docs/watching.md).
 
+### Working on the web app
+
+- `npm run dev` serves the UI through Vite with hot reload, so a UI-only edit needs no
+  restart. `npm run dev:server` and `npm run dev:ui` run the two halves apart.
+- Without the dev servers, rebuild only what changed. `npm run build:ui` rebuilds the UI
+  bundle; the running UI server serves it on the next page reload. `npm run build:server`
+  rebuilds the pipeline and the UI server; restart the server after it.
+- Run a long-lived UI server detached and restart it by its pid, so that stopping it never
+  takes a run down with it:
+
+  ```bash
+  nohup node dist/bin.js ui --port 4510 --no-open > ui-4510.log 2>&1 < /dev/null &
+  echo $! > ui-4510.pid
+  kill "$(cat ui-4510.pid)"   # stops the server only
+  ```
+
+  Each run's supervisor is detached from the server, so `kill <pid>` leaves runs going.
+  A tool that stops the server's whole process tree (an agent's task stop, for one) kills
+  the runs it started as well.
+
 MIT licensed.
