@@ -139,6 +139,8 @@
     roundError: '.round-error',
     roundAnswered: '.round-answered',
     roundFold: '.round-fold',
+    roundChip: '.rchip',
+    roundFoldAll: '[data-sdlc="rounds-fold-all"]',
     roundBody: '.round-body',
     // implement attempts
     attemptRow: '.attempt-row',
@@ -490,6 +492,22 @@
     if (!entry) throw new Error(`sdlcUI.toggleRound: no round ${n}`);
     const button = $(SELECTORS.roundFold, entry);
     if (!button) throw new Error(`sdlcUI.toggleRound: round ${n} has no fold arrow`);
+    button.click();
+    await sleep(50);
+    return rounds();
+  }
+  /** Follows the Round <n> chip of the open stage (a hash link: no reload); returns the rounds once it has scrolled. */
+  async function goToRound(n) {
+    const chip = $$(SELECTORS.roundChip).find(a => text(a) === `Round ${n}`);
+    if (!chip) throw new Error(`sdlcUI.goToRound: no Round ${n} chip`);
+    chip.click();
+    await sleep(400);
+    return { hash: location.hash, rounds: rounds() };
+  }
+  /** Clicks Collapse all / Expand all beside round 1's arrow; returns the rounds. */
+  async function foldAllRounds() {
+    const button = $(SELECTORS.roundFoldAll);
+    if (!button) throw new Error('sdlcUI.foldAllRounds: no Collapse all button (fewer than two rounds?)');
     button.click();
     await sleep(50);
     return rounds();
@@ -964,7 +982,7 @@
     board, boardShow, boardFilter, pick, rowAction,
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
-    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, acceptSuggestion, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, statusTrail, stepLinks, runDetails, openMenu, openDoc, closeDialog,
+    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, goToRound, foldAllRounds, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, acceptSuggestion, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, statusTrail, stepLinks, runDetails, openMenu, openDoc, closeDialog,
     permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting, retryNow,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,
