@@ -281,7 +281,7 @@ describe('resolveConflicts: code conflicts', () => {
       },
       verify: async () => true,
     }));
-    expect(steps).toEqual(['prepare', 'rebase', 'resolve', 'push']);
+    expect(steps).toEqual(['save-recovery-point', 'rebase-onto-base', 'resolve-conflicts', 'push-with-lease']);
   });
 
   test('a safe resolution is verified, pushed with the lease, and explained per file', async () => {
