@@ -3,6 +3,7 @@
 // scroll a stage into view by itself. Pure, so the decisions are tested without a browser; RunInsights.tsx draws them.
 import type { AttemptRound, CiState, RoundCause, RoundNext, RoundStartedBy, StageRound, StageSpan, StepSpan } from './api.js';
 import { costText, durationText, spanSeconds, tokensText, type CostMode, type TileState } from './insights.js';
+import { stepText } from 'ai-sdlc-helper/steps';
 
 export interface PaneStage { key: string; name: string; state: TileState }
 
@@ -237,9 +238,11 @@ export function fixLoopBadge(rounds: readonly StageRound[], reviewRounds: readon
 /** Why an attempt went back to Implementing, only from the gate result or the recorded error's first line. */
 export function backToImplementText(attempt: AttemptRound, steps: readonly StepSpan[] = []): string {
   const failing = attempt.gate?.failing ?? [];
-  const unitTests = steps.some(step => step.key === 'tests');
+  // The last test run named the failing tests: the red tests (full suite in CI), else the unit tests or the full suite.
+  const run = [...steps].reverse().find(step => step.id === 'run-red-tests' || step.id === 'run-unit-tests' || step.id === 'run-full-suite-locally');
+  const kind = run ? (run.id === 'run-red-tests' ? 'red ' : 'unit ') : '';
   const reason = failing.length
-    ? `${failing.length} ${unitTests ? 'unit ' : ''}test${failing.length === 1 ? '' : 's'} ${unitTests ? 'failed' : 'failing'}`
+    ? `${failing.length} ${kind}test${failing.length === 1 ? '' : 's'} ${run ? 'failed' : 'failing'}`
     : (attempt.error || '').split('\n').map(l => l.trim()).find(Boolean) || '';
   return reason ? `↩ Back to Implementing: ${reason}` : '';
 }
@@ -474,13 +477,24 @@ export function answeredBetween(prev: StageRound | undefined, next: StageRound |
   return `You answered${questions && questions > 0 ? ` ${questions}` : ''} · ${mm}:${ss}`;
 }
 
+/** The step that starts an attempt: a stage's main agent (not a check of the agent, a panel or an audit). */
+const ATTEMPT_START: ReadonlySet<string> = new Set(['write-spec', 'write-plan', 'write-red-tests', 'implement', 'repair-tests', 'review-code', 'resolve-conflicts']);
+
+/** The steps an Implement attempt runs after its agent; a stage's other steps come before its first attempt. */
+const ATTEMPT_STEPS: ReadonlySet<string> = new Set([
+  'implement', 'check-tests-unchanged', 'run-red-tests', 'run-unit-tests', 'run-lint', 'run-integration-tests', 'run-full-suite-in-ci', 'resolve-pr-conflicts', 'run-full-suite-locally',
+]);
+
+/** The test runs whose failures an attempt's gate counts. */
+const TEST_STEPS: ReadonlySet<string> = new Set(['run-red-tests', 'run-unit-tests', 'run-full-suite-locally', 'run-full-suite-in-ci']);
+
 /** An agent step starts an attempt. Older timelines can lack either side of the pairing. */
 export function attemptSteps(round: StageRound, attemptsOfRound: readonly AttemptRound[]) {
   const before: StepSpan[] = [];
   const perAttempt: StepSpan[][] = [];
   let current = before;
   for (const step of round.steps) {
-    if (step.key === 'agent') {
+    if (ATTEMPT_START.has(step.id)) {
       current = [];
       perAttempt.push(current);
     }
@@ -489,21 +503,13 @@ export function attemptSteps(round: StageRound, attemptsOfRound: readonly Attemp
   return perAttempt.length === attemptsOfRound.length ? { before, perAttempt } : null;
 }
 
-const attemptLabels: Record<string, string> = {
-  agent: 'Implementing', guard: 'Tests unchanged', tests: 'Unit tests', lint: 'Lint', integration: 'Integration tests',
-};
-
-// The API sends the plan as display labels, while recorded spans also carry a key.
-const plannedAttemptKeys: Record<string, string> = {
-  Implementing: 'agent', 'Checking the tests were not changed': 'guard', 'Running the unit tests': 'tests',
-  'Running lint': 'lint', 'Running the integration tests': 'integration',
-};
-
+/** The plan's step ids that come before the first attempt. */
 export function beforeAttemptPlan(plan: readonly string[] = []) {
-  return plan.filter(label => !plannedAttemptKeys[label]);
+  return plan.filter(id => !ATTEMPT_STEPS.has(id));
 }
 
-type AttemptPill = { label: string; state: 'ok' | 'bad' | 'live' | 'todo' | 'cut'; time: string; tokens?: number };
+/** A pill of an attempt row: `id` names the step, so the screen can link the word "CI" in its label. */
+type AttemptPill = { id: string; label: string; state: 'ok' | 'bad' | 'live' | 'todo' | 'cut'; time: string; tokens?: number };
 
 function elapsedClock(seconds: number | null) {
   if (seconds === null) return '';
@@ -532,31 +538,33 @@ export function attemptPills(steps: readonly StepSpan[], attempt: AttemptRound, 
   const running = attemptRunning(attempt, steps, isLast, roundState);
   const failing = attempt.gate?.failing.length ?? 0;
   const failedKey = attempt.exitCode ? 'agent' : failing ? 'tests' : '';
-  const failedIndex = steps.map(step => step.key).lastIndexOf(failedKey);
+  const ids = steps.map(step => step.id);
+  const lastOf = (set: ReadonlySet<string>) => ids.reduce((found, id, i) => (set.has(id) ? i : found), -1);
+  const failedIndex = failedKey === 'agent' ? lastOf(ATTEMPT_START) : failedKey === 'tests' ? lastOf(TEST_STEPS) : -1;
   const pills = steps.map((step, index): AttemptPill => {
     const last = index === steps.length - 1 && isLast;
     const cut = last && (roundState === 'paused' || roundState === 'failed') && (!step.ended || step.ended === end);
     let state: AttemptPill['state'] = 'ok';
-    if (index === failedIndex) state = 'bad';
+    if (index === failedIndex || step.failed) state = 'bad';
     else if (cut) state = 'cut';
     else if (!failedKey && attempt.error && index === steps.length - 1) state = 'bad';
     else if (running && last && !step.ended) state = 'live';
     const seconds = spanSeconds(step.started, step.ended ?? (last ? end ?? null : null), state === 'live' ? now : NaN);
-    const label = attemptLabels[step.key] ?? step.label;
+    const label = step.failed ? `${stepText(step, 'short')} · ${step.failed}` : stepText(step, 'short');
     const time = state === 'cut' ? (seconds === null ? 'stopped' : `stopped at ${elapsedClock(seconds)}`)
       : state === 'live' ? elapsedClock(seconds) : durationText(seconds);
-    const failedTests = state === 'bad' && step.key === 'tests' && failing > 0;
+    const failedTests = state === 'bad' && TEST_STEPS.has(step.id) && failing > 0;
     return {
-      label: failedTests ? `${label} · ${failing} failing` : label, state,
+      id: step.id, label: failedTests ? `${label} · ${failing} failing` : label, state,
       time: failedTests ? '' : time,
-      ...(step.key === 'agent' && attempt.tokens != null ? { tokens: attempt.tokens } : {}),
+      ...(ATTEMPT_START.has(step.id) && attempt.tokens != null ? { tokens: attempt.tokens } : {}),
     };
   });
   if (running && steps.length) {
-    const planned = plan.map(label => plannedAttemptKeys[label]).filter(Boolean);
-    const furthest = Math.max(...steps.map(step => planned.indexOf(step.key)));
-    for (const key of planned.slice(furthest + 1)) {
-      pills.push({ label: attemptLabels[key], state: 'todo', time: '' });
+    const planned = plan.filter(id => ATTEMPT_STEPS.has(id));
+    const furthest = Math.max(...steps.map(step => planned.indexOf(step.id)));
+    for (const id of planned.slice(furthest + 1)) {
+      pills.push({ id, label: stepText({ id }, 'short'), state: 'todo', time: '' });
     }
   }
   return pills;
@@ -589,14 +597,15 @@ export function stepPills(round: StageRound | undefined, state: TileState, plan:
     const seconds = spanSeconds(step.started, end, live ? now : Date.parse(updated));
     const time = durationText(seconds);
     return {
-      label: step.label,
-      state: cut ? 'cut' : live ? 'open' : 'done',
+      id: step.id,
+      label: step.failed ? `${stepText(step)} · ${step.failed}` : stepText(step),
+      state: cut ? 'cut' : live ? 'open' : step.failed ? 'bad' : 'done',
       time: cut ? (seconds === null ? 'failed' : `failed at ${time}`) : time,
     };
   });
   // A stage can skip optional steps or retry a step. Only preview steps beyond its furthest recorded one.
-  const lastPlanned = steps.reduce((last, step) => Math.max(last, plan.indexOf(step.label)), -1);
-  return recorded.concat(plan.slice(lastPlanned + 1).map(label => ({ label, state: 'plan', time: '' })));
+  const lastPlanned = steps.reduce((last, step) => Math.max(last, plan.indexOf(step.id)), -1);
+  return recorded.concat(plan.slice(lastPlanned + 1).map(id => ({ id, label: stepText({ id }), state: 'plan', time: '' })));
 }
 
 /** The round on view: the one picked (1-based) when it exists, else the latest. */

@@ -18,6 +18,8 @@ const pc = vi.hoisted(() => ({ ensure: vi.fn(async (_ctx: { branch: string }, _o
 vi.mock('../../src/pipeline/push-check.js', () => ({ ensurePushable: pc.ensure, pushCheckSkipped: (env: NodeJS.ProcessEnv) => ['0', 'no', 'off'].includes(String(env.SDLC_PUSH_CHECK ?? '')) }));
 vi.mock('../../src/pipeline/agent.js', async importOriginal => ({ ...await importOriginal<typeof import('../../src/pipeline/agent.js')>(), runAgent: vi.fn(async () => {}), checkAgent: vi.fn(async () => {}), checkStageAgent: vi.fn(async () => {}), runAudit: vi.fn(), stageFlags: vi.fn(() => ({ model: 'fixture-model', effort: 'high' })) }));
 vi.mock('../../src/pipeline/deps.js', () => ({ installDeps: vi.fn() }));
+const rc = vi.hoisted(() => ({ stage: vi.fn(async () => 'pushed') }));
+vi.mock('../../src/pipeline/resolve-conflicts.js', async importOriginal => ({ ...await importOriginal<typeof import('../../src/pipeline/resolve-conflicts.js')>(), resolveConflictsStage: rc.stage, conflictingFiles: vi.fn(() => ['src/feature.ts', 'README.md']) }));
 vi.mock('../../src/changes/index.js', async importOriginal => ({ ...await importOriginal<typeof import('../../src/changes/index.js')>(), mark: vi.fn(), changed: vi.fn() }));
 vi.mock('../../src/pipeline/gates.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/pipeline/gates.js')>(),
@@ -255,6 +257,47 @@ describe('CI stage orchestration (spec 4, 7, 9)', () => {
     expect(ctx).toMatchObject({ ciAvailable: false, ciFallbackReason: 'no workflow' });
     expect(successCheck).toHaveBeenCalledTimes(2);
     expect(runAgent).toHaveBeenCalledTimes(1);
+  });
+  it('S10b a PR that conflicts with its base runs Resolve conflicts inline as an Implement step, then waits for CI again', async () => {
+    const ctx = context();
+    const steps: Array<[string, string]> = [];
+    Object.assign(ctx.status, { beginStep: (id: string, detail = '') => { steps.push([id, detail]); }, ci: { pr: 'https://github.com/acme/repo/pull/12' } });
+    Object.assign(ctx.git, { runTimeout: vi.fn(() => '') });
+    ci.wait
+      .mockResolvedValueOnce({ status: 'unavailable', reason: 'conflicts with the base branch', sideEffects: [], nonBlocking: [], testFiles: [] })
+      .mockResolvedValueOnce({ status: 'green', sideEffects: [], nonBlocking: [], testFiles: [] });
+    expect(await implementStage(cast(ctx))).toBe(true);
+    expect(rc.stage).toHaveBeenCalledTimes(1);
+    expect(rc.stage).toHaveBeenCalledWith(ctx, { inline: { resume: 'implement', caller: 'Implement' } });
+    expect(ci.wait).toHaveBeenCalledTimes(2);
+    expect(runAgent).toHaveBeenCalledTimes(1);
+    expect(steps).toContainEqual(['resolve-pr-conflicts', '#12']);
+    expect(ctx.out.mock.calls.flat().join('\n')).toContain('PR #12 conflicts with release in 2 files: src/feature.ts, README.md. Resolve conflicts runs now');
+    expect(ctx).not.toMatchObject({ ciFallbackReason: expect.anything() });
+  });
+  it('S10d CI that does not start after Resolve conflicts runs the full suite locally, even when CI answered before', async () => {
+    const ctx = context();
+    Object.assign(ctx.status, { ci: { pr: 'https://github.com/acme/repo/pull/12' } });
+    Object.assign(ctx.git, { runTimeout: vi.fn(() => '') });
+    ctx.ciLastResult = { status: 'red', sideEffects: [], nonBlocking: [], testFiles: [] } as typeof ctx.ciLastResult;
+    ci.wait
+      .mockResolvedValueOnce({ status: 'unavailable', reason: 'conflicts with the base branch', sideEffects: [], nonBlocking: [], testFiles: [] })
+      .mockResolvedValueOnce({ status: 'unavailable', reason: 'no workflow', sideEffects: [], nonBlocking: [], testFiles: [] });
+    expect(await implementStage(cast(ctx))).toBe(true);
+    expect(rc.stage).toHaveBeenCalledTimes(1);
+    expect(ctx).toMatchObject({ ciAvailable: false, ciFallbackReason: expect.stringContaining('CI did not start') });
+    expect(successCheck).toHaveBeenLastCalledWith(ctx, { testList: true, testsStep: 'run-full-suite-locally' });
+  });
+  it('S10c a PR that still conflicts after Resolve conflicts pauses Implement, without the local fallback', async () => {
+    const ctx = context();
+    ci.wait.mockResolvedValue({ status: 'unavailable', reason: 'conflicts with the base branch', sideEffects: [], nonBlocking: [], testFiles: [] });
+    await expect(implementStage(cast(ctx))).rejects.toMatchObject({ code: 2 });
+    expect(rc.stage).toHaveBeenCalledTimes(1);
+    expect(ci.wait).toHaveBeenCalledTimes(2);
+    const output = ctx.out.mock.calls.flat().join('\n');
+    expect(output).toContain('still conflicts with release after Resolve conflicts');
+    expect(output).toContain('resume with FROM=implement');
+    expect(successCheck).toHaveBeenCalledTimes(1);
   });
   it('S11 Finalise readies the existing draft when createPr is on', async () => {
     const ctx = context(); ctx.env = { SDLC_CREATE_PR: '1' } as typeof ctx.env;

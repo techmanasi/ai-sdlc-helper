@@ -3,7 +3,7 @@
 // The shapes are repeated here, not imported from api.ts: the test project reads this file too, and it resolves
 // imports differently. They match the Timeline types there field for field.
 export interface UsageTotals { rounds: number; durationSec: number; turns: number; tokens: number; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number | null; estimatedUsd?: number; unpriced?: number }
-export interface StageSpan { stage: string; started: string; ended: string | null; passes: number; steps: Array<{ key: string; label: string; started: string; ended: string | null }>; usage: UsageTotals }
+export interface StageSpan { stage: string; started: string; ended: string | null; passes: number; steps: Array<{ id: string; detail?: string; label?: string; started: string; ended: string | null; failed?: string }>; usage: UsageTotals }
 export interface LockView { sha: string; origRedSha: string; at: string; source: 'red-tests' | 'test-repair'; tests: number | null; files: number | null; relocks: number; guards: Array<{ at: string; stage: string; restored: string[] }> }
 export interface LockOpen { at: string; reason: 'retry' | 'review-findings' | 'test-repair'; sha: string }
 /** What `guarantees` reads of a run. */

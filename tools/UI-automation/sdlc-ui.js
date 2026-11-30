@@ -94,6 +94,8 @@
     railGear: '.rail2-gear .dropdown-btn',
     statusTrail: '.stepbar-trail > span',
     statusPosition: '.stepbar-row .small',
+    stepCiLink: '[data-sdlc="step-ci-link"]',
+    stepPrLink: '[data-sdlc="step-pr-link"]',
     costModeButton: '.cost-modes .seg',
     tileLock: '.tile-lock',
     tileRound: '.tile-round',
@@ -761,6 +763,11 @@
     const parts = $$(SELECTORS.statusTrail).map(text);
     return parts.length ? { parts, position: text($(SELECTORS.statusPosition)) } : null;
   }
+  /** The links in step words (the status line and the step pills): [{ to: 'ci' | 'pr', where, text, href }]. */
+  function stepLinks() {
+    const read = to => a => ({ to, where: a.closest('.stepbar') ? 'status' : 'pill', text: text(a), href: a.getAttribute('href') || '' });
+    return [...$$(SELECTORS.stepCiLink).map(read('ci')), ...$$(SELECTORS.stepPrLink).map(read('pr'))];
+  }
   /** Opens a file from the Documents panel (or any button "Open <file>") and returns its text once shown. */
   async function openDoc(name) {
     click(name, panel('Documents') || main());
@@ -945,7 +952,7 @@
     board, boardShow, boardFilter, pick, rowAction,
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
-    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, statusTrail, runDetails, openMenu, openDoc, closeDialog,
+    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, statusTrail, stepLinks, runDetails, openMenu, openDoc, closeDialog,
     permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,

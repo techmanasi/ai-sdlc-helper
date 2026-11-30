@@ -22,6 +22,8 @@ import { handoffBlocks, noteError, noteToSend } from './handoff';
 import { isMarkdownPath } from './markdown';
 import { addEnvKey, quickKeys, reviewLimitOptions, setEnvValue } from './env';
 import { usePoll } from './usePoll';
+import { StepLinks, StepText } from './StepText';
+import { ciChecksUrl, prUrl } from './stepWords';
 import { useSyncLabel } from './useSyncLabel';
 import { useStream } from './useStream';
 import { applyRunEvent } from './stream';
@@ -33,7 +35,7 @@ import { buildDocTree, defaultDirOpen, isStageDirOpen, recordStageDir, type DocT
 function StepBar({ v }: { v: RunView }) {
   const b = stepBanner(v);
   const stageKey = STAGES.find(s => s.name === v.stage)?.key || '';
-  const trail = b ? stepTrail({ stage: b.stage, step: b.label, stepKey: v.step?.key, record: v.models?.[stageKey], model: v.model }) : [];
+  const trail = b ? stepTrail({ stage: b.stage, step: b.label, stepId: b.id, record: v.models?.[stageKey], model: v.model }) : [];
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!b) return undefined;
@@ -45,7 +47,7 @@ function StepBar({ v }: { v: RunView }) {
     <div class="stepbar" role="status" aria-live="polite">
       <div class="stepbar-row">
         <Spinner />
-        <span class="stepbar-trail">{trail.map((part, i) => <span key={i} class={i === 1 ? 'stepbar-step' : 'stepbar-part'}>{part}</span>)}</span>
+        <span class="stepbar-trail">{trail.map((part, i) => <span key={i} class={i === 1 ? 'stepbar-step' : 'stepbar-part'}>{i === 1 ? <StepText id={b.id} text={part} /> : part}</span>)}</span>
         <span class="small muted">{b.position}{elapsedText(b.started, now) ? ` · ${elapsedText(b.started, now)}` : ''}</span>
       </div>
       <div class="stepbar-track" aria-hidden="true"><div class="stepbar-fill" style={{ width: `${b.percent}%` }} /></div>
@@ -884,6 +886,7 @@ export function Run({ slug }: { slug: string }) {
       </div>
 
       <Panel title="Stages" extra={<span class="small muted">Pick a stage to see its steps and set its agent, model and effort (they apply when the run starts or resumes)</span>}>
+        <StepLinks.Provider value={{ ci: ciChecksUrl(v.ci), pr: prUrl(v.ci?.pr ?? v.pr) }}>
         <StageRail
           status={<StepBar v={v} />} stages={railStages} timeline={v.timeline} step={v.state === 'running' ? v.step : undefined} attempts={implementAttempts} attemptMax={attemptMax} reviewRounds={v.reviewRounds} locked={!!lock} lockOpen={lockOpen}
           shown={shownKey} followed={followedKey} pr={prBadge(v)} phone={phone} phoneOpen={phoneIsOpen} onSelect={pickStage}
@@ -1060,6 +1063,7 @@ export function Run({ slug }: { slug: string }) {
               );
           }}
         />
+        </StepLinks.Provider>
       </Panel>
 
       <div class="split">

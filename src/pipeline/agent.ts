@@ -497,7 +497,7 @@ export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
 /** The 'agent-check' step at the start of a stage that runs an agent (see checkAgent). */
 export async function checkStageAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
   if (ctx.env.SDLC_AGENT_CHECK === 'off') return;
-  ctx.status?.beginStep?.('agent-check');
+  ctx.status?.beginStep?.('check-agent');
   await checkAgent(ctx, stage);
 }
 

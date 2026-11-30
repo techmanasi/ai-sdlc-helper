@@ -9,23 +9,49 @@ describe('runTimeline', () => {
   test('a step ends when the next step starts, a stage when the next stage starts, and the last stays open', () => {
     const tl = runTimeline([
       { kind: 'stage', at: t(0), stage: 'Spec' },
-      { kind: 'step', at: t(1), stage: 'Spec', key: 'a', label: 'A' },
-      { kind: 'step', at: t(3), stage: 'Spec', key: 'b', label: 'B' },
+      { kind: 'step', at: t(1), stage: 'Spec', id: 'a' },
+      { kind: 'step', at: t(3), stage: 'Spec', id: 'b' },
       { kind: 'stage', at: t(5), stage: 'Plan' },
-      { kind: 'step', at: t(6), stage: 'Plan', key: 'c', label: 'C' },
+      { kind: 'step', at: t(6), stage: 'Plan', id: 'c' },
     ]);
     expect(tl.stages.map(s => s.stage)).toEqual(['Spec', 'Plan']);
     expect(tl.stages[0]).toMatchObject({ started: t(0), ended: t(5), passes: 1 });
-    expect(tl.stages[0].steps).toEqual([{ key: 'a', label: 'A', started: t(1), ended: t(3) }, { key: 'b', label: 'B', started: t(3), ended: t(5) }]);
+    expect(tl.stages[0].steps).toEqual([{ id: 'a', started: t(1), ended: t(3) }, { id: 'b', started: t(3), ended: t(5) }]);
     expect(tl.stages[1].ended).toBeNull();
     expect(tl.stages[1].steps[0].ended).toBeNull();
     expect(tl.lock).toBeNull();
   });
 
+  test('a row from before the step ids is read by its stage key, with any detail split off its label', () => {
+    const tl = runTimeline([
+      { kind: 'stage', at: t(0), stage: 'Resolve conflicts' },
+      { kind: 'step', at: t(1), stage: 'Resolve conflicts', key: 'push', label: 'Pushing with the lease: 3 commits' },
+      { kind: 'step', at: t(2), stage: 'Resolve conflicts', key: 'gone', label: 'A step since removed' },
+    ]);
+    expect(tl.stages[0].steps).toEqual([
+      { id: 'push-with-lease', detail: '3 commits', started: t(1), ended: t(2) },
+      { id: 'gone', label: 'A step since removed', started: t(2), ended: null },
+    ]);
+  });
+
+  test('a step-end row marks the last span of that step failed, with why', () => {
+    const tl = runTimeline([
+      { kind: 'stage', at: t(0), stage: 'Implement' },
+      { kind: 'step', at: t(1), stage: 'Implement', id: 'run-full-suite-in-ci' },
+      { kind: 'step-end', at: t(2), stage: 'Implement', id: 'run-full-suite-in-ci', failed: 'could not run: no workflow' },
+      { kind: 'step', at: t(2), stage: 'Implement', id: 'run-full-suite-locally' },
+      { kind: 'step-end', at: t(3), stage: 'Implement', id: 'no-such-step', failed: 'ignored' },
+    ]);
+    expect(tl.stages[0].steps).toEqual([
+      { id: 'run-full-suite-in-ci', started: t(1), ended: t(2), failed: 'could not run: no workflow' },
+      { id: 'run-full-suite-locally', started: t(2), ended: null },
+    ]);
+  });
+
   test('an end row closes the open stage and step', () => {
     const tl = runTimeline([
       { kind: 'stage', at: t(0), stage: 'Review' },
-      { kind: 'step', at: t(1), stage: 'Review', key: 'agent', label: 'x' },
+      { kind: 'step', at: t(1), stage: 'Review', id: 'agent' },
       { kind: 'end', at: t(9), state: 'done', stage: 'Review' },
     ]);
     expect(tl.stages[0].ended).toBe(t(9));
@@ -35,37 +61,37 @@ describe('runTimeline', () => {
   test('two passes of one stage: one entry, the latest steps, usage of both', () => {
     const tl = runTimeline([
       { kind: 'stage', at: t(0), stage: 'Implement' },
-      { kind: 'step', at: t(1), stage: 'Implement', key: 'old', label: 'Old' },
+      { kind: 'step', at: t(1), stage: 'Implement', id: 'old' },
       round('implement', 2, { usage: usage(0.5) }),
       { kind: 'stage', at: t(10), stage: 'Test repair' },
       { kind: 'stage', at: t(20), stage: 'Implement' },
-      { kind: 'step', at: t(21), stage: 'Implement', key: 'new', label: 'New' },
+      { kind: 'step', at: t(21), stage: 'Implement', id: 'new' },
       round('implement', 22, { usage: usage(0.25) }),
     ]);
     expect(tl.stages.map(s => s.stage)).toEqual(['Implement', 'Test repair']);
     const impl = tl.stages[0];
     expect(impl.passes).toBe(2);
-    expect(impl.steps.map(s => s.key)).toEqual(['new']);
+    expect(impl.steps.map(s => s.id)).toEqual(['new']);
     expect(impl.usage).toMatchObject({ rounds: 2, tokens: 30, input: 20, output: 10, cacheRead: 200, cacheWrite: 14, costUsd: 0.75, durationSec: 4, turns: 2 });
   });
 
   test('every pass of a stage is kept as a round with its own steps and times; the latest round holds the open step', () => {
     const tl = runTimeline([
       { kind: 'stage', at: t(0), stage: 'Implement' },
-      { kind: 'step', at: t(1), stage: 'Implement', key: 'old', label: 'Old' },
+      { kind: 'step', at: t(1), stage: 'Implement', id: 'old' },
       { kind: 'stage', at: t(10), stage: 'Test repair' },
       { kind: 'stage', at: t(20), stage: 'Implement' },
-      { kind: 'step', at: t(21), stage: 'Implement', key: 'new', label: 'New' },
+      { kind: 'step', at: t(21), stage: 'Implement', id: 'new' },
     ]);
     const impl = tl.stages[0];
-    expect(impl.rounds.map(r => ({ started: r.started, ended: r.ended, steps: r.steps.map(x => x.key) })))
+    expect(impl.rounds.map(r => ({ started: r.started, ended: r.ended, steps: r.steps.map(x => x.id) })))
       .toEqual([{ started: t(0), ended: t(10), steps: ['old'] }, { started: t(20), ended: null, steps: ['new'] }]);
     expect(impl.steps).toBe(impl.rounds[1].steps);
     expect(tl.stages[1].rounds).toHaveLength(1);
   });
 
   test('a file with no stage rows has no rounds', () => {
-    expect(runTimeline([{ kind: 'step', at: t(1), stage: 'Spec', key: 'a', label: 'A' }]).stages[0].rounds).toEqual([]);
+    expect(runTimeline([{ kind: 'step', at: t(1), stage: 'Spec', id: 'a' }]).stages[0].rounds).toEqual([]);
   });
 
   test('cost is null when no round reported one, and totals sum over stages', () => {

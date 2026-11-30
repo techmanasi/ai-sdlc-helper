@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import { Status } from '../src/pipeline/status.js';
+import type { StepId } from '../src/pipeline/steps.js';
 import { answerQuestions } from '../src/runs/view.js';
 import { DOCS, LOG, SLUG, fixture, git, pipeline, read, statusOf, type Fixture } from './pipeline-fixture.js';
 import { tmp, write } from './helpers.js';
@@ -110,7 +111,7 @@ printf 'FILE: src/existing.mjs :: kept both comments\\nVERDICT: DOUBT\\nDOUBT: o
     test('the review step tells how far the panel is, and names the judge only when the reviewers disagree', async () => {
       const seen: string[] = [];
       const orig = Status.prototype.beginStep;
-      vi.spyOn(Status.prototype, 'beginStep').mockImplementation(function (this: Status, key: string, detail = '') { if (key === 'review') seen.push(detail); orig.call(this, key, detail); });
+      vi.spyOn(Status.prototype, 'beginStep').mockImplementation(function (this: Status, id: StepId, detail = '') { if (id === 'review-resolution') seen.push(detail); orig.call(this, id, detail); });
       const f = fixture({ other: RESOLVE });
       conflicted(f);
       write(f.fake, 'resolve-review.out', 'The comments do not conflict.\nVERDICT: SAFE\n');
