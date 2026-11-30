@@ -53,7 +53,7 @@ export function installCommands(pm: PackageManager, specs: string[], { dev = fal
  */
 export function installDeps(ctx: Ctx): void {
   // The step begins once, with what this install does: a skip says so on its pill.
-  const begin = (detail = '') => ctx.status?.beginStep?.('install', detail);
+  const begin = (detail = '') => ctx.status?.beginStep?.('install-deps', detail);
   const plan = at(ctx, `${ctx.docs}/plan-1.md`);
   if (!exists(plan)) { begin(); return; }
   const deps = plannedDeps(fs.readFileSync(plan, 'utf8'));

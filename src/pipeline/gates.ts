@@ -417,16 +417,21 @@ export async function lintPass(ctx: Ctx): Promise<boolean> {
   return (await runToLog(ctx, ctx.config.lint, at(ctx, `${ctx.log}/lint.log`))) === 0;
 }
 
-/** The unit tests, then the linter, then the integration suite; ctx.failLog names the log of the check that failed. */
-export async function successCheck(ctx: Ctx, opts: { targetFiles?: string[]; testList?: boolean } = {}): Promise<boolean> {
+/**
+ * The unit tests, then the linter, then the integration suite; ctx.failLog names the log of the check that failed.
+ * `testsStep` names what the test run is on the run screen: the red tests only, or the full suite run locally.
+ */
+export async function successCheck(
+  ctx: Ctx, opts: { targetFiles?: string[]; testList?: boolean; testsStep?: 'run-unit-tests' | 'run-red-tests' | 'run-full-suite-locally' } = {},
+): Promise<boolean> {
   await tick();
-  ctx.status?.beginStep?.('tests');
-  const unit = testsPass(ctx, opts.testList ? opts : { targetFiles: opts.targetFiles ?? targetTestFiles(ctx) });
+  ctx.status?.beginStep?.(opts.testsStep ?? 'run-unit-tests');
+  const unit = testsPass(ctx, opts.testList ? { testList: true, ...(opts.targetFiles ? { targetFiles: opts.targetFiles } : {}) } : { targetFiles: opts.targetFiles ?? targetTestFiles(ctx) });
   await tick();
   if (!unit) { ctx.failLog = `${ctx.log}/tests.log`; return false; }
-  if (ctx.config.lint) ctx.status?.beginStep?.('lint');
+  if (ctx.config.lint) ctx.status?.beginStep?.('run-lint');
   if (!(await lintPass(ctx))) { ctx.failLog = `${ctx.log}/lint.log`; return false; }
-  if (ctx.config.integration?.cmd) ctx.status?.beginStep?.('integration');
+  if (ctx.config.integration?.cmd) ctx.status?.beginStep?.('run-integration-tests');
   if (!(await integrationPass(ctx))) { ctx.failLog = `${ctx.log}/integration.log`; return false; }
   return true;
 }

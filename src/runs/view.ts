@@ -16,7 +16,7 @@ import { ciSummaryOf, getPrFromBrief, getPrStatusCached, keepPrStatusIn, PR_STAT
 import { appendRound, readRounds, type Round } from '../pipeline/observe.js';
 import { runTimeline, type StageStatus, type Timeline, type UsageTotals } from './timeline.js';
 import { pricesNow } from '../models/prices.js';
-import { STEPS } from '../pipeline/steps.js';
+import { PLANNED_STEPS, recordedStep, type StepId } from '../pipeline/steps.js';
 import { stageRecoveryHint, type StageRecovery } from '../pipeline/hints.js';
 import { Git } from '../pipeline/git.js';
 import type { ReviewRound as ReviewRoundView } from '../pipeline/review-gate.js';
@@ -53,7 +53,8 @@ export interface RunView {
   wait?: WaitLine;
   agentStarted: string;
   /** What the stage is doing now (step i of n); absent when status.json carries none or it is malformed. */
-  step?: { i: number; n: number; label: string; started: string; key?: string };
+  /** The step the stage reached: its id (src/pipeline/steps.ts) and detail; `label` only for a step this version does not know. */
+  step?: { i: number; n: number; id: string; detail?: string; label?: string; started: string };
   runStarted: string;
   updated: string;
   record: Partial<RunRecord> | null;
@@ -115,13 +116,11 @@ export interface RunView {
   attempts: Round[];
   /** Stages and steps with their times, usage and cost per stage, and the red-test lock (logs/attempts.jsonl); absent when there is no file. */
   timeline?: Timeline;
-  /** The steps each stage runs, by stage name, so a stage that has not started can show what it will do. */
-  stepPlan: Record<string, string[]>;
+  /** The step ids each stage runs, by stage name, so a stage that has not started can show what it will do. */
+  stepPlan: Record<string, readonly StepId[]>;
   /** CI full-suite gate status; null unless tests.fullSuite is "ci". */
   ci?: CiView | null;
 }
-
-const STEP_PLAN: Record<string, string[]> = Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.map(x => x.label)]));
 
 /** The timeline of every start of the item: tolerant of a missing file, a half-written last line and malformed lines. */
 function timelineOf(logs: string): { timeline?: Timeline } {
@@ -145,6 +144,8 @@ export interface CiView {
   warnings: string[];
   /** The commit the state belongs to, when known. */
   sha?: string;
+  /** The GitHub Actions run on that commit, once CI started one. */
+  runUrl?: string;
 }
 
 function ciView(root: string, env: NodeJS.ProcessEnv, status: any, brief: string | null): CiView | null {
@@ -166,6 +167,7 @@ function ciView(root: string, env: NodeJS.ProcessEnv, status: any, brief: string
     failingChecks: strs(c.failingChecks),
     warnings: strs(c.warnings),
     ...(typeof c.sha === 'string' && c.sha ? { sha: c.sha } : {}),
+    ...(typeof c.runUrl === 'string' && /^https:\/\//.test(c.runUrl) ? { runUrl: c.runUrl } : {}),
   };
 }
 
@@ -247,11 +249,12 @@ const FROM_TO_STAGE: Record<string, string> = {
 };
 
 /** The step from status.json as `{ step }`, or `{}` when it is missing or malformed (an older status file has none). */
-export function stepOf(raw: any): { step?: NonNullable<RunView['step']> } {
+export function stepOf(raw: any, stage = ''): { step?: NonNullable<RunView['step']> } {
   if (!raw || typeof raw !== 'object') return {};
-  const { i, n, label, started, key } = raw;
-  if (!Number.isFinite(i) || !Number.isFinite(n) || typeof label !== 'string' || !label || typeof started !== 'string') return {};
-  return { step: { i, n, label, started, ...(typeof key === 'string' && key ? { key } : {}) } };
+  const { i, n, started } = raw;
+  const ref = recordedStep(stage, raw);
+  if (!Number.isFinite(i) || !Number.isFinite(n) || !ref || typeof started !== 'string') return {};
+  return { step: { i, n, started, id: ref.id || '', ...(ref.detail ? { detail: ref.detail } : {}), ...(ref.label ? { label: ref.label } : {}) } };
 }
 
 function viewState(rec: Partial<RunRecord> | null, status: any): ViewState {
@@ -436,7 +439,7 @@ export function runView(ctx: RunContext, slug: string, opts: {
       return { reason: 'usage-limit' as const, since: w.since, ...(typeof w.until === 'string' ? { until: w.until } : {}) };
     })(),
     agentStarted: s.agent_started || '',
-    ...stepOf(s.step),
+    ...stepOf(s.step, typeof s.stage === 'string' ? s.stage : ''),
     runStarted: s.run_started || '',
     updated: s.updated || rec?.finished || rec?.started || '',
     record: rec,
@@ -515,7 +518,7 @@ export function runView(ctx: RunContext, slug: string, opts: {
     // A round still marked running when the run is not running it (or runs another agent) was cut short.
     attempts: readRounds(logs).map(r => (r.running && !(state === 'running' && (s.agent || '') === r.agent) ? { ...r, running: false, warnings: [...r.warnings, 'the round did not finish: the run stopped'] } : r)),
     ...timelineOf(logs),
-    stepPlan: STEP_PLAN,
+    stepPlan: PLANNED_STEPS,
     recovery: ['paused', 'failed', 'refused', 'stopped', 'interrupted'].includes(state)
       ? stageRecoveryHint({
           slug,

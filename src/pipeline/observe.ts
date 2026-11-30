@@ -335,7 +335,10 @@ export interface PushCheckMark { kind: 'push-check'; at: string; branch: string;
 
 /** The history rows the run page's timeline reads (readRounds ignores them). */
 export interface StageMark { kind: 'stage'; at: string; stage: string }
-export interface StepMark { kind: 'step'; at: string; stage: string; key: string; label: string }
+/** A step the stage reached, by id (src/pipeline/steps.ts); rows from before the ids carry `key` and `label` instead. */
+export interface StepMark { kind: 'step'; at: string; stage: string; id?: string; detail?: string; key?: string; label?: string }
+/** A step that ended without passing (CI that could not run), with why: the run screen marks its pill failed. */
+export interface StepEndMark { kind: 'step-end'; at: string; stage: string; id: string; failed: string }
 export interface EndMark { kind: 'end'; at: string; state: string; stage: string }
 
 /** Why a stage round ended, when the pipeline knew it: a check passed or failed, a pause, or a failure. */
@@ -365,7 +368,7 @@ export interface LockMark { kind: 'lock'; at: string; sha: string; origRedSha: s
 /** A guard found locked tests changed by an agent. */
 export interface GuardMark { kind: 'guard'; at: string; stage: string; restored: string[] }
 
-export function appendRound(logDir: string, row: AgentRound | GateResult | RoundStart | RunMark | MoveMark | PushCheckMark | StageMark | StepMark | EndMark | StageRoundMark | AnsweredMark | AnswersMark | LockMark | GuardMark): boolean {
+export function appendRound(logDir: string, row: AgentRound | GateResult | RoundStart | RunMark | MoveMark | PushCheckMark | StageMark | StepMark | StepEndMark | EndMark | StageRoundMark | AnsweredMark | AnswersMark | LockMark | GuardMark): boolean {
   try {
     fs.mkdirSync(logDir, { recursive: true });
     fs.appendFileSync(path.join(logDir, 'attempts.jsonl'), `${JSON.stringify(row)}\n`);

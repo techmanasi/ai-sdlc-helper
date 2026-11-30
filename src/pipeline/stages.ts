@@ -28,7 +28,8 @@ import { withAnswerLines } from './questions.js';
 import { openMovedPr } from './branch-move.js';
 import { commitStageDocs } from './stage-docs.js';
 import { ensurePushable, pushCheckSkipped } from './push-check.js';
-import { checkCiAvailability, isRejectedPush, waitForCiAndClassify, type CiStepResult } from './ci.js';
+import { CI_CONFLICTS, checkCiAvailability, isRejectedPush, waitForCiAndClassify, type CiStepResult } from './ci.js';
+import { conflictingFiles, resolveConflictsStage } from './resolve-conflicts.js';
 import { acceptRedTests, addTestEntries, readTestList } from './test-list.js';
 import { ciFailureText, ciState, ciStatusLine, ciWarnings, duration, localCounts, setCiStatus } from './ci-rounds.js';
 import { beginStageRound } from './round-record.js';
@@ -271,7 +272,7 @@ export async function specStage(ctx: Ctx): Promise<void> {
   await tick();
   await checkStageAgent(ctx, 'spec');
   const questions = at(ctx, `${ctx.docs}/questions.md`);
-  ctx.status?.beginStep?.('answers');
+  ctx.status?.beginStep?.('record-answers');
   if (exists(questions) && isAutoAccept(ctx)) autoAcceptQuestions(questions);
   recordAnswers(ctx, 'Spec');
   const MAX_SPEC_ROUNDS = 5;
@@ -281,7 +282,7 @@ export async function specStage(ctx: Ctx): Promise<void> {
     name = `spec-${round}`;
     ctx.status.attempt = `${round}/${MAX_SPEC_ROUNDS}`;
     ctx.status.write();
-    ctx.status?.beginStep?.('agent');
+    ctx.status?.beginStep?.('write-spec');
     await runAgent(ctx, name, 'spec');
     if (exists(questions)) {
       if (isAutoAccept(ctx) && round < MAX_SPEC_ROUNDS) {
@@ -294,7 +295,7 @@ export async function specStage(ctx: Ctx): Promise<void> {
     }
     break;
   }
-  ctx.status?.beginStep?.('check');
+  ctx.status?.beginStep?.('check-spec');
   if (!exists(at(ctx, `${ctx.docs}/specs-1.md`))) notProduced(ctx, name, 'Spec');
   await commitStageDocs(ctx, 'spec', 'add the spec');
 }
@@ -307,7 +308,7 @@ export async function planStage(ctx: Ctx): Promise<void> {
   await checkStageAgent(ctx, 'plan');
   const questions = at(ctx, `${ctx.docs}/questions.md`);
   if (ctx.from === 'plan') {
-    ctx.status?.beginStep?.('answers');
+    ctx.status?.beginStep?.('record-answers');
     if (exists(questions) && isAutoAccept(ctx)) autoAcceptQuestions(questions);
     recordAnswers(ctx, 'Plan');
   }
@@ -315,7 +316,7 @@ export async function planStage(ctx: Ctx): Promise<void> {
   for (let attempt = 1; attempt <= MAX_PLAN_ROUNDS; attempt++) {
     ctx.status.attempt = `${attempt}/${MAX_PLAN_ROUNDS}`;
     ctx.status.write();
-    ctx.status?.beginStep?.('agent');
+    ctx.status?.beginStep?.('write-plan');
     await runAgent(ctx, 'plan', 'plan');
     if (exists(questions)) {
       if (isAutoAccept(ctx) && attempt < MAX_PLAN_ROUNDS) {
@@ -328,7 +329,7 @@ export async function planStage(ctx: Ctx): Promise<void> {
     }
     break;
   }
-  ctx.status?.beginStep?.('check');
+  ctx.status?.beginStep?.('check-plan');
   if (!exists(at(ctx, `${ctx.docs}/plan-1.md`))) notProduced(ctx, 'plan', 'Plan');
   await commitStageDocs(ctx, 'plan', 'add the plan');
 }
@@ -392,7 +393,7 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     ctx.status.attempt = `${attempt}/${limit}`;
     ctx.status.write();
-    ctx.status?.beginStep?.('agent');
+    ctx.status?.beginStep?.('write-red-tests');
     if (attempt === 1) await runAgent(ctx, 'tests', 'red-tests');
     else {
       const before = ctx.promptExtra;
@@ -400,7 +401,7 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
       try { await runAgent(ctx, 'tests', 'red-tests'); } finally { ctx.promptExtra = before; }
     }
     await tick();
-    ctx.status?.beginStep?.('gate');
+    ctx.status?.beginStep?.('check-red-tests-fail');
     if (srcBefore !== undefined && ctx.git.sourceHash!(ctx.layout.sourceDirs || [], ctx.layout.testPathspecs || [], ctx.config.backlogDir || '') !== srcBefore) {
       stop(ctx, 'GUARD FAILED: source files were modified during Red tests', 1, undefined, 'check-failed');
     }
@@ -455,7 +456,7 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
     stop(ctx, [head, ...shown].join('\n'), 1, 'plan', 'check-failed');
   }
   await tick();
-  ctx.status?.beginStep?.('commit');
+  ctx.status?.beginStep?.('lock-red-tests');
   ctx.git.run('add', '-A', '--', ctx.docs);
   ctx.git.addTests(ctx.layout.testPathspecs);
   const hasStaged = !firstRedSha || !ctx.git.findCommits || ctx.git.lines('diff', '--cached', '--name-only').some(f => f.trim() !== '' && !isCostFile(ctx, f));
@@ -494,6 +495,7 @@ function fallBack(ctx: Ctx, reason: string): void {
   keepError(ctx, 'CI unavailable', reason);
   ctx.ciAvailable = false;
   ctx.ciFallbackReason = reason;
+  ctx.status?.failStep?.(ctx.status.stage === 'Finalise' ? 'wait-for-ci' : 'run-full-suite-in-ci', `could not run: ${reason}`);
   ctx.out(`CI unavailable (${reason}): running the full suite locally`);
   setCiStatus(ctx, { state: 'unavailable: running locally', reason });
 }
@@ -585,11 +587,11 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
       const ran = reuse.durationSec === undefined ? '' : ` (ran ${duration(reuse.durationSec * 1000, true)})`;
       const from = reuse.by === 'gate' ? 'the last attempt\'s test result' : 'result';
       const detail = `unchanged since ${clock(reuse.startedAt)}, ${from} reused${ran}`;
-      ctx.status?.beginStep?.('baseline', detail);
+      ctx.status?.beginStep?.('run-baseline', detail);
       ctx.out(`   tests ${detail}: ${ctx.log}/baselines/${reuse.id}.log`);
     } else {
       const isScoped = ctx.config.tests?.preliminary !== 'full';
-      ctx.status?.beginStep?.('baseline');
+      ctx.status?.beginStep?.('run-baseline');
       const started = beginBaseline(ctx);
       testsPass(ctx, isScoped ? { testList: true, onlyTargets: true } : { full: true });
       endBaseline(ctx, started);
@@ -601,10 +603,9 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
   let previousFails: string[] | null = null;
   if (pushedUnchanged && ciOn(ctx)) {
     // The wait that was interrupted: it does not use an attempt.
-    const sha = ctx.git.head();
-    const result = await awaitCi(ctx, sha, used);
-    last = { sha, result };
-    if (settleCi(ctx, result, sha) === 'green') { fixed(); ctx.out(' CI green'); return true; }
+    const result = await awaitCi(ctx, ctx.git.head(), used);
+    last = { sha: result.sha, result };
+    if (settleCi(ctx, result, result.sha) === 'green') { fixed(); ctx.out(' CI green'); return true; }
   }
   for (let i = used + 1; i <= maxAttempts; i++) {
     const viaCi = ciOn(ctx);
@@ -620,10 +621,10 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
       ctx.out(`  agent ${agentFor(ctx.config, 'implement').harness} is running implement with model ${model?.model || 'default'} and effort ${model?.effort || 'default'}`);
     } else ctx.out(` attempt ${i}`);
     ctx.status.attempt = `${i}/${maxAttempts}`;
-    ctx.status?.beginStep?.('agent');
+    ctx.status?.beginStep?.('implement');
     await runAgent(ctx, `impl-${i}`, 'implement');
     await tick();
-    ctx.status?.beginStep?.('guard');
+    ctx.status?.beginStep?.('check-tests-unchanged');
     const touched = ctx.git.testsChangedSince(ctx.lockSha, ctx.layout.testPathspecs);
     if (touched.length) {
       ctx.out('GUARD FAILED: tests were modified during implementation');
@@ -634,7 +635,7 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
     await tick();
     if (viaCi) ctx.out('  Red tests: running locally');
     const check = beginBaseline(ctx, 'gate');
-    const green = await successCheck(ctx, { testList: true });
+    const green = await successCheck(ctx, { testList: true, testsStep: viaCi ? 'run-red-tests' : 'run-unit-tests' });
     endBaseline(ctx, check);
     if (viaCi) {
       const n = localCounts(ctx);
@@ -664,7 +665,11 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
       let result: CiStepResult;
       if (!committed && last && last.sha === sha) result = last.result; // nothing new to check: CI already answered for this head
       else {
-        try { result = await awaitCi(ctx, sha, i - 1); } catch (e) { endRound('Paused'); throw e; }
+        try {
+          const waited = await awaitCi(ctx, sha, i - 1);
+          result = waited;
+          sha = waited.sha; // a resolved conflict moves the head
+        } catch (e) { endRound('Paused'); throw e; }
         last = { sha, result };
       }
       endRound(ciStatusLine(result, ctx.config.ci.waitMinutes));
@@ -678,7 +683,7 @@ export async function implementStage(ctx: Ctx): Promise<boolean> {
         continue;
       }
       // CI has no workflow: the rest of the stage runs the full suite locally, starting with this attempt's gate.
-      if (await successCheck(ctx, { testList: true })) { fixed(); ctx.out(' tests and integration green'); return true; }
+      if (await successCheck(ctx, { testList: true, testsStep: 'run-full-suite-locally' })) { fixed(); ctx.out(' tests and integration green'); return true; }
     } else if (viaCi) endRound('Red - local gate failed (see the test log)');
     await tick();
     const fails = formatCheckFailures(ctx);
@@ -741,18 +746,44 @@ async function commitAttempt(ctx: Ctx, attempt: number): Promise<boolean> {
 }
 
 /**
- * Waits for CI on <sha> and says what it found. A timeout, or a CI query that fails, pauses the run (exit 2): the attempts
- * used so far (<usedBefore>) are kept for the resume.
+ * Waits for CI on <sha> and says what it found, with the commit CI ran on (`sha`). A timeout, or a CI query that fails,
+ * pauses the run (exit 2): the attempts used so far (<usedBefore>) are kept for the resume. A PR that conflicts with its
+ * base gets no CI at all: Resolve conflicts runs inline, then CI is awaited on the resolved head; a PR still conflicting
+ * after that pauses the run.
  */
-async function awaitCi(ctx: Ctx, sha: string, usedBefore: number): Promise<CiStepResult> {
+async function awaitCi(ctx: Ctx, sha: string, usedBefore: number, resolved = false): Promise<CiStepResult & { sha: string }> {
+  const resume: From = ctx.status.stage === 'Finalise' ? 'finalise' : 'implement';
   const pr = ctx.status.ci?.pr || briefPr(ctx) || ctx.branch;
   const number = /\/pull\/(\d+)/.exec(pr)?.[1];
-  ctx.out(`  Full suite in CI: running (${number ? `PR #${number}` : pr}, commit ${short(sha)})`);
-  setCiStatus(ctx, { state: 'running', failingChecks: [], warnings: [], sha });
+  const prName = number ? `PR #${number}` : pr;
+  const ciStep = resume === 'finalise' ? 'wait-for-ci' : 'run-full-suite-in-ci';
+  ctx.status?.beginStep?.(ciStep);
+  ctx.out(`  Full suite in CI: running (${prName}, commit ${short(sha)})`);
+  setCiStatus(ctx, { state: 'running', failingChecks: [], warnings: [], sha, runUrl: undefined, reason: undefined });
   const answeredBefore = ctx.ciLastResult !== undefined && ctx.ciLastResult.status !== 'unavailable';
-  let result = await waitForCiAndClassify(ctx, sha, { prUrl: pr, startTime: Date.now() });
-  // "no workflow" falls back only on the first wait (4.3); once CI has answered, a missing check is a CI problem: pause.
-  if (result.status === 'unavailable' && answeredBefore) result = { ...result, status: 'timed-out', reason: `CI registered no check for ${short(sha)}` };
+  let result = await waitForCiAndClassify(ctx, sha, { prUrl: pr, startTime: Date.now(), onRun: runUrl => setCiStatus(ctx, { state: 'running', runUrl }) });
+  if (result.status === 'unavailable' && result.reason === CI_CONFLICTS) {
+    const base = ctx.config.git.base || 'main';
+    ctx.status?.failStep?.(ciStep, `could not run: ${prName} conflicts with ${base}`);
+    if (resolved) {
+      ctx.out(`  status: CI cannot run: ${prName} still conflicts with ${base} (paused)`);
+      setCiStatus(ctx, { state: 'conflicts (paused)', reason: CI_CONFLICTS });
+      saveAttempts(ctx, usedBefore);
+      return stop(ctx, `PAUSED: CI cannot run: ${prName} still conflicts with ${base} after Resolve conflicts. Resolve the conflicts on GitHub or by hand, then resume with FROM=${resume} (${resumeCommand(ctx.slug, resume)}).`, 2, resume);
+    }
+    const files = prConflictFiles(ctx, base);
+    const where = files?.length ? ` in ${files.length} file${files.length === 1 ? '' : 's'}: ${files.slice(0, 8).join(', ')}${files.length > 8 ? `, +${files.length - 8} more` : ''}` : '';
+    ctx.out(`  status: CI cannot run: ${prName} conflicts with ${base}${where}. Resolve conflicts runs now`);
+    setCiStatus(ctx, { state: 'conflicts: resolving', reason: `${CI_CONFLICTS}${where}` });
+    ctx.status?.beginStep?.('resolve-pr-conflicts', number ? `#${number}` : prName);
+    await resolveConflictsStage(ctx, { inline: { resume, caller: ctx.status.stage } });
+    return awaitCi(ctx, ctx.git.head(), usedBefore, true);
+  }
+  // After Resolve conflicts pushed, CI decides only if it starts on the new head; when it does not, the full suite runs
+  // locally. Otherwise "no workflow" falls back only on the first wait (4.3); once CI has answered, a missing check is a
+  // CI problem: pause.
+  if (result.status === 'unavailable' && resolved) result = { ...result, reason: `CI did not start on ${short(sha)} after Resolve conflicts` };
+  else if (result.status === 'unavailable' && answeredBefore) result = { ...result, status: 'timed-out', reason: `CI registered no check for ${short(sha)}` };
   ctx.ciLastResult = result;
   if (result.status === 'timed-out') {
     ctx.out(`  status: ${result.reason ? `${result.reason} (paused)` : ciStatusLine(result, ctx.config.ci.waitMinutes)}`);
@@ -760,7 +791,19 @@ async function awaitCi(ctx: Ctx, sha: string, usedBefore: number): Promise<CiSte
     saveAttempts(ctx, usedBefore);
     stop(ctx, `PAUSED: CI did not finish. To wait for it again, resume with FROM=implement (${resumeCommand(ctx.slug, 'implement')}).`, 2, 'implement');
   }
-  return result;
+  return { ...result, sha };
+}
+
+/** The files the PR conflicts in with origin/<base> (fetched first), by a trial merge; null when it cannot be told. */
+function prConflictFiles(ctx: Ctx, base: string): string[] | null {
+  try {
+    ctx.git.runTimeout(60_000, 'fetch', '-q', 'origin', base);
+    return conflictingFiles(ctx.git, 'HEAD', `refs/remotes/origin/${base}`);
+  } catch (e) {
+    keepError(ctx, `list the files ${ctx.branch} conflicts in with origin/${base}`, (e as Error).message);
+    ctx.out(`  WARNING: could not list the conflicting files (see ${ctx.log}/errors.log); Resolve conflicts finds them`);
+    return null;
+  }
 }
 
 /** Acts on a CI result on <sha>: green (remembered as the last green commit), red (side effects feed the next round), or fallback to the local full suite. */
@@ -817,7 +860,7 @@ export async function testRepairStage(ctx: Ctx): Promise<void> {
   if (ctx.config.tests.fullSuite === 'ci' && ctx.ciAvailable === undefined) await openCi(ctx);
   await tick();
   await checkStageAgent(ctx, 'test-repair');
-  ctx.status?.beginStep?.('trigger');
+  ctx.status?.beginStep?.('read-claimed-defects');
   const specs = ctx.layout.testPathspecs;
   const issues = `${ctx.docs}/test-issues.md`;
   // With the full suite in CI, the two snapshots below run only the files this stage is responsible for; otherwise every
@@ -837,13 +880,13 @@ export async function testRepairStage(ctx: Ctx): Promise<void> {
     return errs.length > 0;
   };
 
-  ctx.status?.beginStep?.('snapshot');
+  ctx.status?.beginStep?.('snapshot-test-results');
   resultsNow(ctx, `${ctx.log}/now.json`, scope());
   await tick();
   retryUnclaimed(ctx);
   await tick();
   const pre = () => { try { return precheck(ctx.keys, `${ctx.log}/now.json`, issues, ctx.limits.maxRepairTests); } catch (e) { return [(e as Error).message]; } };
-  ctx.status?.beginStep?.('precheck');
+  ctx.status?.beginStep?.('check-claims-fail');
   if (ctx.from === 'test-repair') {
     // FROM=test-repair: fail early, before any agent runs and before anything is restored.
     const errs = pre();
@@ -852,32 +895,32 @@ export async function testRepairStage(ctx: Ctx): Promise<void> {
   }
   if (rejects(pre)) reject('claims fail pre-check (see above)', true);
   const claimedTests = ctx.keys.claims(issues).map(c => ({ file: ctx.keys.rootPath(c.file), name: c.name }));
-  ctx.status?.beginStep?.('hash');
+  ctx.status?.beginStep?.('hash-sources');
   const srcBefore = ctx.git.sourceHash(ctx.layout.sourceDirs, specs, ctx.config.backlogDir);
   ctx.status.attempt = '1/1';
   ctx.status.write();
-  ctx.status?.beginStep?.('agent');
+  ctx.status?.beginStep?.('repair-tests');
   await runAgent(ctx, 'test-repair', 'test-repair');
   await tick();
-  ctx.status?.beginStep?.('guard');
+  ctx.status?.beginStep?.('check-source-untouched');
   const report = at(ctx, `${ctx.docs}/test-repair-1.md`);
   if (exists(report) && /^NO REPAIR NEEDED/m.test(fs.readFileSync(report, 'utf8'))) reject('repair agent says the tests are right; the source is wrong');
   if (ctx.git.sourceHash(ctx.layout.sourceDirs, specs, ctx.config.backlogDir) !== srcBefore) reject('source files were modified during test repair');
-  ctx.status?.beginStep?.('diff');
+  ctx.status?.beginStep?.('check-only-claimed-changed');
   if (rejects(() => diffcheck(ctx.keys, ctx.lockSha, issues))) reject('diff check failed (see above)');
   await tick();
   fs.writeFileSync(at(ctx, `${ctx.log}/test-repair.diff`), ctx.git.run('diff', ctx.lockSha, '--', ...specs));
-  ctx.status?.beginStep?.('names');
+  ctx.status?.beginStep?.('check-no-test-removed');
   resultsNow(ctx, `${ctx.log}/after.json`, scope());
   await tick();
   if (rejects(() => namecheck(ctx.keys, `${ctx.log}/red.json`, `${ctx.log}/after.json`))) reject('tests were removed or renamed');
-  ctx.status?.beginStep?.('red');
+  ctx.status?.beginStep?.('check-repaired-still-fail');
   const changedTests = [...new Set([...ctx.git.testsChangedSince(ctx.lockSha, specs), ...ctx.git.lines('ls-files', '--others', '--exclude-standard', '--', ...specs)])].sort();
   resultsAt(ctx, ctx.origRedSha, `${ctx.log}/repaired-on-red.json`, changedTests);
   await tick();
   if (rejects(() => redcheck(ctx.keys, `${ctx.log}/red.json`, `${ctx.log}/repaired-on-red.json`, issues))) reject('a repaired test no longer fails on the unimplemented source');
 
-  ctx.status?.beginStep?.('audit');
+  ctx.status?.beginStep?.('audit-repair');
   const flags = stageFlags(ctx, 'test-audit');
   const auditPrompt = renderPrompt('test-audit', promptValues(ctx), ctx.guide, ctx.promptsDir, stageNotes(ctx, 'test-audit'), harnessFor(ctx.config, 'test-audit'));
   if ((await runAudit(ctx, auditPrompt, flags)) !== 0) reject('auditor failed to run', true);
@@ -888,7 +931,7 @@ export async function testRepairStage(ctx: Ctx): Promise<void> {
   await tick();
   addTestEntries(ctx, 'repair', claimedTests);
   if (!(await successCheck(ctx, { testList: true }))) reject(`checks still fail after an audited repair; see ${ctx.failLog}`);
-  ctx.status?.beginStep?.('commit');
+  ctx.status?.beginStep?.('lock-repaired-tests');
   await writeCostLog(ctx);
   ctx.git.run('add', '-A', '--', ctx.docs);
   ctx.git.addTests(specs);
@@ -905,7 +948,7 @@ export async function finaliseStage(ctx: Ctx): Promise<void> {
   await tick();
   ctx.status.attempt = '1/1';
   ctx.status.write();
-  ctx.status?.beginStep?.('commit');
+  ctx.status?.beginStep?.('prepare-pr');
   let createPr = ctx.env.SDLC_CREATE_PR === '1' || ctx.env.CREATE_PR === '1';
   const optFile = path.join(ctx.root, ctx.log, 'finalise-options.json');
   if (fs.existsSync(optFile)) {
@@ -982,7 +1025,7 @@ async function ciAfterChanges(ctx: Ctx): Promise<void> {
   const head = ctx.git.head();
   const changedFiles = codeChangedSinceGreen(ctx, head);
   if (changedFiles && !changedFiles.length) return;
-  ctx.status?.beginStep?.('ci');
+  ctx.status?.beginStep?.('wait-for-ci');
   ctx.out(changedFiles
     ? `Changed since CI was last green (${short(ctx.status.ci?.greenSha || '')}): ${changedFiles.slice(0, 8).join(', ')}${changedFiles.length > 8 ? ` and ${changedFiles.length - 8} more` : ''}`
     : 'No green CI result is known for the pushed changes: CI must run again');
@@ -993,7 +1036,7 @@ async function ciAfterChanges(ctx: Ctx): Promise<void> {
   }
   const result = await awaitCi(ctx, head, 0);
   ctx.out(`  status: ${ciStatusLine(result, ctx.config.ci.waitMinutes)}`);
-  const kind = settleCi(ctx, result, head);
+  const kind = settleCi(ctx, result, result.sha);
   if (kind === 'green') return;
   if (kind === 'fallback') return localAfterChanges(ctx);
   const checks = ctx.status.ci?.failingChecks?.length ? ctx.status.ci.failingChecks : [...new Set(result.sideEffects.map(f => f.checkName))];

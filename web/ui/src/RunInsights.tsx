@@ -3,6 +3,8 @@
 import { memo } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
+import { stepText } from 'ai-sdlc-helper/steps';
+import { StepText } from './StepText';
 import type { AttemptRound, LockOpen, LockView, RunView, StageRound, StepSpan, Timeline, UsageTotals } from './api';
 import { cacheShare, costCell, costModeShown, costNotes, durationText, hasUsage, lockSentence, openSentence, readCostMode, saveCostMode, tileCostText, tileLine, tokensText, usageText, type CostMode, type TileState, totalCells } from './insights';
 import { attemptGroups, attemptGroupsLabel, attemptRowDetails, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, shownGroups, stepPills, type AttemptGroup, type AttemptMark, type NumberedAttempt } from './stagePane';
@@ -68,7 +70,7 @@ const firstLine = (text: string): string => text.split('\n').map(l => l.trim()).
  */
 export function AttemptRows({ items, max, onOpenLog, label = 'Implement attempts', perAttempt, state, end, plan = [], mode }: {
   items: readonly NumberedAttempt[]; max?: number; label?: string; perAttempt?: StepSpan[][]; state: TileState;
-  end?: string | null; plan?: string[]; mode: CostMode; onOpenLog(path: string): void;
+  end?: string | null; plan?: readonly string[]; mode: CostMode; onOpenLog(path: string): void;
 }) {
   const [expanded, setExpanded] = useState<number | null>(null);
   const now = useNow(state === 'active');
@@ -93,7 +95,7 @@ export function AttemptRows({ items, max, onOpenLog, label = 'Implement attempts
                 {pills.length > 0 && <ol class="steps attempt-steps">
                   {pills.map((pill, i) => <li key={`${i}-${pill.label}`} class={`step step-${pill.state}`} data-attempt-state={pill.state}>
                     <span class="step-dot" aria-hidden="true">{pill.state === 'live' ? <Spinner /> : { ok: '✓', bad: '✗', todo: '○', cut: '⏸' }[pill.state]}</span>
-                    <span class="step-label">{pill.label}</span>
+                    <span class="step-label"><StepText id={pill.id} text={pill.label} /></span>
                     {pill.time && <span class="step-time mono">· {pill.time}</span>}
                     {mode !== 'off' && pill.tokens != null && <span class="mono">· {pill.tokens === 0 ? '0' : tokensText(pill.tokens)}</span>}
                   </li>)}
@@ -351,7 +353,7 @@ export function StageRail({ status, stages, timeline, step, attempts, attemptMax
                   </span>
                   <span class="tile-model mono" title={s.model}>{s.model}</span>
                   {attemptLabel ? <AttemptMarks groups={groups} label={attemptLabel} /> : marks && <RoundMarks rounds={recorded} label={marks} />}
-                  <span class="tile-line">{tileLine(s.state, sp, s.files, s.state === 'active' ? step?.label || '' : '', now)}</span>
+                  <span class="tile-line">{tileLine(s.state, sp, s.files, s.state === 'active' && step ? stepText(step) : '', now)}</span>
                   {cost && <span class="tile-cost mono">{cost}</span>}
                   <span class="sr">{s.state}</span>
                 </button>
@@ -395,7 +397,7 @@ export function StageRail({ status, stages, timeline, step, attempts, attemptMax
  * The steps of one round of a stage, oldest first, each with how long it took; the open one spins, one cut off by a
  * stop is red. Steps the stage has yet to run (<plan>) follow as dashed pills with no time.
  */
-export function StepList({ round, state, plan = [], updated }: { round?: StageRound; state: TileState; plan?: string[]; updated: string }) {
+export function StepList({ round, state, plan = [], updated }: { round?: StageRound; state: TileState; plan?: readonly string[]; updated: string }) {
   const now = useNow(state === 'active');
   const pills = stepPills(round, state, plan, updated, now);
   if (!pills.length) return <p class="small muted" style={{ margin: 0 }}>No steps were recorded for this stage.</p>;
@@ -403,8 +405,8 @@ export function StepList({ round, state, plan = [], updated }: { round?: StageRo
     <ol class="steps">
       {pills.map(pill => (
         <li class={`step step-${pill.state}`}>
-          <span class="step-dot" aria-hidden="true">{pill.state === 'open' ? <Spinner /> : pill.state === 'cut' ? <span class="step-stop" /> : pill.state === 'done' ? '✓' : null}</span>
-          <span class="step-label">{pill.label}</span>
+          <span class="step-dot" aria-hidden="true">{pill.state === 'open' ? <Spinner /> : pill.state === 'cut' ? <span class="step-stop" /> : pill.state === 'done' ? '✓' : pill.state === 'bad' ? '✗' : null}</span>
+          <span class="step-label"><StepText id={pill.id} text={pill.label} /></span>
           {pill.time && <span class="step-time mono">{pill.time}</span>}
         </li>
       ))}

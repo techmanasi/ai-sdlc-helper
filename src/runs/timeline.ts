@@ -3,9 +3,11 @@
 // and passes the price table.
 
 import { estimateUsd, priceOf, type PriceTable } from '../models/prices.js';
+import { recordedStep } from '../pipeline/steps.js';
 import { ROUND_CAUSES, ROUND_NEXT, ROUND_STARTED_BY, type AnswersMark, type RoundCause, type RoundNext, type RoundStartedBy } from '../pipeline/observe.js';
 
-export interface StepSpan { key: string; label: string; started: string; ended: string | null }
+/** A step of a stage round, by id (src/pipeline/steps.ts); `label` only for a step this version does not know. */
+export interface StepSpan { id: string; detail?: string; label?: string; started: string; ended: string | null; /** Why the step ended without passing. */ failed?: string }
 /**
  * What a stage's (or the run's) agent rounds used. `costUsd` adds what the harnesses reported and, for rounds that
  * reported tokens but no cost, what those tokens cost at the model's price; `estimatedUsd` is the estimated part.
@@ -168,14 +170,21 @@ export function runTimeline(rows: unknown[], now?: string, prices: PriceTable = 
         break;
       }
       case 'step': {
-        const key = str(r.key);
-        if (!key || !at) break;
+        const stage = str(r.stage) || current?.stage || '';
+        const ref = recordedStep(stage, r);
+        if (!ref?.id || !at) break;
         closeAt(at);
-        const s = spanFor(str(r.stage) || current?.stage || '', at);
+        const s = spanFor(stage, at);
         if (!s.stage) break;
-        const span: StepSpan = { key, label: str(r.label) || key, started: at, ended: null };
+        const span: StepSpan = { id: ref.id, ...(ref.detail ? { detail: ref.detail } : {}), ...(ref.label ? { label: ref.label } : {}), started: at, ended: null };
         s.steps.push(span);
         openStep = span;
+        break;
+      }
+      case 'step-end': {
+        const s = stages.get(str(r.stage) || current?.stage || '');
+        const step = s?.steps.slice().reverse().find(x => x.id === str(r.id));
+        if (step && str(r.failed)) step.failed = str(r.failed);
         break;
       }
       case 'round': {

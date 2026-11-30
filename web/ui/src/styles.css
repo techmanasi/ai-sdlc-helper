@@ -107,6 +107,8 @@ textarea.inp { resize: vertical; }
 .stepbar-trail { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .stepbar-part { color: var(--mu); font-size: 13px; }
 .stepbar-step { color: var(--tx); font-weight: 500; }
+.step-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.step-link:hover { color: var(--run); }
 .stepbar-trail > span + span::before { content: '›'; margin-right: 6px; color: var(--mu); font-weight: 400; }
 .stepbar-track { height: 3px; border-radius: 2px; background: var(--ln); overflow: hidden; }
 .stepbar-fill { height: 100%; background: var(--run); transition: width 0.3s ease; }
@@ -496,6 +498,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pri); }
 .step-dot { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: 0 0 16px; border-radius: 50%; font-size: 11px; background: var(--pn2); color: var(--mu); }
 .step-done .step-dot { background: var(--done-bg); color: var(--done); }
 .step-open { background: var(--run-bg); border-color: var(--run); } .step-open .step-dot { background: transparent; color: var(--run); } .step-open .step-label { color: var(--run); font-weight: 600; }
+.steps .step-bad .step-dot { background: transparent; color: var(--fail); } .steps .step-bad .step-label, .steps .step-bad .step-time { color: var(--fail); }
 .step-cut { background: var(--fail-bg); border-color: var(--fail); } .step-cut .step-dot { background: transparent; color: var(--fail); } .step-cut .step-label, .step-cut .step-time { color: var(--fail); }
 .step-stop { display: block; width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
 .step-plan { background: transparent; border-style: dashed; } .step-plan .step-dot { background: transparent; border: 1px dashed var(--mu); } .step-plan .step-label { color: var(--mu); }

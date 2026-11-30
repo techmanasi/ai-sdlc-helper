@@ -100,10 +100,10 @@ function undoTreeChanges(ctx: Ctx, saved: Saved, who: string): string[] {
 async function runReporter(ctx: Ctx, name: string, agentStage: AgentStage, extra: Record<string, string>): Promise<void> {
   const saved = takeSnapshot(ctx);
   ctx.promptExtra = extra;
-  ctx.status?.beginStep?.('agent');
+  ctx.status?.beginStep?.('review-code');
   try { await runAgent(ctx, name, agentStage); } finally { ctx.promptExtra = undefined; }
   await tick();
-  ctx.status?.beginStep?.('guard');
+  ctx.status?.beginStep?.('undo-review-changes');
   undoTreeChanges(ctx, saved, `the ${name} agent`);
 }
 

@@ -45,6 +45,8 @@ export interface CiStepResult {
 export const REPORT_ARTIFACT = 'sdlc-test-report';
 const POLL_MS = 60_000;
 const NO_WORKFLOW_MS = 3 * 60_000;
+/** The reason of an "unavailable" result when CI cannot run because the PR conflicts with its base branch. */
+export const CI_CONFLICTS = 'conflicts with the base branch';
 const QUERY_FAILURES_ALLOWED = 3;
 const REPORT_MISSING_LINE = 'CI test report not found: classifying by check';
 
@@ -303,14 +305,18 @@ type Candidate = CiTestFailure & { check: FailedCheck };
 
 /**
  * Waits for the checks of <headSha> (polling the PR every minute), then classifies what failed. Returns green when every
- * check passed or was skipped; unavailable ("no workflow") when no check shows up within three minutes of the push;
+ * check passed or was skipped; unavailable ("conflicts with the base branch") when the PR has conflicts and no check, as
+ * GitHub starts none then; unavailable ("no workflow") when no check shows up within three minutes of the push;
  * timed-out after ci.waitMinutes; otherwise the failures sorted as described above (only side effects make it red).
  */
-export async function waitForCiAndClassify(ctx: Ctx, headSha: string, options: { prUrl: string; startTime: number }): Promise<CiStepResult> {
+export async function waitForCiAndClassify(
+  ctx: Ctx, headSha: string, options: { prUrl: string; startTime: number; onRun?: (runUrl: string) => void },
+): Promise<CiStepResult> {
   const limitMs = ctx.config.ci.waitMinutes * 60_000;
   const empty = { nonBlocking: [], sideEffects: [], testFiles: [] };
   let queryFailures = 0;
   let checks: Check[] = [];
+  let announced = '';
   for (;;) {
     forgetPrStatus(ctx.root, options.prUrl);
     const pr = getPrStatus(ctx.root, options.prUrl, ctx.env);
@@ -322,8 +328,14 @@ export async function waitForCiAndClassify(ctx: Ctx, headSha: string, options: {
       queryFailures = 0;
       checks = checksOf(pr, headSha);
       if (!checks.length) {
+        // GitHub starts no pull_request workflow for a PR that conflicts with its base: waiting would end in "no workflow".
+        if (pr.conflicts === 'conflicting') return { status: 'unavailable', reason: CI_CONFLICTS, ...empty, durationMs: elapsed };
         if (elapsed >= NO_WORKFLOW_MS) return { status: 'unavailable', reason: 'no workflow', ...empty, durationMs: elapsed };
-      } else if (checks.every(c => c.done)) break;
+      } else {
+        const run = checks.map(c => runUrlOf(c.detailsUrl)).find(u => /\/actions\/runs\/\d+$/.test(u));
+        if (run && run !== announced) { announced = run; options.onRun?.(run); }
+        if (checks.every(c => c.done)) break;
+      }
     }
     if (elapsed >= limitMs) return { status: 'timed-out', ...empty, durationMs: elapsed };
     await sleep(POLL_MS);

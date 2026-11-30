@@ -30,6 +30,10 @@
       "types": "./dist/config/review-limit.d.ts",
       "import": "./dist/config/review-limit.js"
     },
+    "./steps": {
+      "types": "./dist/pipeline/steps.d.ts",
+      "import": "./dist/pipeline/steps.js"
+    },
     "./editor": {
       "types": "./dist/config/editor.d.ts",
       "import": "./dist/config/editor.js"
