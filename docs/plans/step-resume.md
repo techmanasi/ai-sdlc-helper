@@ -1,0 +1,66 @@
+# Resume at the step that stopped
+
+## Problem
+A resumed stage starts again from its first step. In the fix-loop-red-gate-kind run, Implement round 14 spent 16m 55s in
+the agent and about 20 minutes in tests and lint. The second attempt was then killed two seconds in. "Retry Implement"
+throws all of that away: it runs `impl-1` again and redoes every check. Every stage behaves the same way.
+
+## What we already have
+- `worktreeFingerprint` (`src/pipeline/tests-reuse.ts`): HEAD, the tracked diff, the untracked file contents, the test
+  list and the test settings, hashed. Implement writes a fingerprinted record for its starting test run (`by: 'baseline'`)
+  and for each attempt's test check (`by: 'gate'`). A restart reuses a record whose fingerprint matches.
+- Step keys: every stage marks its steps with `status.beginStep(key)`, for example `agent`, `guard`, `tests`, `lint`,
+  `integration`, `gate`, `review` and `commit`. `attempts.jsonl` keeps the round and step rows.
+- Implement keeps its attempt count only across a CI pause (`saveAttempts` and `takeAttempts`).
+
+## Behaviour
+1. **Checkpoint after each step.** When a step ends, the stage appends a `checkpoint` row to `attempts.jsonl`. The row
+   records the stage, the stage round, the attempt, the step key, the time, a **tree hash** (`worktreeFingerprint`) and a
+   **docs hash** (the run's docs folder without `logs/`, so Spec and Plan, which write only docs, are covered too). It also
+   records what the next step needs: the attempt's test record id, the reviewers that finished, the pushed sha, and so on.
+2. **Resume reads the last checkpoint.** A run resumed at the stage it stopped in finds the latest round's last checkpoint.
+   It recomputes both hashes:
+   - **They match** (nothing changed since that step): restore the step's outputs (test log, reviewer files) and start at
+     the next step. That is the step that failed or was killed, and the attempt count carries on (attempt 2 of N, not 1).
+   - **They differ** (someone edited the branch or the docs): the stage restarts from its first step, as today, and the
+     round says why ("changed since <step>: N files"). Decided 2026-11-30.
+3. **A killed agent step continues that agent's session** when the agent CLI can continue one: the checkpoint written at
+   the agent's start keeps its session id, and the resume hands it back, for example with Claude's `--resume <id>`, and
+   asks it to finish the task. Otherwise, or when the session cannot be continued, that agent alone reruns with the same
+   prompt (the killed agent's prompt, with the same handoff and test failures). The rest of the stage does not rerun.
+4. **Restart stays available.** The stop card's main action becomes "Resume at <step>". "Restart <stage>" is the old
+   behaviour, offered next to it. `SDLC_FRESH_BASELINE=1` still forces fresh tests.
+5. **Visible.** Skipped steps show as pills marked "kept from round N". The first step that runs is marked "resumed
+   here". A hash mismatch is said in the round, with the changed files counted.
+
+## Steps per stage (what a resume skips to)
+| Stage | Steps, in order | Resume after the last checkpoint |
+|---|---|---|
+| Spec, Plan | agent-check, agent, answers, check, commit | the step after; `answers` waits for the questions again only if they are unanswered |
+| Red tests | agent, gate (static checks, red run), names, hash/lock, commit | the gate reruns from the kept agent output; the lock reuses the hash |
+| Implement | agent-check, install, baseline, then per attempt: agent, guard, tests, lint, integration, gate | attempt *i+1*'s agent, with attempt *i*'s gate log restored from its `gate` record |
+| Test repair | agent, audit, check, commit | the step after |
+| Review | reviewer panel (one row per reviewer), verdict, fix loop (agent, guard, gate) | only the reviewers that did not finish run; then the verdict or the fix loop at its attempt |
+| Finalise | push-check, push, PR, CI wait | CI wait on the pushed sha when the head is unchanged |
+| Resolve conflicts | merge, agent, tests, integration, commit | the step after |
+
+`install` always reruns (it is quick and the cache makes it cheap). `agent-check` reruns only before an agent step.
+
+## Tasks (one PR each, into `feat/step-resume`)
+1. **Checkpoint module**: `src/pipeline/checkpoints.ts` with `writeCheckpoint`, `lastCheckpoint(round)`, `docsHash`, and
+   `resumePoint(ctx, stage)` returning `{ step, attempt, outputs, match, changed[] }`. Unit tests. No stage changes yet.
+2. **Implement, with agent session continuation**: checkpoints at every step; a resume starts at the right attempt and
+   step; the attempt count is kept; the gate log is restored. Harnesses gain an optional `resumeArgs(session)` and a way
+   to read the session id from their output. A killed agent continues its session where that is supported. Pipeline
+   tests: kill during attempt 2's agent, resume, and expect `impl-2` (continued) with no `impl-1` and no baseline; edit a
+   file before resuming and expect the stage to restart.
+3. **Spec and Plan**.
+4. **Red tests and Test repair**.
+5. **Review**: kept reviewer outputs, partial panels, and the fix loop at its attempt.
+6. **Finalise and Resolve conflicts**.
+7. **UI**: "Resume at <step>" as the stop card's main action, plus "Restart <stage>"; "kept" and "resumed here" pills; the
+   mismatch line; `sdlc-ui.js` selectors; screenshots.
+
+## Decisions (2026-11-30)
+- Hash mismatch: restart the stage.
+- Continue a killed agent's session: part of task 2.
