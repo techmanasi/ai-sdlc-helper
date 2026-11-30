@@ -86,6 +86,14 @@
     tileLine: '.tile-line',
     tileCost: '.tile-cost',
     costModes: '.cost-modes',
+    runOptions: '#run-options',
+    runOptionsSummary: '.run-options-summary',
+    runOptionsGear: '.run-options-gear .dropdown-btn',
+    runDetails: '.run-details .dropdown-btn',
+    runDetailsPanel: '.run-details .dropdown-panel',
+    railGear: '.rail2-gear .dropdown-btn',
+    statusTrail: '.stepbar-trail > span',
+    statusPosition: '.stepbar-row .small',
     costModeButton: '.cost-modes .seg',
     tileLock: '.tile-lock',
     tileRound: '.tile-round',
@@ -652,20 +660,20 @@
   function modelOptions() {
     return $$(SELECTORS.modelId, $(SELECTORS.modelList) || main()).map(text);
   }
+  /** The Run options panel, in the dropdown of the gear beside Edit; read while closed too (it stays in the page). */
   function runOptions() {
-    const d = $$('details', main()).find(x => text($('summary', x)).startsWith('Run options'));
+    const d = $(SELECTORS.runOptions, main());
     if (!d) return null;
     const auto = $$('label', d).find(l => text(l).startsWith('Auto-accept'));
     const limit = $(SELECTORS.runReviewLimit, d);
     const sync = $(SELECTORS.runSyncRounds, d);
-    return { summary: text($('summary', d)), autoAccept: auto ? $('input', auto).checked : null,
+    return { summary: text($(SELECTORS.runOptionsSummary, d)), autoAccept: auto ? $('input', auto).checked : null,
       reviewLoopLimit: limit?.value ?? null, reviewLoopLimitDisabled: limit?.disabled ?? null,
       syncEachRound: sync ? sync.checked : null };
   }
   function autoAccept(on) {
-    const d = $$('details', main()).find(x => text($('summary', x)).startsWith('Run options'));
+    const d = $(SELECTORS.runOptions, main());
     if (!d) throw new Error('sdlcUI.autoAccept: no "Run options" on this screen');
-    d.open = true;
     const l = $$('label', d).find(x => text(x).startsWith('Auto-accept'));
     return setChecked($('input', l), on);
   }
@@ -733,6 +741,25 @@
     }
     const on = modes.find(b => b.getAttribute('aria-pressed') === 'true');
     return on ? text(on).toLowerCase() : '';
+  }
+  /** The run's Details dropdown (beside Copy path): the start command, env, branch, moved-from and discarded lines. */
+  function runDetails() {
+    const p = $(SELECTORS.runDetailsPanel, main());
+    return p ? $$(':scope > *', p).map(text).filter(Boolean) : null;
+  }
+  /** Opens (or closes) one of the run screen's dropdowns: 'options' (the gear beside Edit), 'details', 'stages' (the stage rail's gear). */
+  function openMenu(which, open = true) {
+    const sel = { options: SELECTORS.runOptionsGear, details: SELECTORS.runDetails, stages: SELECTORS.railGear }[which];
+    if (!sel) throw new Error(`sdlcUI.openMenu: no menu "${which}". Choices: options, details, stages`);
+    const b = $(sel, main());
+    if (!b) throw new Error(`sdlcUI.openMenu: no "${which}" menu on this screen`);
+    if ((b.getAttribute('aria-expanded') === 'true') !== open) b.click();
+    return open;
+  }
+  /** The live status line above the stage tiles: its parts (stage, step, agent, model) and "step i of n · time"; null when not running. */
+  function statusTrail() {
+    const parts = $$(SELECTORS.statusTrail).map(text);
+    return parts.length ? { parts, position: text($(SELECTORS.statusPosition)) } : null;
   }
   /** Opens a file from the Documents panel (or any button "Open <file>") and returns its text once shown. */
   async function openDoc(name) {
@@ -918,7 +945,7 @@
     board, boardShow, boardFilter, pick, rowAction,
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
-    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, openDoc, closeDialog,
+    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, statusTrail, runDetails, openMenu, openDoc, closeDialog,
     permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,
