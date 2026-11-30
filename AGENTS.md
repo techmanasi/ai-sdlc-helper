@@ -54,6 +54,9 @@ ESLint. Plan: `docs/PLAN.md`.
   `npm run check > /tmp/sdlc-$(basename $PWD).log 2>&1; echo exit=$?`.
   Exit 0: skip the log unless the task needs something in it (e.g. timings,
   warnings, coverage). Failure: grep/tail only the failing parts.
+- UI and server build apart: `npm run build:ui` rebuilds only the web UI bundle; the
+  running UI server serves it on the next page reload, no restart. `npm run
+  build:server` rebuilds the pipeline and the UI server; restart the server after it.
 - Markdown-only changes: run `npm run lint` only. CI skips the test matrix and
   e2e for Markdown-only PRs; `lint.yml` still runs so docs PRs get a check.
 
