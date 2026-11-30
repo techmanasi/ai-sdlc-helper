@@ -82,7 +82,8 @@ export interface WaitView { reason: 'usage-limit'; since: string; until?: string
 
 export interface RunView extends Omit<RunCard, 'questions' | 'permissions' | 'changes' | 'deniedPermissions'> {
   wait?: WaitView;
-  models: Record<string, { model: string; effort: string }>;
+  /** Per stage: its model and effort; harness and harnessModel (the agent and the model handed to it, '' for the agent's default) on newer runs. */
+  models: Record<string, { model: string; effort: string; harness?: string; harnessModel?: string }>;
   agentStarted: string; runStarted: string;
   step?: { i: number; n: number; label: string; started: string };
   record: Record<string, unknown> | null;

@@ -79,17 +79,19 @@ describe('a full run', () => {
     expect(st.run_number).toBe(1);
     expect(st.previous_run).toBeUndefined();
     expect(st).toMatchObject({ slug: SLUG, state: 'done', stage: 'Finalise', agent: '', model: '', effort: '', attempt: '', pid: process.pid });
+    // Each stage also names its agent and the model handed to it (Claude, as the settings give it).
+    const claude = (model: string, effort: string) => ({ model, effort, harness: 'claude', harnessModel: model });
     expect(st.models).toEqual({
-      spec: { model: 'opus', effort: 'medium' }, plan: { model: 'opus', effort: 'medium' }, 'red-tests': { model: 'sonnet', effort: 'medium' },
-      implement: { model: 'sonnet', effort: 'medium' }, 'test-repair': { model: 'sonnet', effort: 'medium' },
-      'test-audit': { model: 'opus', effort: 'medium' }, review: { model: 'opus', effort: 'medium' },
-      'review-2': { model: 'sonnet', effort: 'medium' }, 'review-3': { model: 'haiku', effort: 'medium' },
-      'review-4': { model: 'opus', effort: 'high' }, 'review-5': { model: 'sonnet', effort: 'high' },
-      'review-summary': { model: 'haiku', effort: 'medium' },
-      'resolve-conflicts': { model: 'opus', effort: 'medium' },
-      'resolve-review-1': { model: 'opus', effort: 'medium' }, 'resolve-review-2': { model: 'sonnet', effort: 'medium' },
-      'resolve-review-3': { model: 'haiku', effort: 'medium' }, 'resolve-review-4': { model: 'sonnet', effort: 'medium' },
-      'resolve-review-5': { model: 'opus', effort: 'medium' }, 'resolve-judge': { model: 'opus', effort: 'medium' },
+      spec: claude('opus', 'medium'), plan: claude('opus', 'medium'), 'red-tests': claude('sonnet', 'medium'),
+      implement: claude('sonnet', 'medium'), 'test-repair': claude('sonnet', 'medium'),
+      'test-audit': claude('opus', 'medium'), review: claude('opus', 'medium'),
+      'review-2': claude('sonnet', 'medium'), 'review-3': claude('haiku', 'medium'),
+      'review-4': claude('opus', 'high'), 'review-5': claude('sonnet', 'high'),
+      'review-summary': claude('haiku', 'medium'),
+      'resolve-conflicts': claude('opus', 'medium'),
+      'resolve-review-1': claude('opus', 'medium'), 'resolve-review-2': claude('sonnet', 'medium'),
+      'resolve-review-3': claude('haiku', 'medium'), 'resolve-review-4': claude('sonnet', 'medium'),
+      'resolve-review-5': claude('opus', 'medium'), 'resolve-judge': claude('opus', 'medium'),
     });
     for (const k of ['agent_started', 'run_started', 'updated']) expect(st[k]).toMatch(STAMP);
     const stageFiles = JSON.parse(read(f.dir, `${LOG}/stage-files.json`)).stages;
