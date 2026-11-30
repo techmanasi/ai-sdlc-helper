@@ -85,7 +85,7 @@ export interface RunView extends Omit<RunCard, 'questions' | 'permissions' | 'ch
   /** Per stage: its model and effort; harness and harnessModel (the agent and the model handed to it, '' for the agent's default) on newer runs. */
   models: Record<string, { model: string; effort: string; harness?: string; harnessModel?: string }>;
   agentStarted: string; runStarted: string;
-  step?: { i: number; n: number; label: string; started: string };
+  step?: { i: number; n: number; label: string; started: string; key?: string };
   record: Record<string, unknown> | null;
   dir: string | null; worktree: string | null; base: string;
   questions: Question[]; permissions: Ask[]; deniedPermissions?: Ask[];

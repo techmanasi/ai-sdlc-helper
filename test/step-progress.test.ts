@@ -39,7 +39,7 @@ describe('Status.beginStep', () => {
     s.beginStep('precheck');
     expect(write).toHaveBeenCalledTimes(1);
     const j = JSON.parse(fs.readFileSync(file, 'utf8'));
-    expect(j.step).toMatchObject({ i: 4, n: 15, label: 'Checking each claimed test really fails' });
+    expect(j.step).toMatchObject({ i: 4, n: 15, label: 'Checking each claimed test really fails', key: 'precheck' });
     expect(typeof j.step.started).toBe('string');
   });
 

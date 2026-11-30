@@ -136,7 +136,8 @@ export interface CiStatus {
   greenSha?: string;
 }
 
-export interface StepLine { i: number; n: number; label: string; started: string }
+/** The step the stage is in; <key> names it (agent, tests, lint …), so a reader can tell an agent step from the rest. */
+export interface StepLine { i: number; n: number; label: string; started: string; key?: string }
 
 /** <logDir>/status.json, written with the same fields, order and values as the shell pipeline wrote them. */
 export class Status {
@@ -195,7 +196,7 @@ export class Status {
       if (this.step && this.stepId === id) return;
       this.stepId = id;
       const label = detail ? `${list[at].label}: ${detail}` : list[at].label;
-      this.step = { i: at + 1, n: list.length, label, started: new Date().toISOString() };
+      this.step = { i: at + 1, n: list.length, label, started: new Date().toISOString(), key };
       this.write();
       if (this.history) appendRound(this.history, { kind: 'step', at: stamp(), stage: this.stage, key, label });
     } catch { /* best effort */ }
