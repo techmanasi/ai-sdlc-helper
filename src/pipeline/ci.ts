@@ -38,6 +38,8 @@ export interface CiStepResult {
   durationMs?: number;
   /** The checks that failed (for the status file and the run page). */
   failingChecks?: string[];
+  /** CI did not start for this step only (after Resolve conflicts): this step runs locally, CI stays on for the run. */
+  localThisStep?: boolean;
   /** How many checks CI ran (for the status line when there is no test report). */
   totalChecks?: number;
 }
@@ -45,6 +47,10 @@ export interface CiStepResult {
 export const REPORT_ARTIFACT = 'sdlc-test-report';
 const POLL_MS = 60_000;
 const NO_WORKFLOW_MS = 3 * 60_000;
+/** How long CI gets to start on the head Resolve conflicts pushed: GitHub first works out whether the PR merges now. */
+export const AFTER_RESOLVE_START_MS = 10 * 60_000;
+/** How long "still conflicting" is not believed after Resolve conflicts pushed: GitHub re-checks the merge after a push. */
+export const AFTER_RESOLVE_CONFLICT_GRACE_MS = 3 * 60_000;
 /** The reason of an "unavailable" result when CI cannot run because the PR conflicts with its base branch. */
 export const CI_CONFLICTS = 'conflicts with the base branch';
 const QUERY_FAILURES_ALLOWED = 3;
@@ -310,7 +316,7 @@ type Candidate = CiTestFailure & { check: FailedCheck };
  * timed-out after ci.waitMinutes; otherwise the failures sorted as described above (only side effects make it red).
  */
 export async function waitForCiAndClassify(
-  ctx: Ctx, headSha: string, options: { prUrl: string; startTime: number; onRun?: (runUrl: string) => void },
+  ctx: Ctx, headSha: string, options: { prUrl: string; startTime: number; startWaitMs?: number; conflictGraceMs?: number; onRun?: (runUrl: string) => void },
 ): Promise<CiStepResult> {
   const limitMs = ctx.config.ci.waitMinutes * 60_000;
   const empty = { nonBlocking: [], sideEffects: [], testFiles: [] };
@@ -329,8 +335,9 @@ export async function waitForCiAndClassify(
       checks = checksOf(pr, headSha);
       if (!checks.length) {
         // GitHub starts no pull_request workflow for a PR that conflicts with its base: waiting would end in "no workflow".
-        if (pr.conflicts === 'conflicting') return { status: 'unavailable', reason: CI_CONFLICTS, ...empty, durationMs: elapsed };
-        if (elapsed >= NO_WORKFLOW_MS) return { status: 'unavailable', reason: 'no workflow', ...empty, durationMs: elapsed };
+        // Just after a push that resolved them GitHub may still answer from before it, so "conflicting" waits out the grace.
+        if (pr.conflicts === 'conflicting' && elapsed >= (options.conflictGraceMs ?? 0)) return { status: 'unavailable', reason: CI_CONFLICTS, ...empty, durationMs: elapsed };
+        if (elapsed >= (options.startWaitMs ?? NO_WORKFLOW_MS)) return { status: 'unavailable', reason: 'no workflow', ...empty, durationMs: elapsed };
       } else {
         const run = checks.map(c => runUrlOf(c.detailsUrl)).find(u => /\/actions\/runs\/\d+$/.test(u));
         if (run && run !== announced) { announced = run; options.onRun?.(run); }

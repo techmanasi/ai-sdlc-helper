@@ -275,17 +275,21 @@ describe('CI stage orchestration (spec 4, 7, 9)', () => {
     expect(ctx.out.mock.calls.flat().join('\n')).toContain('PR #12 conflicts with release in 2 files: src/feature.ts, README.md. Resolve conflicts runs now');
     expect(ctx).not.toMatchObject({ ciFallbackReason: expect.anything() });
   });
-  it('S10d CI that does not start after Resolve conflicts runs the full suite locally, even when CI answered before', async () => {
+  it('S10d CI that does not start within 10 min of Resolve conflicts runs this step locally and keeps CI on for the run', async () => {
     const ctx = context();
     Object.assign(ctx.status, { ci: { pr: 'https://github.com/acme/repo/pull/12' } });
     Object.assign(ctx.git, { runTimeout: vi.fn(() => '') });
     Object.assign(ctx, { ciLastResult: { status: 'red' } });
+    ctx.config.ci.waitMinutes = 60;
     ci.wait
       .mockResolvedValueOnce({ status: 'unavailable', reason: 'conflicts with the base branch', sideEffects: [], nonBlocking: [], testFiles: [] })
       .mockResolvedValueOnce({ status: 'unavailable', reason: 'no workflow', sideEffects: [], nonBlocking: [], testFiles: [] });
     expect(await implementStage(cast(ctx))).toBe(true);
     expect(rc.stage).toHaveBeenCalledTimes(1);
-    expect(ctx).toMatchObject({ ciAvailable: false, ciFallbackReason: expect.stringContaining('CI did not start') });
+    expect(ctx.ciAvailable).not.toBe(false);
+    expect((ctx as { ciLastResult?: unknown }).ciLastResult).toMatchObject({ status: 'red' });
+    expect(ci.wait.mock.calls[1][2]).toMatchObject({ startWaitMs: 10 * 60_000, conflictGraceMs: 3 * 60_000 });
+    expect(ci.wait.mock.calls[0][2]).toMatchObject({ startWaitMs: undefined, conflictGraceMs: undefined });
     expect(successCheck).toHaveBeenLastCalledWith(ctx, { testList: true, testsStep: 'run-full-suite-locally' });
   });
   it('S10c a PR that still conflicts after Resolve conflicts pauses Implement, without the local fallback', async () => {

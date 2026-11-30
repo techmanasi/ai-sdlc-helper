@@ -117,6 +117,30 @@ describe('CI wait on the pushed commit (spec 5)', () => {
     expect(await waitForCiAndClassify(context() as unknown as Ctx, head, { prUrl: url, startTime: started })).toMatchObject({ status: 'unavailable', reason: CI_CONFLICTS });
     expect(Date.now() - started).toBeLessThan(5_000);
   });
+  it('I07d after Resolve conflicts, a stale "conflicting" is polled through until the grace ends, and CI that starts decides', async () => {
+    const { waitForCiAndClassify } = await import('../../src/pipeline/ci.js');
+    vi.useFakeTimers(); commandFixture();
+    vi.mocked(getPrStatus).mockReturnValue({ ...status([]), conflicts: 'conflicting' } as ReturnType<typeof getPrStatus>);
+    let settled = false;
+    const promise = waitForCiAndClassify(context() as unknown as Ctx, head, { prUrl: url, startTime: Date.now(), startWaitMs: 600_000, conflictGraceMs: 180_000 })
+      .then(value => { settled = true; return value; });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(settled).toBe(false);
+    vi.mocked(getPrStatus).mockReturnValue({ ...status([]), conflicts: 'conflicting' } as ReturnType<typeof getPrStatus>);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(await promise).toMatchObject({ status: 'unavailable', reason: 'conflicts with the base branch' });
+  });
+  it('I07e the no-workflow wait can be lengthened (after Resolve conflicts)', async () => {
+    const { waitForCiAndClassify } = await import('../../src/pipeline/ci.js');
+    vi.useFakeTimers(); commandFixture();
+    let settled = false;
+    const promise = waitForCiAndClassify(context() as unknown as Ctx, head, { prUrl: url, startTime: Date.now(), startWaitMs: 600_000 })
+      .then(value => { settled = true; return value; });
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(360_000);
+    expect(await promise).toMatchObject({ status: 'unavailable', reason: 'no workflow' });
+  });
   it('I07c names the GitHub Actions run once, as soon as a check links one', async () => {
     const { waitForCiAndClassify } = await import('../../src/pipeline/ci.js');
     vi.useFakeTimers(); commandFixture();
