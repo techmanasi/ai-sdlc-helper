@@ -128,7 +128,7 @@ export function AttemptRows({ items, max, onOpenLog, label = 'Implement attempts
   );
 }
 
-export interface RailStage { name: string; key: string; state: TileState; model: string; files: number; afterPr?: boolean }
+export interface RailStage { name: string; key: string; state: TileState; /** "<agent> · <model>" (tileAgentText). */ model: string; files: number; afterPr?: boolean }
 
 /** The tiles inside the scrollable rail (not the pane that a phone inserts between them). */
 function railTiles(el: HTMLElement): Array<{ left: number; width: number }> {
@@ -342,7 +342,7 @@ export function StageRail({ stages, timeline, step, attempts, attemptMax, review
                     {s.name === 'Red tests' && locked && !lockOpen && <span class="tile-lock" role="img" aria-label="Tests locked" title="The tests are committed and locked: a later stage that changes them is stopped"><LockIcon /> locked</span>}
                     {s.key === 'finalise' && pr && <span class={`tile-pr tile-pr-${pr.tone}`} title={pr.title}>{pr.text}</span>}
                   </span>
-                  <span class="tile-model mono">{s.model || (s.key === 'finalise' ? 'no agent' : 'default')}</span>
+                  <span class="tile-model mono" title={s.model}>{s.model}</span>
                   {attemptLabel ? <AttemptMarks groups={groups} label={attemptLabel} /> : marks && <RoundMarks rounds={recorded} label={marks} />}
                   <span class="tile-line">{tileLine(s.state, sp, s.files, s.state === 'active' ? step?.label || '' : '', now)}</span>
                   {cost && <span class="tile-cost mono">{cost}</span>}

@@ -66,7 +66,7 @@ export interface StatusLine {
   agent: string;
   model: string;
   effort: string;
-  models: Record<string, { model: string; effort: string }>;
+  models: Record<string, { model: string; effort: string; harness?: string; harnessModel?: string }>;
   attempt: string;
   agent_started: string;
   run_started: string;

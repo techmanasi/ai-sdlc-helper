@@ -45,7 +45,7 @@ export interface RunView {
   agent: string;
   model: string;
   effort: string;
-  models: Record<string, { model: string; effort: string }>;
+  models: Record<string, { model: string; effort: string; harness?: string; harnessModel?: string }>;
   attempt: string;
   /** Why a running run waits, for example a usage limit; '' otherwise. */
   note: string;

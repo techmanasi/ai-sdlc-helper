@@ -9,6 +9,7 @@ import { elapsedText, linkPaths, resolveShown, showTestIssues, stepBanner } from
 import { AttemptRows, BackBar, LockDetail, OutputPanel, RoundChips, StageRail, StepList, UsagePanel, usePhone, type RailStage } from './RunInsights';
 import { agentNote, answeredBetween, attemptsByRound, attemptSteps, beforeAttemptPlan, backBar, findingsDoc, followedStage, followNote, implementRoundError, phoneOpens, pickRound, prBadge, roundAttempts, roundCostUsd, roundEndGlyph, roundEndKind, roundEndParts, roundQuestions, roundLost, roundMoneyText, roundTokens, roundError, roundHeaderParts, roundsOf, roundStartText, roundStartTone, shownStage, waitsFor, type StoppedBy } from './stagePane';
 import { stopKind } from './stopKind';
+import { stageAgentSetting, tileAgentText } from './tileAgent';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
 import { PrCi } from './PrCi';
@@ -401,7 +402,7 @@ export function Run({ slug }: { slug: string }) {
   const railStages: RailStage[] = STAGES.map((s, i) => ({
     name: s.name, key: s.key, afterPr: s.key === 'resolve-conflicts',
     state: skipped(s.name, states[i], v.timeline?.stages, v.stageFiles) ? 'skipped' as const : states[i],
-    model: v.models[s.key]?.model || '', files: v.stageFiles[s.name]?.length || 0,
+    model: tileAgentText({ key: s.key, rounds: spanOf(s.name)?.rounds, models: v.models, setting: stageAgentSetting(catalog?.config?.agent, s.key, catalog?.stageDefaults) }), files: v.stageFiles[s.name]?.length || 0,
   })).filter(s => !s.afterPr || resolveShown(v));
   const paneStages = railStages.map(r => ({ key: r.key, name: r.name, state: r.state }));
   const followedKey = followedStage(paneStages, { state: v.state, stage: v.stage });
