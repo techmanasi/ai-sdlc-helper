@@ -344,6 +344,7 @@ export const api = {
   permit: (project: string, slug: string, which: string, choice: 'allow' | 'always' | 'deny', env?: Record<string, string>, resume?: boolean) =>
     call<{ ok: boolean; pending: number; resumed: Outcome | null }>('POST', `${r(project, slug)}/permissions`, { which, choice, env, resume }),
   stopWait: (project: string, slug: string) => call<{ ok: true }>('POST', `${r(project, slug)}/stop-wait`, {}),
+  retryNow: (project: string, slug: string) => call<{ ok: true }>('POST', `${r(project, slug)}/retry-now`, {}),
   setOptions: (project: string, slug: string, options: { createPr?: boolean }) =>
     call<{ ok: boolean; createPr: boolean }>('POST', `${r(project, slug)}/options`, options),
   createRunPr: (project: string, slug: string) =>

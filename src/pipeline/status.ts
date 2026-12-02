@@ -40,19 +40,38 @@ export function clearStopWait(logDir: string): void {
   fs.rmSync(stopWaitPath(logDir), { force: true });
 }
 
+/** The signal file "Retry now" writes: the wait loop ends the wait and runs the agent again at once. */
+export const retryNowPath = (logDir: string): string => path.join(logDir, 'retry-now');
+export const retryNowPresent = (logDir: string): boolean => fs.existsSync(retryNowPath(logDir));
+export function clearRetryNow(logDir: string): void {
+  fs.rmSync(retryNowPath(logDir), { force: true });
+}
+
+/** What a user can ask of a usage-limit wait: end it and pause the run, or end it and retry the agent now. */
+export type WaitSignal = 'stop-wait' | 'retry-now';
+
+/** Writes a wait signal into the run's log folder (the web server's Stop waiting and Retry now buttons). */
+export function writeWaitSignal(logDir: string, signal: WaitSignal, now: Date = new Date()): void {
+  fs.mkdirSync(logDir, { recursive: true });
+  fs.writeFileSync(signal === 'stop-wait' ? stopWaitPath(logDir) : retryNowPath(logDir), `${now.toISOString()}\n`);
+}
+
 /**
- * One usage-limit wait tick. Checks the stop signal, then sleeps at most 250 ms at a time so a "Stop waiting" click
- * ends the wait promptly; `sleep` is injected so a test can drive the real loop without clock time.
+ * One usage-limit wait tick. Checks the stop and retry signals, then sleeps at most 250 ms at a time so a "Stop
+ * waiting" or "Retry now" click ends the wait promptly; `sleep` is injected so a test can drive the real loop without
+ * clock time. Stop wins when both are there.
  */
 export async function waitTick(o: {
   seconds: number;
   sleep: (ms: number) => Promise<void>;
   stopRequested: () => boolean;
+  retryRequested?: () => boolean;
   now?: () => number;
-}): Promise<'stop' | 'elapsed'> {
+}): Promise<'stop' | 'retry' | 'elapsed'> {
   const end = (o.now?.() ?? Date.now()) + Math.max(0, o.seconds * 1000);
   for (;;) {
     if (o.stopRequested()) return 'stop';
+    if (o.retryRequested?.()) return 'retry';
     const left = end - (o.now?.() ?? Date.now());
     if (left <= 0) return 'elapsed';
     await o.sleep(Math.min(250, left));

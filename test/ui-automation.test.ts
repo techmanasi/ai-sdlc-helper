@@ -121,7 +121,8 @@ describe('tools/UI-automation/sdlc-ui.js', () => {
     expect(api.SELECTORS.waitSince).toBe('#wait-since');
     expect(api.SELECTORS.denyPermission).toContain('data-sdlc="deny-permission"');
     expect(api.SELECTORS.stopWaiting).toContain('data-sdlc="stop-waiting"');
-    for (const f of ['permissions', 'denyPermission', 'allowAllAndResume', 'resumeWithout', 'waitPanelText', 'waitSinceText', 'stopWaiting']) {
+    expect(api.SELECTORS.retryNow).toContain('data-sdlc="retry-now"');
+    for (const f of ['permissions', 'denyPermission', 'allowAllAndResume', 'resumeWithout', 'waitPanelText', 'waitSinceText', 'stopWaiting', 'retryNow']) {
       expect(api.help()).toContain(f);
     }
   });

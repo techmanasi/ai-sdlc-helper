@@ -79,7 +79,8 @@ export { agentSources, mergeAgent, personalAgentOf, type AgentSources, type Sour
 export { editOverrides, editSettings, hashOf, applyPatch, setRunBehaviour, type EditResult, type SettingsPatch } from './config/edit.js';
 export { CONTROL_ENV, RUN_ENV, RUN_ENV_NAME, RUN_RESERVED_ENV, runBehaviourErrors, runBehaviourOf, runEnv, runEnvSet, type RunBehaviour } from './config/run-behaviour.js';
 export { FROM_STAGES, AGENT_STAGES, type From, type AgentStage } from './pipeline/context.js';
-export type { StatusLine } from './pipeline/status.js';
+export type { StatusLine, WaitSignal } from './pipeline/status.js';
+export { writeWaitSignal } from './pipeline/status.js';
 export {
   triage, triagePrompt, indexItems, commitTriage, triageTools, TRIAGE_DIR, newRunId, triageRunDir, createTriageWorktree, removeTriageWorktree,
   triageSplitPrompt, triageItemPrompt, triageAnsweredMessage, triageContinueMessage, parseTriageItems, buildTriageDraft,
