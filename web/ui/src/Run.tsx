@@ -1161,8 +1161,13 @@ export function Run({ slug }: { slug: string }) {
                 <Panel title={<span class="s-paused" id="wait-text">{waitText(v.wait)}</span>} extra={<span class="mono small muted">status.json · wait</span>}>
                   <div class="pb col" style={{ gap: '10px' }}>
                     {sinceText && <p class="small muted" id="wait-since" style={{ margin: 0 }}>{sinceText}</p>}
-                    <p class="small muted" style={{ margin: 0 }}>Stop waiting ends the wait and pauses the run; resume when you are ready.</p>
+                    <p class="small muted" style={{ margin: 0 }}>Retry now runs the agent again without waiting for the next try; if the limit has not reset, the wait goes on. Stop waiting ends the wait and pauses the run; resume when you are ready.</p>
                     <div class="row">
+                      <button class="btn btn-s btn-p" data-sdlc="retry-now" type="button" disabled={!!busy} onClick={() => launch('Retry now', async () => {
+                        const r = await api.retryNow(project, slug);
+                        toast('Retry now: the agent runs again at the next check');
+                        return r;
+                      })}>{busy === 'Retry now' ? <><Spinner /> Retrying…</> : 'Retry now'}</button>
                       <button class="btn btn-s btn-d" data-sdlc="stop-waiting" type="button" disabled={!!busy} onClick={() => launch('Stop waiting', async () => {
                         const r = await api.stopWait(project, slug);
                         toast('Stop waiting: the run will pause at its next check');

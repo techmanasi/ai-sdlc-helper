@@ -13,7 +13,7 @@ import { redCommitTestFiles } from './gates.js';
 import { redPattern, repairPattern } from './git.js';
 import { resumeHint } from './hints.js';
 import { keepError } from './errors.js';
-import { clearStopWait, stopWaitPresent, waitRecord, waitTick } from './status.js';
+import { clearRetryNow, clearStopWait, retryNowPresent, stopWaitPresent, waitRecord, waitTick } from './status.js';
 import { agentFacts, appendRound, changedBetween, debugLeftovers, roundWarnings, snapshot } from './observe.js';
 import { defaultRegistry } from './harness/registry.js';
 import { noteStageRoundAgent } from './round-record.js';
@@ -317,6 +317,14 @@ export function takeRetryTimeout(ctx: { env: NodeJS.ProcessEnv }, stage: string)
  * Runs the agent of <stage>, logged as <name> (<log>/<name>.json, .err and .log). Exits 2 when it was refused an action
  * (recorded in permissions.json), 1 when it failed.
  */
+/** Removes the Retry now signal; a failure is kept in errors.log and said on stderr, never swallowed. */
+function dropRetryNow(ctx: Ctx, logDir: string): void {
+  try { clearRetryNow(logDir); } catch (e) {
+    keepError(ctx, 'remove the retry-now signal', (e as Error).message);
+    ctx.err(`WARNING: could not remove ${ctx.log}/retry-now (see ${ctx.log}/errors.log)`);
+  }
+}
+
 export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, promptName: string = stage): Promise<void> {
   stopIfAborted(ctx);
   const harnessId = harnessFor(ctx.config, stage);
@@ -404,13 +412,20 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
       seconds: retry,
       sleep: ms => sleep(ms, ctx.signal),
       stopRequested: () => stopWaitPresent(logDir),
+      retryRequested: () => retryNowPresent(logDir),
     });
+    if (outcome === 'retry') {
+      // Retry now: the user asks for the agent again before the next scheduled try; the wait stays recorded until it runs.
+      dropRetryNow(ctx, logDir);
+      ctx.out(`   .. retrying '${name}' now at your request`);
+    }
     if (outcome === 'stop') {
       // The signal is a user decision, not an agent failure: the run pauses where it can be resumed.
       try { clearStopWait(logDir); } catch (e) {
         keepError(ctx, 'remove the stop-wait signal', (e as Error).message);
         ctx.err(`WARNING: could not remove ${ctx.log}/stop-wait (see ${ctx.log}/errors.log)`);
       }
+      dropRetryNow(ctx, logDir);
       ctx.status.note = '';
       ctx.status.wait = undefined;
       ctx.status.write();
@@ -421,6 +436,8 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
     stopIfAborted(ctx);
     waited += retry;
   }
+  // A Retry now clicked while the agent was already running again would end the next wait at once: drop it.
+  if (ctx.status.note || ctx.status.wait) dropRetryNow(ctx, at(ctx, ctx.log));
   if (ctx.status.note || ctx.status.wait) {
     ctx.out(`   .. usage limit over, '${name}' ran`);
     ctx.status.note = '';

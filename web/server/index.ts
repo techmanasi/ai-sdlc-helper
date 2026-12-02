@@ -13,7 +13,7 @@ import {
   editorArgv, editorChoices, editorSettingErrors, findContaining, normalizeEditor, readEditorSetting, registryDir, validateCustomEditor, writeEditorSetting,
   restart, discardStage, undoLast, readRecord, alive, runContext, runView, runPaths, runTail, RUN_PARTS, type RunPart, start, stop, type Outcome, type RunContext,
   closeGoneRuns, loadOpencodePrices, parseReviewLimit, REVIEW_LIMIT_ENV, REVIEW_LIMIT_REQUIREMENT,
-  inspectCodeSearch, executableBuild, codeIndexers, fileErrors, applyPatch, runBehaviourErrors, runEnvSet, type RunBehaviour,
+  inspectCodeSearch, executableBuild, codeIndexers, fileErrors, applyPatch, runBehaviourErrors, runEnvSet, type RunBehaviour, writeWaitSignal,
 } from 'ai-sdlc-helper';
 import { COOKIE, HttpError, guard, hasToken, readBody, sendJson, sendStatic } from './http.js';
 import { triageRoutes } from './triage.js';
@@ -692,17 +692,15 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         const resumed = body.resume !== false && counts.answered === counts.total ? outcome(start(ctx, slug, { from: v.resumeFrom || undefined })) : null;
         return send(200, { ok: true, ...counts, resumed });
       }
-      if (action === 'stop-wait') {
+      if (action === 'stop-wait' || action === 'retry-now') {
         const v = runView(ctx, slug, { changes: false, tailLines: 0 });
         const log = path.join(ctx.backlogDir, slug, 'logs');
-        if (!v.dir || !v.wait) throw new HttpError(409, `${slug} has no recorded wait to stop`);
-        if (v.state !== 'running') throw new HttpError(409, `${slug} is not running: there is no wait to stop`);
-        try {
-          fs.mkdirSync(path.join(v.dir, log), { recursive: true });
-          fs.writeFileSync(path.join(v.dir, log, 'stop-wait'), `${new Date().toISOString()}\n`);
-        } catch (e) {
-          keepError({ root: v.dir, log }, 'stop waiting', (e as Error).message);
-          throw new HttpError(400, `could not write the stop-wait signal: ${(e as Error).message}`);
+        const what = action === 'stop-wait' ? 'stop' : 'cut short';
+        if (!v.dir || !v.wait) throw new HttpError(409, `${slug} has no recorded wait to ${what}`);
+        if (v.state !== 'running') throw new HttpError(409, `${slug} is not running: there is no wait to ${what}`);
+        try { writeWaitSignal(path.join(v.dir, log), action); } catch (e) {
+          keepError({ root: v.dir, log }, action === 'stop-wait' ? 'stop waiting' : 'retry now', (e as Error).message);
+          throw new HttpError(400, `could not write the ${action} signal: ${(e as Error).message}`);
         }
         return send(200, { ok: true });
       }
