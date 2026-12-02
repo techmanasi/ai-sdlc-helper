@@ -2,6 +2,7 @@
 // control the engine has (start, resume, restart from a stage, stop, discard). An item with no run shows its brief.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { REVIEW_LIMIT_ENV, REVIEW_LIMIT_REQUIREMENT } from 'ai-sdlc-helper/review-limit';
+import { isAnswered, isAccepted, shownText, buildAnswers } from './accept';
 import { api, type ModelInfo, type RunView, type SettingsView } from './api';
 import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
@@ -17,7 +18,7 @@ import { PrCi } from './PrCi';
 import { agentChanged, defaultChoiceLabel, pickProblem } from './stageAgent';
 import { Cli, copy, CopyButton, Dropdown, ErrorBox, GearIcon, GLYPH, Markdown, Panel, Spinner, stateClass, useApp } from './ui';
 import { defaultPick, needsResumeConfirm, resumeCommand, resumeOptions } from './resume';
-import { errorDetailsOf, isResumeCommand, recoveryOptions, stopCard, unansweredQuestions, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
+import { errorDetailsOf, isResumeCommand, recoveryOptions, stopCard, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
 import { handoffBlocks, noteError, noteToSend } from './handoff';
 import { isMarkdownPath } from './markdown';
 import { addEnvKey, quickKeys, reviewLimitOptions, setEnvValue } from './env';
@@ -238,6 +239,7 @@ export function Run({ slug }: { slug: string }) {
   /** A run-level override picked but not confirmed yet: a popup explains what it overrides before it is applied. */
   const [forceAsk, setForceAsk] = useState<{ key: string; value: string } | null>(null);
   const [answers, setAnswers] = useState<Record<number, string>>({});
+  const [accepted, setAccepted] = useState<Record<number, boolean>>({});
   const [env, setEnv] = useState<[string, string][]>(() => loadEnv(project, slug));
   const [createPr, setCreatePr] = useState(false);
   const [catalog, setCatalog] = useState<SettingsView | null>(null);
@@ -278,6 +280,7 @@ export function Run({ slug }: { slug: string }) {
     if (lastQuestionsSig.current !== questionsSig || (v && v.state !== 'paused')) {
       lastQuestionsSig.current = questionsSig;
       setAnswers({});
+      setAccepted({});
     }
   }, [questionsSig, v?.state]);
 
@@ -302,6 +305,7 @@ export function Run({ slug }: { slug: string }) {
   const load = (refresh = false) => api.run(project, slug, refresh ? { refresh: true } : {}).then(x => { setV(x); setError(''); }).catch(e => setError((e as Error).message));
   useEffect(() => {
     setAnswers({});
+    setAccepted({});
     setOpenDirs({});
     setStageDirs({});
     load();
@@ -426,7 +430,7 @@ export function Run({ slug }: { slug: string }) {
     output.focus({ preventScroll: true });
     output.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  const unanswered = unansweredQuestions(v.questions, answers);
+  const unanswered = v.questions.filter(q => !isAnswered(q, { typed: answers, accepted }));
   // A run with no recorded stage resumes at Spec, named and sent as such: no button starts without saying where.
   const resumeKey = v.resumeFrom || 'spec';
   const startLabel = v.state === 'not started' || v.state === 'refused' ? 'Start' : `Resume from ${STAGES.find(s => s.key === resumeKey)?.name || resumeKey}`;
@@ -463,12 +467,15 @@ export function Run({ slug }: { slug: string }) {
     launch(auto.label, () => startRun(from || v.resumeFrom || undefined, customEnv));
   };
   const acceptAllSuggestions = () => launch('Accept all suggestions', async () => {
+    // A question with a suggestion is accepted (saved as "Accepted the suggestion: ..."); one without says accept.
     const payload: Record<number, string> = {};
-    for (const q of v.questions) payload[q.n] = 'accept';
+    const acc = v.questions.filter(q => q.suggested).map(q => q.n);
+    for (const q of v.questions) if (!q.suggested) payload[q.n] = 'accept';
     setEnvVar('SDLC_AUTO_ACCEPT', '1');
     const effectiveEnv = { ...envObj, SDLC_AUTO_ACCEPT: '1' };
-    const r = await api.answers(project, slug, payload, effectiveEnv);
+    const r = await api.answers(project, slug, payload, effectiveEnv, acc);
     setAnswers({});
+    setAccepted({});
     toast(r.resumed ? (r.resumed.ok ? 'All suggestions accepted; the run resumed' : `Suggestions accepted; resume refused: ${r.resumed.err.join(' ')}`) : `Accepted all suggestions (${r.answered} of ${r.total})`);
     return {};
   });
@@ -1077,21 +1084,18 @@ export function Run({ slug }: { slug: string }) {
                     {q.body && <span class="small muted">{linkPaths(q.body, v.docs, slug).map(x => typeof x === 'string' ? x : <a href={`#${x.path}`} class="mono" onClick={e => { e.preventDefault(); openFile(x.path); }}>{x.path}</a>)}</span>}
                     {q.suggested && <span class="small">Suggested: <span class="s-done">{q.suggested}</span></span>}
                     <div class="row" style={{ alignItems: 'flex-start' }}>
-                      <button class="btn btn-s" type="button" onClick={() => setAnswers(a => ({ ...a, [q.n]: 'accept' }))}>Use suggested</button>
-                      <label class="sr" for={`q${q.n}`}>Answer to Q{q.n}</label>
-                      <textarea id={`q${q.n}`} class="inp" rows={2} style={{ flex: '1 1 320px', width: 'auto' }} placeholder="Your answer ('accept' takes the suggestion)" value={answers[q.n] !== undefined ? answers[q.n] : q.answer} onInput={e => setAnswers(a => ({ ...a, [q.n]: (e.target as HTMLTextAreaElement).value }))} />
+                      {q.suggested && <button class={isAccepted(q, { typed: answers, accepted }) ? 'btn btn-s btn-p' : 'btn btn-s'} type="button" aria-pressed={isAccepted(q, { typed: answers, accepted })} onClick={() => setAccepted(a => ({ ...a, [q.n]: !isAccepted(q, { typed: answers, accepted: a }) }))}>{isAccepted(q, { typed: answers, accepted }) ? '✓ Suggestion accepted' : 'Accept suggestion'}</button>}
+                      <label class="sr" for={`q${q.n}`}>{isAccepted(q, { typed: answers, accepted }) ? `Additional input for Q${q.n}` : `Answer to Q${q.n}`}</label>
+                      <textarea id={`q${q.n}`} class="inp" rows={2} style={{ flex: '1 1 320px', width: 'auto' }} placeholder={isAccepted(q, { typed: answers, accepted }) ? 'Additional input (optional), saved with the accepted suggestion' : 'Your answer'} value={shownText(q, { typed: answers, accepted })} onInput={e => setAnswers(a => ({ ...a, [q.n]: (e.target as HTMLTextAreaElement).value }))} />
                     </div>
                   </div>
                 ))}
                 <div class="row">
                   <button class="btn btn-p" type="button" disabled={!!busy} onClick={() => launch('Answers', async () => {
-                    const payload: Record<number, string> = {};
-                    for (const q of v.questions) {
-                      const val = answers[q.n] !== undefined ? answers[q.n] : q.answer;
-                      if (val !== undefined && val !== '') payload[q.n] = val.trim();
-                    }
-                    const r = await api.answers(project, slug, payload, envObj);
+                    const { answers: payload, accepted: acc } = buildAnswers(v.questions, { typed: answers, accepted });
+                    const r = await api.answers(project, slug, payload, envObj, acc);
                     setAnswers({});
+                    setAccepted({});
                     toast(r.resumed ? (r.resumed.ok ? 'Answers saved; the run resumed' : `Answers saved; resume refused: ${r.resumed.err.join(' ')}`) : `Saved ${r.answered} of ${r.total} answers`);
                     return {};
                   })}>{busy === 'Answers' ? <><Spinner /> Saving…</> : (unanswered.length ? 'Save answers' : 'Submit answers and resume')}</button>

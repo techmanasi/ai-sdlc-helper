@@ -686,8 +686,9 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         for (const [k, val] of Object.entries(rawAnswers)) {
           if (qNums.has(String(k)) && typeof val === 'string') answers[k] = val;
         }
+        const accepted = Array.isArray(body.accepted) ? body.accepted.map((n: unknown) => Number(n)).filter((n: number) => qNums.has(String(n))) : [];
         let counts: { total: number; answered: number };
-        try { counts = answerQuestions(path.join(v.dir, ctx.backlogDir, slug, 'questions.md'), answers); } catch (e) { throw new HttpError(400, (e as Error).message); }
+        try { counts = answerQuestions(path.join(v.dir, ctx.backlogDir, slug, 'questions.md'), answers, accepted); } catch (e) { throw new HttpError(400, (e as Error).message); }
         const resumed = body.resume !== false && counts.answered === counts.total ? outcome(start(ctx, slug, { from: v.resumeFrom || undefined })) : null;
         return send(200, { ok: true, ...counts, resumed });
       }

@@ -557,10 +557,19 @@
       const box = t.closest('.row');
       const q = box && box.parentElement ? box.parentElement : null;
       const parts = q ? Array.from(q.children).filter(c => c !== box).map(text) : [];
-      return { n: Number(t.id.slice(1)), title: parts[0] || '', detail: parts.slice(1).join(' · ').slice(0, 500), answer: t.value };
+      return { n: Number(t.id.slice(1)), title: parts[0] || '', detail: parts.slice(1).join(' · ').slice(0, 500), answer: t.value, accepted: !!(box && box.querySelector('button[aria-pressed="true"]')) };
     });
   }
+  /** Types <value> in question n's box (the additional input when its suggestion is accepted). */
   function answer(n, value) { return setValue($(`#q${n}`), value); }
+  /** Toggles "Accept suggestion" on question n; returns whether the suggestion is now accepted. */
+  function acceptSuggestion(n) {
+    const t = $(`#q${n}`);
+    const b = t && t.closest('.row') ? t.closest('.row').querySelector('button[aria-pressed]') : null;
+    if (!b) throw new Error(`sdlcUI.acceptSuggestion: Q${n} has no suggestion to accept`);
+    b.click();
+    return b.getAttribute('aria-pressed') !== 'true';
+  }
   /** The stop card under the stopped stage's last round: its kind, the cause, the main button, the other buttons, the note. */
   function recovery() {
     const r = $(SELECTORS.wayOn);
@@ -952,7 +961,7 @@
     board, boardShow, boardFilter, pick, rowAction,
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
-    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, statusTrail, stepLinks, runDetails, openMenu, openDoc, closeDialog,
+    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, acceptSuggestion, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, statusTrail, stepLinks, runDetails, openMenu, openDoc, closeDialog,
     permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,
