@@ -67,7 +67,6 @@ instead of a plain resume. Find the cases in `src/pipeline/hints.ts`.
 Cases without a recorded fix keep "Resume from <stage>".
 
 ## Left out
-- "Retry now" while waiting: no backend path (see task 7).
 - "Questions and answers (N)" per round: the run records questions only for
   the current pause, not per round.
 - Parallel reviewers and per-stage reviewers on doubt: out of scope in the

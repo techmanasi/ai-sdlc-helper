@@ -68,6 +68,7 @@
     waitText: '#wait-text',
     waitSince: '#wait-since',
     stopWaiting: '[data-sdlc="stop-waiting"]',
+    retryNow: '[data-sdlc="retry-now"]',
     wayOn: '#way-on',
     wayOnButton: '#way-on-button',
     stopCardKind: '#stop-card-kind',
@@ -551,6 +552,8 @@
   /** How long the run has waited so far (from status.json's wait.since), or '' when not shown. */
   function waitSinceText() { return text($(SELECTORS.waitSince, $(SELECTORS.waitPanel))); }
   function stopWaiting() { return click('Stop waiting', $(SELECTORS.waitPanel)); }
+  /** Ends a usage-limit wait and runs the agent again now (the wait goes on if the limit has not reset). */
+  function retryNow() { return click('Retry now', $(SELECTORS.waitPanel)); }
   function questions() {
     return $$(SELECTORS.question, main()).filter(t => /^q\d+$/.test(t.id)).map(t => {
       // <div class="col"><strong>Qn · title</strong><span>body</span><span>Suggested: …</span><div class="row">…textarea</div></div>
@@ -962,7 +965,7 @@
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
     run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, acceptSuggestion, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, statusTrail, stepLinks, runDetails, openMenu, openDoc, closeDialog,
-    permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting,
+    permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting, retryNow,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,
     // code search setup
