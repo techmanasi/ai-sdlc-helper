@@ -339,8 +339,8 @@ export const api = {
   undo: (project: string, slug: string) => call<Outcome>('POST', `${r(project, slug)}/undo`, {}),
   discardStage: (project: string, slug: string, stage?: string, resume = false) => call<Outcome & { resumed?: Outcome }>('POST', `${r(project, slug)}/discard-stage`, { stage, stop: true, resume }),
   restart: (project: string, slug: string, from?: string, env?: Record<string, string>, note?: string) => call<Outcome>('POST', `${r(project, slug)}/restart`, { from, env, note }),
-  answers: (project: string, slug: string, answers: Record<number, string>, env?: Record<string, string>) =>
-    call<{ total: number; answered: number; resumed: Outcome | null }>('POST', `${r(project, slug)}/answers`, { answers, env }),
+  answers: (project: string, slug: string, answers: Record<number, string>, env?: Record<string, string>, accepted: number[] = []) =>
+    call<{ total: number; answered: number; resumed: Outcome | null }>('POST', `${r(project, slug)}/answers`, { answers, accepted, env }),
   permit: (project: string, slug: string, which: string, choice: 'allow' | 'always' | 'deny', env?: Record<string, string>, resume?: boolean) =>
     call<{ ok: boolean; pending: number; resumed: Outcome | null }>('POST', `${r(project, slug)}/permissions`, { which, choice, env, resume }),
   stopWait: (project: string, slug: string) => call<{ ok: true }>('POST', `${r(project, slug)}/stop-wait`, {}),
