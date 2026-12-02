@@ -18,20 +18,38 @@ throws all of that away: it runs `impl-1` again and redoes every check. Every st
    records the stage, the stage round, the attempt, the step key, the time, a **tree hash** (`worktreeFingerprint`) and a
    **docs hash** (the run's docs folder without `logs/`, so Spec and Plan, which write only docs, are covered too). It also
    records what the next step needs: the attempt's test record id, the reviewers that finished, the pushed sha, and so on.
-2. **Resume reads the last checkpoint.** A run resumed at the stage it stopped in finds the latest round's last checkpoint.
-   It recomputes both hashes:
+   It also keeps the step's **files**: the whole worktree (tracked and untracked, not ignored) is staged into a private
+   index and written as a commit under `refs/sdlc-steps/<slug>`, without touching the real index, HEAD or any file
+   (`snapshotWorktree` in `src/runs/index.ts` does this today for run starts). The row records that commit. Not the real
+   index: Red tests (`src/pipeline/stages.ts`, `[red-tests]` commit) and Test repair commit everything staged in it, so
+   staging every file there would put other stages' files into their commits. A ref, not only an index, so `git gc`
+   never prunes the blobs. The run's `logs/` folder is untracked and not ignored, so it is left out of the commit and
+   never restored.
+2. **Stop snapshot.** A stopped run is mostly killed in the middle of a step, and agents edit the worktree directly, so
+   the files then match no finished step. When the pipeline handles SIGTERM, after the agent has exited (`runAgent`
+   returns only on the child's `close`), it writes a `stopped` row: both hashes and the step that was running.
+   - **No `stopped` row** (killed with SIGKILL, crashed, the supervisor killed from outside): compare with the last
+     finished step as below; on a mismatch the stage restarts. Decided 2026-12-03: there is no reliable stop time after a
+     crash (`closeIfGone` writes the time it noticed), so changed files are never sorted by time.
+3. **Resume reads the last checkpoint.** A run resumed at the stage it stopped in finds the latest round's last checkpoint.
+   It recomputes both hashes and compares them with the `stopped` row when there is one, else with the last finished step:
    - **They match** (nothing changed since that step): restore the step's outputs (test log, reviewer files) and start at
      the next step. That is the step that failed or was killed, and the attempt count carries on (attempt 2 of N, not 1).
    - **They differ** (someone edited the branch or the docs): the stage restarts from its first step, as today, and the
      round says what changed since that step (the code, the docs or both). Decided 2026-11-30.
-3. **A killed agent step continues that agent's session** when the agent CLI can continue one: the checkpoint written at
+4. **A killed agent step continues that agent's session** when the agent CLI can continue one: the checkpoint written at
    the agent's start keeps its session id, and the resume hands it back, for example with Claude's `--resume <id>`, and
-   asks it to finish the task. Otherwise, or when the session cannot be continued, that agent alone reruns with the same
-   prompt (the killed agent's prompt, with the same handoff and test failures). The rest of the stage does not rerun.
-4. **Restart stays available.** The stop card's main action becomes "Resume at <step>". "Restart <stage>" is the old
+   asks it to finish the task. Its half-done edits stay in place for it. Otherwise, or when the session cannot be
+   continued, the worktree goes **back to the last finished step's files** first, and that agent alone reruns clean
+   with the same prompt (the killed agent's prompt, with the same handoff and test failures). Decided 2026-12-03: a
+   fresh agent does not start on half-done edits it did not make. The killed agent's files are kept as a commit under
+   `refs/sdlc-killed/<slug>/<step>` and the round names it, so nothing is lost. Not `git stash`: a stash goes back to
+   HEAD, and a red Implement attempt is not committed (`commitAttempt` runs only when the local gate is green), so a
+   stash would drop the earlier attempts too. The rest of the stage does not rerun.
+5. **Restart stays available.** The stop card's main action becomes "Resume at <step>". "Restart <stage>" is the old
    behaviour, offered next to it. `SDLC_RESTART_STAGE=1` asks for the
    stage from its first step; `SDLC_FRESH_BASELINE=1` still forces fresh tests.
-5. **Visible.** Skipped steps show as pills marked "kept from round N". The first step that runs is marked "resumed
+6. **Visible.** Skipped steps show as pills marked "kept from round N". The first step that runs is marked "resumed
    here". A hash mismatch is said in the round: what changed (the code, the docs or both).
 
 ## Steps per stage (what a resume skips to)
@@ -49,7 +67,11 @@ throws all of that away: it runs `impl-1` again and redoes every check. Every st
 
 ## Tasks (one PR each, into `feat/step-resume`)
 1. **Checkpoint module**: `src/pipeline/checkpoints.ts` with `openStage`, `writeCheckpoint`, `closeStage`, `docsHash`,
-   and `resumePoint(ctx, stage)` returning `{ steps, last, match, changed }`. Unit tests. No stage changes yet.
+   and `resumePoint(ctx, stage)` returning `{ steps, last, match, changed }`. Unit tests. No stage changes yet. (Merged
+   as #254.) Its follow-up, before task 2: the step files commit on each checkpoint (`snapshotWorktree` exported from
+   `src/runs/index.ts`, leaving out the run's `logs/`), the `stopped` row, `restoreStep(ctx, row)` that puts the worktree
+   back to a row's files and keeps the current ones under `refs/sdlc-killed/`, and `resumePoint` comparing with the
+   `stopped` row when there is one.
 2. **Implement, with agent session continuation**: checkpoints at every step; a resume starts at the right attempt and
    step; the attempt count is kept; the gate log is restored. Harnesses gain an optional `resumeArgs(session)` and a way
    to read the session id from their output. A killed agent continues its session where that is supported. Pipeline
@@ -65,3 +87,8 @@ throws all of that away: it runs `impl-1` again and redoes every check. Every st
 ## Decisions (2026-11-30)
 - Hash mismatch: restart the stage.
 - Continue a killed agent's session: part of task 2.
+
+## Decisions (2026-12-03)
+- No stop snapshot (a hard kill or a crash): restart the stage on a mismatch. Never sort changed files by time.
+- A killed agent whose session cannot be continued: put the worktree back to the last finished step's files, and rerun
+  it clean. Each step's files are staged into a private index and kept as a commit under a ref.
