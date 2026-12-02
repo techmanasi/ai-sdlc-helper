@@ -199,22 +199,33 @@ export function parseQuestions(text: string): Question[] {
   return out;
 }
 
+/** The Answer line of an accepted suggestion: the suggestion itself, then the user's additional input if any. */
+export function acceptedAnswer(suggested: string, extra: string): string {
+  const base = suggested.trim() ? `Accepted the suggestion: ${suggested.trim()}` : 'accept';
+  const more = extra.trim();
+  return more ? `${base} Additional input: ${more}` : base;
+}
+
 /**
  * Puts each answer on its question's "**Answer:**" line (an answer is one line: newlines become spaces; an empty one
  * keeps what the line had). Returns how many questions there are and how many now have an answer. Throws when the file
- * is missing or a number names no question.
+ * is missing or a number names no question. A question in `accepted` takes its Suggested text as the answer: the line
+ * then states the suggestion, followed by whatever the user typed as "Additional input".
  */
-export function answerQuestions(file: string, answers: Record<string, string>): { total: number; answered: number } {
+export function answerQuestions(file: string, answers: Record<string, string>, accepted: number[] = []): { total: number; answered: number } {
   const text = readText(file);
   if (text === null) throw new Error(`no questions to answer: ${file} is missing`);
   const withLines = withAnswerLines(text);
-  const numbers = new Set(parseQuestions(withLines).map(q => q.n));
-  for (const k of Object.keys(answers)) if (!numbers.has(Number(k))) throw new Error(`there is no question ${k}`);
+  const parsed = parseQuestions(withLines);
+  const numbers = new Set(parsed.map(q => q.n));
+  for (const k of [...Object.keys(answers), ...accepted.map(String)]) if (!numbers.has(Number(k))) throw new Error(`there is no question ${k}`);
+  const suggestedOf = new Map(parsed.map(q => [q.n, q.suggested]));
   let n = 0;
   const lines = withLines.split('\n').map(line => {
     const head = line.match(/^### Q(\d+):/);
     if (head) n = Number(head[1]);
-    const a = (answers[String(n)] ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
+    const typed = (answers[String(n)] ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
+    const a = accepted.includes(n) ? acceptedAnswer(suggestedOf.get(n) ?? '', typed) : typed;
     return /^\*\*Answer:\*\*/.test(line) && a ? `**Answer:** ${a}` : line;
   });
   fs.writeFileSync(file, lines.join('\n'));
