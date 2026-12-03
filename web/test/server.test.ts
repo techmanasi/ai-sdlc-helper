@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { startServer, type RunningServer } from '../server/index.js';
-import { AgyHarness, ClaudeHarness, CodexHarness, OpencodeHarness } from 'ai-sdlc-helper';
+import { AgyHarness, ClaudeHarness, CodexHarness, OpencodeHarness, writeRegistry } from 'ai-sdlc-helper';
 
 const GIT_ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const git = (cwd: string, ...args: string[]) => {
@@ -106,8 +106,10 @@ describe('who may talk to the server', () => {
   });
 
   test('the opening URL turns the token into a cookie, which then signs requests in', async () => {
-    const wrong = await request('GET', '/?t=nope', { token: false });
-    expect(wrong.status).toBe(401);
+    const nearly = `${server.token.slice(0, -1)}${server.token.endsWith('A') ? 'B' : 'A'}`;
+    for (const t of ['nope', '', nearly, server.token.slice(0, -1), `${server.token}x`]) {
+      expect((await request('GET', `/?t=${t}`, { token: false })).status).toBe(401);
+    }
     const open = await request('GET', `/?t=${server.token}`, { token: false });
     expect(open.status).toBe(302);
     const cookie = String(open.headers['set-cookie']).split(';')[0];
@@ -309,6 +311,36 @@ test('a start that arrives while the choice is being saved waits for the save', 
   save.end(body.slice(5));
   expect(await saved).toBe(200);
   expect((await start).status).toBe(200);
+});
+
+test('a PR sync shows its progress in its own project only, also when another has a run of the same name', async () => {
+  const other = path.join(base, 'other');
+  fs.cpSync(repo, other, { recursive: true });
+  writeRegistry([{ name: 'shop', path: repo, addedAt: 'x' }, { name: 'other', path: other, addedAt: 'x' }], env);
+  const bin = path.join(base, 'slow-gh');
+  fs.mkdirSync(bin);
+  // gh answers only when told to, so the sync is still in flight however slow or fast the machine is.
+  const release = path.join(base, 'gh-release');
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\necho "$@" >> "$GH_RELEASE.asked"\nn=0\nwhile [ ! -f "$GH_RELEASE" ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done\nexit 1\n', { mode: 0o755 });
+  // The server copies its environment when it starts, so it is started again with this gh on its PATH.
+  await server.close();
+  env = { ...env, PATH: `${bin}:${env.PATH}`, GH_RELEASE: release };
+  server = await startServer({ port: 0, env, cwd: repo, uiDir: path.join(base, 'ui'), pollMs: 100, cli: ['/bin/sh', '-c', 'echo "$@"; exit 3', 'sh'] });
+  const progress = (project: string) => get(`/api/projects/${project}/runs/ask-one/pr-sync-progress`).then(r => r.json.label as string);
+  let ended: Reply | undefined;
+  const sync = post('/api/projects/shop/runs/ask-one/pr-sync').then(r => (ended = r));
+  try {
+    const seen = await until(async () => ({ label: await progress('shop'), ended: ended?.body }), s => s.label !== '' || s.ended !== undefined);
+    // A sync that ended without ever showing its progress says what it answered.
+    expect(seen.ended).toBeUndefined();
+    expect(await progress('other')).toBe('');
+    // It is this stand-in that was asked, not the machine's own gh.
+    await until(async () => fs.existsSync(`${release}.asked`), asked => asked);
+  } finally {
+    fs.writeFileSync(release, '');
+    await sync;
+  }
+  expect(await progress('shop')).toBe('');
 });
 
 test('the board streams as Server-Sent Events', async () => {

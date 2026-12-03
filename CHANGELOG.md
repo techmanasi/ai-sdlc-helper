@@ -10,7 +10,36 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
 
 ## [Unreleased]
 
+### Behaviour changes to know before upgrading
+- **A usage limit now stops the run.** The message names the reset time and the agent is not run again. To wait it
+  out as before, set `SDLC_LIMIT_RETRY` to the seconds between tries (default 0, off); `SDLC_LIMIT_MAX_WAIT` caps the
+  wait (#78, #79).
+- Finalise marks a pull request it knows about ready for review, including a draft opened for CI when *Create PR* is
+  off (#197).
+- A run does not bring other people's commits on its GitHub branch into the task: the branch sync moves the run to a
+  new `<branch>_<n>`. `SDLC_MOVE_BRANCH=0` turns the move off (#132, #158).
+- New tests that already pass before implementation are refused at Red tests (#151).
+
+### Security
+- The web UI compares the sign-in link's token in constant time, as it already did for the cookie and header.
+
 ### Added
+- **Full test suite in CI** (`tests.fullSuite: "ci"`): a draft PR opens at Red tests and Implement waits for green CI
+  (#85).
+- **Resolve conflicts** stage after Finalise, with independent reviewers when the agent is unsure (#86, #99).
+- **Branch sync** with GitHub before every stage, and a push check after Plan (#132, #158).
+- **OpenCode** as an agent for the pipeline's stages (#104).
+- `discard-stage`, to retry a stage from a clean tree, and **Undo last start** (#74, #98).
+- Copies of a run's files kept at each step, and `delete-copies` to remove them.
+- Web UI: edit a backlog item; the files changed per stage as a tree; Markdown files rendered; one searchable model
+  list with a refresh button; a stop card for each kind of stop; rounds and Implement attempts with their errors, cost
+  and questions; search on the Completed page; run behaviour and appearance settings; a default editor per project.
+- Web UI: set the Review loop limit; add a note to a resumed stage or to Review; mark a draft PR ready; accept a
+  suggested answer and add to it; retry at once during a usage-limit wait.
+- **Auto-accept** as a project default, and each run's own choice saved with the run (#267).
+- A code indexer setup dialog in the web UI.
+- `doctor` reports whether `gh` is installed, and whether `gh`, `claude` and `codex` are signed in
+  (recommendations).
 - Run page: the test lock, the steps of each stage, time, tokens and cost per stage, and the pipeline's guarantees as
   live facts; recovery shown as three cards; an output panel that follows the log (#161, #164).
 - Board as rows with a stage strip, filters (All, Running, Needs you, Failed) and a Cost column; a whole-run totals
@@ -24,6 +53,13 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   no longer repeats the same work and the same stop.
 
 ### Changed
+- Every agent stage first checks that its agent can run.
+- Implement runs the task's red tests by name, and reuses test results while the code is unchanged.
+- The web UI updates from events instead of polling, and the board and Completed page load much faster (#117 to #145).
+- The pipeline commits the pull request link and reports on the run's branch and no longer writes into the main
+  checkout (#153, #156).
+- Errors are kept in full in `errors.log` (#130, #150).
+
 - Run page: an always-visible stage pane under the stage rail, joined to the selected tile, showing the steps of the
   running (or stopped) stage, its rounds, agent, model and effort. Tiles show a round pill and a pull request badge; a
   stage that has not started lists the steps it will run.
@@ -36,6 +72,9 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   that repeat after one Red tests retry.
 
 ### Fixed
+- The progress of a PR sync was shared between projects with a run of the same name.
+- A run whose process was killed is closed as interrupted, and its orphaned pipeline is stopped (#155).
+- A harness no longer keeps a model or effort that belongs to another one (#199, #200, #201).
 - The env quick buttons add a row for you to fill in (#179).
 - A failing test was labelled flaky when a same-named test in its file passed on the re-run; retry results are now
   matched per occurrence.

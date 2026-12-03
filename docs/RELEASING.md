@@ -4,35 +4,24 @@ Releases are cut by pushing a version tag. The workflow `.github/workflows/relea
 tag, publishes the package to npm with provenance and creates the GitHub release from `CHANGELOG.md`. Versions follow
 [semver](https://semver.org/); below 1.0.0 a minor version may break commands or settings.
 
-## Once, before the first release
+## Publishing setup
 
-1. **npm account.** Sign in to npmjs.com as the account that will own `ai-sdlc-helper`, with two-factor
-   authentication on. The name is free (`npm view ai-sdlc-helper` returns 404) until the first publish takes it.
-2. **A publish token for the first release.** npm trusted publishing can only be set up for a package that exists, so
-   the first publish uses a token:
-   - npmjs.com > Access Tokens > Generate New Token > **Granular Access Token**: packages and scopes **Read and
-     write**, all packages (the package does not exist yet), a short expiry (7 days is enough), and tick
-     "Bypass two-factor authentication" so CI can publish.
-   - GitHub > imaimai86/ai-sdlc-helper > Settings > Secrets and variables > Actions > New repository secret:
-     name `NPM_TOKEN`, the token as the value.
-3. **After the first release, switch to trusted publishing** (no long-lived token):
-   - npmjs.com > ai-sdlc-helper > Settings > Trusted Publisher > GitHub Actions: organization or user `imaimai86`,
-     repository `ai-sdlc-helper`, workflow filename `release.yml`, environment empty.
-   - Under "Publishing access", choose "Require two-factor authentication and disallow tokens".
-   - Delete the `NPM_TOKEN` secret on GitHub and revoke the token on npm. The workflow updates npm to 11.5.1 or newer,
-     which publishes through OIDC when no token is set.
-4. **The repository stays public**: npm provenance is only accepted from public repositories, and `repository.url` in
-   `package.json` must keep naming `imaimai86/ai-sdlc-helper`.
-5. **Workflow permissions**: the workflow asks for `contents: write` (the release) and `id-token: write` (provenance)
-   itself. If Settings > Actions > General restricts workflow permissions to read, the job-level `permissions` block
-   still applies; nothing to change unless an organization policy blocks it.
+Done once; the first releases are on npm. What must stay true:
+
+- **Trusted publishing.** npmjs.com > ai-sdlc-helper > Settings > Trusted Publisher > GitHub Actions names organization
+  `techmanasi`, repository `ai-sdlc-helper`, workflow `release.yml`. The workflow publishes through OIDC; if an
+  `NPM_TOKEN` repository secret is set, it uses that token instead.
+- **The repository stays public**: npm provenance is only accepted from public repositories, and `repository.url` in
+  `package.json` must keep naming `techmanasi/ai-sdlc-helper`.
+- **Workflow permissions**: the workflow asks for `contents: write` (the release) and `id-token: write` (provenance)
+  itself. If Settings > Actions > General restricts workflow permissions to read, the job-level `permissions` block
+  still applies; nothing to change unless an organization policy blocks it.
 
 ## Cutting a release
 
 1. Start from an up-to-date `main` with a clean working tree and a green CI run.
-2. In `CHANGELOG.md`, move the entries under `## [Unreleased]` to a new `## [X.Y.Z] - YYYY-MM-DD` section (for the
-   first release, replace `- Unreleased` in `## [0.1.0] - Unreleased` with the date), and add the compare link at the
-   bottom. Merge that change through a pull request. The workflow fails a tag whose CHANGELOG heading still says
+2. In `CHANGELOG.md`, move the entries under `## [Unreleased]` to a new `## [X.Y.Z] - YYYY-MM-DD` section, and add the
+   compare link at the bottom. Merge that change through a pull request. The workflow fails a tag whose CHANGELOG heading still says
    Unreleased, and one with no section for its version.
 3. Check the release locally:
    ```
@@ -46,7 +35,6 @@ tag, publishes the package to npm with provenance and creates the GitHub release
    ```
    npm version patch           # or minor, major, or an exact version: npm version 0.1.0
    ```
-   For 0.1.0 itself the version is already in `package.json`, so tag it directly: `git tag -a v0.1.0 -m v0.1.0`.
    Pre-releases: `npm version prerelease --preid beta` gives `X.Y.Z-beta.0`, published to the `next` dist-tag
    and marked as a pre-release on GitHub.
 5. Push the commit, then the tag:
@@ -105,19 +93,19 @@ clean, build, check).
 The package has a `prepare` script (`npm run build`), because `dist/` is not committed. What works and what does not
 (tested with npm 10.9.7):
 
-- **Inside a project:** `npm i github:imaimai86/ai-sdlc-helper` (or `#<branch>`, `#vX.Y.Z`) works: npm clones it,
+- **Inside a project:** `npm i github:techmanasi/ai-sdlc-helper` (or `#<branch>`, `#vX.Y.Z`) works: npm clones it,
   installs the dev dependencies in the clone, runs `prepare` and installs the built package.
-- **Global, from git: broken in npm 10.** `npm i -g github:imaimai86/ai-sdlc-helper` leaves a dangling link in the
+- **Global, from git: broken in npm 10.** `npm i -g github:techmanasi/ai-sdlc-helper` leaves a dangling link in the
   global `node_modules` and no working command. npm runs the clone's own install in global mode, which links the
   temporary clone into the global folder before it is deleted. This happens to any package with a `prepare` script
   (checked with a one-file package), so it cannot be fixed in this repository.
 - **Global, from git, the way that works:** pack first, then install the tarball:
   ```
-  npm pack github:imaimai86/ai-sdlc-helper#main
+  npm pack github:techmanasi/ai-sdlc-helper#main
   npm i -g ./ai-sdlc-helper-*.tgz
   ```
 - **Global, from a GitHub release:** each release has the npm tarball attached, so
-  `npm i -g https://github.com/imaimai86/ai-sdlc-helper/releases/download/vX.Y.Z/ai-sdlc-helper-X.Y.Z.tgz` works
+  `npm i -g https://github.com/techmanasi/ai-sdlc-helper/releases/download/vX.Y.Z/ai-sdlc-helper-X.Y.Z.tgz` works
   without the npm registry.
 
 ## Single executable (optional, not released yet)

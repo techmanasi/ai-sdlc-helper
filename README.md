@@ -1,38 +1,38 @@
 # Software Factory
 
-**ai-sdlc-helper** runs an AI-driven SDLC pipeline on your project with Claude Code agents: Spec, Plan, Red tests, Implement, Review and Ship, each stage checked before the next starts.
+**ai-sdlc-helper** runs an AI-driven SDLC pipeline on your project with AI coding agents: Spec, Plan, Red tests, Implement, Test repair, Review, Finalise and Resolve conflicts, each stage checked before the next starts. Claude Code is the default agent; Codex, Antigravity (`agy`) and OpenCode can run stages too.
 
 It works with the project's own language, test framework and database: it detects the test runner (Jest, Vitest, Mocha, node:test, or any runner that writes JUnit XML), reads `sdlc.config.json` for anything detection cannot know, and sets up a test framework for projects that have none.
 
-> Early work: the command and the pipeline engine are here; the Claude Code plugin (slash commands, control pane, guard hooks) and the npm release come next. See [docs/PLAN.md](docs/PLAN.md).
+> Early work, below version 1.0: the command, the pipeline engine and the web app are here and published to npm. The Claude Code plugin (slash commands, control pane, guard hooks) described in [docs/PLAN.md](docs/PLAN.md) is not built yet.
 
 ## Requirements
 - Node 18 or newer to run the tool. Your project may use any Node version: when it asks for another one (`.nvmrc`, `.node-version`, `.tool-versions`, `volta.node` or `engines.node`), its commands run through fnm, Volta, nvm or npx.
-- git, and [Claude Code](https://claude.com/claude-code) (`claude` on PATH) for the pipeline.
+- git.
+- An agent CLI on PATH, signed in, for the pipeline: [Claude Code](https://claude.com/claude-code) (`claude`) by default, or `codex`, `agy` or `opencode` for the stages set to use them.
+- [GitHub CLI](https://cli.github.com) (`gh`), signed in, for pull requests, their status in the web app, and running the full test suite in CI (`tests.fullSuite: "ci"`).
 - A code indexer is recommended, not required: [graft](https://www.npmjs.com/package/@nanonets/graft), graphify or your own. Without one the agents search with Grep and Glob.
 - macOS or Linux. Windows is not tested yet: commands run through Git for Windows' `sh.exe` when it is installed, else `cmd.exe`, and `stop` uses `taskkill`.
 
 ## Install
-Once it is published to npm:
-
 ```bash
 npm i -g ai-sdlc-helper
 ```
 
-Until then, pack it from GitHub and install the tarball (the `prepare` script builds `dist/` while packing), or install the tarball attached to a GitHub release:
+The npm release can be behind `main`. To run what is on `main`, pack it from GitHub and install the tarball (the `prepare` script builds `dist/` while packing), or install the tarball attached to a GitHub release:
 
 ```bash
-npm pack github:imaimai86/ai-sdlc-helper && npm i -g ./ai-sdlc-helper-*.tgz
+npm pack github:techmanasi/ai-sdlc-helper && npm i -g ./ai-sdlc-helper-*.tgz
 npm i -g <tarball URL from a GitHub release>
 ```
 
-`npm i -g github:imaimai86/ai-sdlc-helper` does not work: npm (seen with 10.9) leaves a dangling global link for any git package with a `prepare` script. Installing from git into a project (`npm i github:imaimai86/ai-sdlc-helper`) works. How releases are made: [docs/RELEASING.md](docs/RELEASING.md); what changed: [CHANGELOG.md](CHANGELOG.md).
+`npm i -g github:techmanasi/ai-sdlc-helper` does not work: npm (seen with 10.9) leaves a dangling global link for any git package with a `prepare` script. Installing from git into a project (`npm i github:techmanasi/ai-sdlc-helper`) works. How releases are made: [docs/RELEASING.md](docs/RELEASING.md); what changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 ```bash
 cd my-project
 ai-sdlc-helper add                  # register the project: shows the settings, offers sdlc.config.json and a backlog index
-ai-sdlc-helper doctor --run-tests   # check Node, git, claude, the settings, the code indexer, the backlog; run the tests once
+ai-sdlc-helper doctor --run-tests   # check Node, git, the agent CLIs and gh with their sign-ins, the settings, the code indexer, the backlog; run the tests once
 ```
 
 Turn a bug report or feature request into a backlog item. A Claude agent reads the code, asks you what it cannot settle, and writes `Docs/backlog/<slug>/brief.md` and the line in `Docs/backlog/index.md` (`backlogDir` changes the folder); then the tool lists the new items and offers to commit them:
@@ -76,8 +76,8 @@ model and effort, its output as it is written, the questions to answer and the r
 files and run record, and every control: start, resume, resume at a stage, restart, stop, discard. Model, effort and any
 other variable (`SDLC_BASE`, `SDLC_LIMIT_RETRY` …) can be set for a run before it starts or resumes. New backlog items
 are written in the page, projects are registered and checked there, and ⌘K / Ctrl-K runs any command of the tool.
-Light, dark or the system's theme. Settings are read-only for now; editing them and the prompts comes next
-([docs/web-ui.md](docs/web-ui.md)).
+Light, dark or the system's theme. A project's settings (agents and models, the review loop limit, run behaviour) can
+be edited in the page; the stage prompts cannot yet ([docs/web-ui.md](docs/web-ui.md)).
 
 The server listens on 127.0.0.1 only and answers only the browser that opened its URL (a token, then a cookie);
 requests naming another host or sent from another site are refused. Stopping it (Ctrl-C) never stops a run.
