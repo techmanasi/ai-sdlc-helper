@@ -106,8 +106,10 @@ describe('who may talk to the server', () => {
   });
 
   test('the opening URL turns the token into a cookie, which then signs requests in', async () => {
-    const wrong = await request('GET', '/?t=nope', { token: false });
-    expect(wrong.status).toBe(401);
+    const nearly = `${server.token.slice(0, -1)}${server.token.endsWith('A') ? 'B' : 'A'}`;
+    for (const t of ['nope', '', nearly, server.token.slice(0, -1), `${server.token}x`]) {
+      expect((await request('GET', `/?t=${t}`, { token: false })).status).toBe(401);
+    }
     const open = await request('GET', `/?t=${server.token}`, { token: false });
     expect(open.status).toBe(302);
     const cookie = String(open.headers['set-cookie']).split(';')[0];
