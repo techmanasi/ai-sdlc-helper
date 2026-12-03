@@ -32,7 +32,7 @@ npm i -g <tarball URL from a GitHub release>
 ```bash
 cd my-project
 ai-sdlc-helper add                  # register the project: shows the settings, offers sdlc.config.json and a backlog index
-ai-sdlc-helper doctor --run-tests   # check Node, git, claude, the settings, the code indexer, the backlog; run the tests once
+ai-sdlc-helper doctor --run-tests   # check Node, git, the agent CLIs and gh with their sign-ins, the settings, the code indexer, the backlog; run the tests once
 ```
 
 Turn a bug report or feature request into a backlog item. A Claude agent reads the code, asks you what it cannot settle, and writes `Docs/backlog/<slug>/brief.md` and the line in `Docs/backlog/index.md` (`backlogDir` changes the folder); then the tool lists the new items and offers to commit them:
