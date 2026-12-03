@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { startServer, type RunningServer } from '../server/index.js';
-import { AgyHarness, ClaudeHarness, CodexHarness, OpencodeHarness } from 'ai-sdlc-helper';
+import { AgyHarness, ClaudeHarness, CodexHarness, OpencodeHarness, writeRegistry } from 'ai-sdlc-helper';
 
 const GIT_ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const git = (cwd: string, ...args: string[]) => {
@@ -311,6 +311,22 @@ test('a start that arrives while the choice is being saved waits for the save', 
   save.end(body.slice(5));
   expect(await saved).toBe(200);
   expect((await start).status).toBe(200);
+});
+
+test('a PR sync shows its progress in its own project only, also when another has a run of the same name', async () => {
+  const other = path.join(base, 'other');
+  fs.cpSync(repo, other, { recursive: true });
+  writeRegistry([{ name: 'shop', path: repo, addedAt: 'x' }, { name: 'other', path: other, addedAt: 'x' }], env);
+  const bin = path.join(base, 'slow-gh');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\nsleep 3\nexit 1\n', { mode: 0o755 });
+  env.PATH = `${bin}:${env.PATH}`;
+  const progress = (project: string) => get(`/api/projects/${project}/runs/ask-one/pr-sync-progress`).then(r => r.json.label as string);
+  const sync = post('/api/projects/shop/runs/ask-one/pr-sync');
+  await until(() => progress('shop'), label => label !== '');
+  expect(await progress('other')).toBe('');
+  await sync;
+  expect(await progress('shop')).toBe('');
 });
 
 test('the board streams as Server-Sent Events', async () => {
