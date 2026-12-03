@@ -2,7 +2,7 @@
 // control the engine has (start, resume, restart from a stage, stop, discard). An item with no run shows its brief.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { REVIEW_LIMIT_ENV, REVIEW_LIMIT_REQUIREMENT } from 'ai-sdlc-helper/review-limit';
-import { isAnswered, isAccepted, shownText, buildAnswers } from './accept';
+import { isAnswered, isAccepted, shownText, buildAnswers, acceptAllAnswers, answersQuestions } from './accept';
 import { api, type ModelInfo, type RunView, type SettingsView } from './api';
 import { configValue } from './modelFilter';
 import { ModelSelect } from './ModelSelect';
@@ -311,6 +311,8 @@ export function Run({ slug }: { slug: string }) {
     setV(p => p && { ...p, autoAccept: on });
   };
   const setAutoAccept = async (on: boolean) => {
+    // Busy while saving: the checkboxes and every launch button wait, so nothing starts on the old choice.
+    setBusy('Saving auto-accept');
     setAutoPending(on);
     try {
       await saveAutoAccept(on);
@@ -319,6 +321,7 @@ export function Run({ slug }: { slug: string }) {
       setAutoSaveError(`Could not save auto-accept for this run: ${(e as Error).message}`);
     } finally {
       setAutoPending(null);
+      setBusy('');
     }
   };
 
@@ -419,6 +422,7 @@ export function Run({ slug }: { slug: string }) {
   }
 
   function launch(label: string, work: () => Promise<unknown>) {
+    if (autoPending !== null) { toast('Saving auto-accept; try again in a moment'); return; }
     if (!canLaunch) { toast(limitError); return; }
     return act(label, work);
   }
@@ -519,23 +523,15 @@ export function Run({ slug }: { slug: string }) {
     const auto = v.recovery?.autoAction;
     if (!auto) return;
     if (!isResumeCommand(auto.command)) { void copyFix(auto.command); return; }
+    if (answersQuestions(auto)) { acceptAllSuggestions(); return; }
     const customEnv = auto.env ? { ...envObj, ...auto.env } : envObj;
     if (auto.command.includes(' permit ')) { launch(auto.label, () => api.permit(project, slug, 'all', 'allow', envObj)); return; }
     const from = auto.command.match(/(?:^|\s)--from\s+(\S+)/)?.[1];
-    launch(auto.label, async () => {
-      // An action that turns auto-accept on must also replace a saved "off", which would otherwise win.
-      if (auto.env?.SDLC_AUTO_ACCEPT === '1') await saveAutoAccept(true);
-      return startRun(from || v.resumeFrom || undefined, customEnv);
-    });
+    launch(auto.label, () => startRun(from || v.resumeFrom || undefined, customEnv));
   };
   const acceptAllSuggestions = () => launch('Accept all suggestions', async () => {
-    // A question with a suggestion is accepted (saved as "Accepted the suggestion: ..."); one without says accept.
-    const payload: Record<number, string> = {};
-    const acc = v.questions.filter(q => q.suggested).map(q => q.n);
-    for (const q of v.questions) if (!q.suggested) payload[q.n] = 'accept';
-    await saveAutoAccept(true);
-    const effectiveEnv = { ...envObj, SDLC_AUTO_ACCEPT: '1' };
-    const r = await api.answers(project, slug, payload, effectiveEnv, acc);
+    const { answers: payload, accepted: acc } = acceptAllAnswers(v.questions);
+    const r = await api.answers(project, slug, payload, envObj, acc);
     setAnswers({});
     setAccepted({});
     toast(r.resumed ? (r.resumed.ok ? 'All suggestions accepted; the run resumed' : `Suggestions accepted; resume refused: ${r.resumed.err.join(' ')}`) : `Accepted all suggestions (${r.answered} of ${r.total})`);
@@ -799,9 +795,10 @@ export function Run({ slug }: { slug: string }) {
               <input
                 type="checkbox"
                 checked={auto.checked}
+                disabled={!!busy}
                 onChange={e => setAutoAccept((e.target as HTMLInputElement).checked)}
               />
-              <span>Auto-accept suggested answers (Spec, Plan, Triage){auto.note}</span>
+              <span>Auto-accept suggested answers (Spec, Plan){auto.note}</span>
             </label>
             {autoError && <span class="small s-failed" role="alert">{autoError}</span>}
             {catalog && <details class="small"><summary style={{ cursor: 'pointer' }}>Review: {envObj.SDLC_REVIEW_MODE === 'multi' ? 'multi-model' : 'single'}</summary><div style={{ marginTop: '6px' }}>{reviewConfig()}</div></details>}
@@ -1544,9 +1541,10 @@ export function Run({ slug }: { slug: string }) {
                 <input
                   type="checkbox"
                   checked={auto.checked}
+                  disabled={!!busy}
                   onChange={e => setAutoAccept((e.target as HTMLInputElement).checked)}
                 />
-                <span class="small">Auto-accept suggested answers (Spec, Plan, Triage){auto.note}</span>
+                <span class="small">Auto-accept suggested answers (Spec, Plan){auto.note}</span>
               </label>
               {autoError && <span class="small s-failed" role="alert">{autoError}</span>}
               {limitError && <span class="small s-failed" role="alert">{REVIEW_LIMIT_ENV} {REVIEW_LIMIT_REQUIREMENT}</span>}

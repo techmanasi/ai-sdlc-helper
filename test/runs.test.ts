@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { readRunOptions, saveRunOptions } from '../src/runs/options.js';
+import { readRunOptions, runOptionsFile, saveRunOptions } from '../src/runs/options.js';
 import { main } from '../src/cli/main.js';
 import { alive, killTree, projectRoot } from '../src/runs/records.js';
 import { repoRulesFile } from '../src/permissions/index.js';
@@ -428,6 +428,28 @@ describe('stop and status', () => {
 });
 
 describe('discard and restart', () => {
+  test('a choice saved before the first start is discarded too, behind --yes', async () => {
+    saveRunOptions(reg(), 'alpha', { autoAccept: false });
+    const ask = await cli(['discard', 'alpha']);
+    expect(ask.status).toBe(6);
+    expect(ask.stdout).toContain('saved run options');
+    expect(ask.stdout).not.toMatch(/commit\(s\)/);
+    expect(readRunOptions(reg(), 'alpha')).toEqual({ autoAccept: false });
+    expect((await cli(['discard', 'alpha', '--yes'])).status).toBe(0);
+    expect(readRunOptions(reg(), 'alpha')).toEqual({});
+    expect((await cli(['discard', 'alpha', '--yes'])).status).toBe(1);
+  });
+
+  test('saving a choice replaces the file whole: a reader of the old one never sees it cut short', () => {
+    saveRunOptions(reg(), 'alpha', { autoAccept: false });
+    const old = fs.openSync(runOptionsFile(reg(), 'alpha'), 'r');
+    saveRunOptions(reg(), 'alpha', { autoAccept: true });
+    expect(JSON.parse(fs.readFileSync(old, 'utf8'))).toEqual({ autoAccept: false });
+    fs.closeSync(old);
+    expect(readRunOptions(reg(), 'alpha')).toEqual({ autoAccept: true });
+    expect(fs.readdirSync(path.dirname(runOptionsFile(reg(), 'alpha')))).toEqual(['alpha.json']);
+  });
+
   test("a restart keeps the run's saved auto-accept choice; a discard forgets it", async () => {
     await finishedRunWithWork();
     saveRunOptions(reg(), 'alpha', { autoAccept: false });

@@ -293,9 +293,24 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
   const triage = triageRoutes({ env, claude: opts.claude || 'claude', project, projects, contextFor });
 
+  /** The saves of run options not answered yet, by project and slug. */
+  const savingOptions = new Map<string, Promise<unknown>>();
+
   async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> {
     const parts = url.pathname.split('/').filter(Boolean).slice(1).map(decodeURIComponent); // after "api"
     const method = req.method || 'GET';
+    // A launch of a run that arrives while its options are still being saved waits for them, so it cannot start on the
+    // old choice. Registered before the body is read: the save counts from the moment its request is here.
+    const run = method === 'POST' ? /^\/api\/projects\/([^/]+)\/runs\/([^/]+)\/(options|start|restart|answers|permissions|discard-stage|test-issues|ci-fix)$/.exec(url.pathname) : null;
+    if (run) {
+      const key = `${run[1]}/${run[2]}`;
+      const before = savingOptions.get(key);
+      if (run[3] === 'options') {
+        const saved = new Promise<void>(done => res.once('close', () => done()));
+        const all = Promise.all([before, saved]).then(() => { if (savingOptions.get(key) === all) savingOptions.delete(key); });
+        savingOptions.set(key, all);
+      } else if (before) await before;
+    }
     const body = (method === 'POST' || method === 'PUT') ? await readBody(req) : {};
     const send = (status: number, v: unknown) => sendJson(res, status, v);
     // Triage runs check their input (400) before the project is looked up (404).
@@ -664,14 +679,17 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       }
       if (action === 'options') {
         const v = runView(ctx, slug, { changes: false, tailLines: 0 });
-        // Auto-accept can be changed in any state, before the first start too; only PR creation closes with Finalise.
-        if (typeof body.autoAccept === 'boolean') saveRunOptions(ctx.reg, slug, { autoAccept: body.autoAccept });
-        if (typeof body.autoAccept === 'boolean' && typeof body.createPr !== 'boolean') {
-          return send(200, { ok: true, createPr: v.createPr === true, autoAccept: body.autoAccept });
+        // Everything asked is checked before anything is written: a refused request changes nothing.
+        for (const key of ['autoAccept', 'createPr']) {
+          if (body[key] !== undefined && typeof body[key] !== 'boolean') throw new HttpError(400, `${key} must be true or false`);
         }
-        if (v.stage === 'Finalise' || v.state === 'done') {
+        // Auto-accept can be changed in any state, before the first start too; only PR creation closes with Finalise.
+        const autoOnly = typeof body.autoAccept === 'boolean' && body.createPr === undefined;
+        if (!autoOnly && (v.stage === 'Finalise' || v.state === 'done')) {
           throw new HttpError(400, 'Finalise stage has already started; cannot modify PR creation setting');
         }
+        if (typeof body.autoAccept === 'boolean') saveRunOptions(ctx.reg, slug, { autoAccept: body.autoAccept });
+        if (autoOnly) return send(200, { ok: true, createPr: v.createPr === true, autoAccept: body.autoAccept });
         const optDir = path.join(v.dir || ctx.root, ctx.backlogDir, slug, 'logs');
         fs.mkdirSync(optDir, { recursive: true });
         const optFile = path.join(optDir, 'finalise-options.json');

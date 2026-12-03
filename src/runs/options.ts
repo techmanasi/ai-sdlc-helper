@@ -23,10 +23,15 @@ export function readRunOptions(reg: string, slug: string): SavedRunOptions {
   }
 }
 
+let writes = 0;
+
+/** Written beside and renamed over, so a pipeline reading meanwhile sees the old choice or the new one, never half a file. */
 export function saveRunOptions(reg: string, slug: string, options: SavedRunOptions): void {
   const file = runOptionsFile(reg, slug);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(options, null, 2)}\n`);
+  const tmp = `${file}.${process.pid}.${writes++}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(options, null, 2)}\n`);
+  fs.renameSync(tmp, file);
 }
 
 export const dropRunOptions = (reg: string, slug: string): void => fs.rmSync(runOptionsFile(reg, slug), { force: true });

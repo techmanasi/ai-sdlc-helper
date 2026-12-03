@@ -48,3 +48,16 @@ export function buildAnswers(questions: Q[], d: AnswerDraft): { answers: Record<
   }
   return { answers, accepted };
 }
+
+/**
+ * "Accept all suggestions" for the questions waiting now: a suggested one is accepted, one without says accept. It
+ * answers these questions only and never switches auto-accept on.
+ */
+export function acceptAllAnswers(questions: ReadonlyArray<Pick<Question, 'n' | 'suggested'>>): { answers: Record<number, string>; accepted: number[] } {
+  const answers: Record<number, string> = {};
+  for (const q of questions) if (!q.suggested) answers[q.n] = 'accept';
+  return { answers, accepted: questions.filter(q => q.suggested).map(q => q.n) };
+}
+
+/** A recorded way on that asks for auto-accept (answering the questions): the page answers the waiting ones instead. */
+export const answersQuestions = (auto: { env?: Record<string, string> }): boolean => auto.env?.SDLC_AUTO_ACCEPT === '1';
