@@ -243,6 +243,9 @@ export function Run({ slug }: { slug: string }) {
   const [accepted, setAccepted] = useState<Record<number, boolean>>({});
   const [env, setEnv] = useState<[string, string][]>(() => loadEnv(project, slug));
   const [createPr, setCreatePr] = useState(false);
+  /** The auto-accept choice being saved, shown until the run's view carries it. */
+  const [autoPending, setAutoPending] = useState<boolean | null>(null);
+  const [autoSaveError, setAutoSaveError] = useState('');
   const [catalog, setCatalog] = useState<SettingsView | null>(null);
   const refreshCatalog = () => api.settings(project, { refresh: true }).then(setCatalog);
   useEffect(() => { api.settings(project).then(setCatalog).catch(() => setCatalog(null)); }, [project]);
@@ -300,6 +303,25 @@ export function Run({ slug }: { slug: string }) {
     else if (envObj.SDLC_CREATE_PR === '1') setCreatePr(true);
   }, [v?.createPr]);
 
+  /** Saves the choice with the run and drops this browser's own row, which the saved choice replaces. Throws when not saved. */
+  const saveAutoAccept = async (on: boolean) => {
+    setAutoSaveError('');
+    await api.setOptions(project, slug, { autoAccept: on });
+    setEnv(rows => setEnvValue(rows, 'SDLC_AUTO_ACCEPT', ''));
+    setV(p => p && { ...p, autoAccept: on });
+  };
+  const setAutoAccept = async (on: boolean) => {
+    setAutoPending(on);
+    try {
+      await saveAutoAccept(on);
+      toast(on ? 'Auto-accept on, saved for this run' : 'Auto-accept off, saved for this run');
+    } catch (e) {
+      setAutoSaveError(`Could not save auto-accept for this run: ${(e as Error).message}`);
+    } finally {
+      setAutoPending(null);
+    }
+  };
+
   const handleToggleCreatePr = async (checked: boolean) => {
     setCreatePr(checked);
     setEnvVar('SDLC_CREATE_PR', checked ? '1' : '0');
@@ -317,6 +339,8 @@ export function Run({ slug }: { slug: string }) {
   useEffect(() => {
     setAnswers({});
     setAccepted({});
+    setAutoPending(null);
+    setAutoSaveError('');
     setOpenDirs({});
     setStageDirs({});
     load();
@@ -498,14 +522,18 @@ export function Run({ slug }: { slug: string }) {
     const customEnv = auto.env ? { ...envObj, ...auto.env } : envObj;
     if (auto.command.includes(' permit ')) { launch(auto.label, () => api.permit(project, slug, 'all', 'allow', envObj)); return; }
     const from = auto.command.match(/(?:^|\s)--from\s+(\S+)/)?.[1];
-    launch(auto.label, () => startRun(from || v.resumeFrom || undefined, customEnv));
+    launch(auto.label, async () => {
+      // An action that turns auto-accept on must also replace a saved "off", which would otherwise win.
+      if (auto.env?.SDLC_AUTO_ACCEPT === '1') await saveAutoAccept(true);
+      return startRun(from || v.resumeFrom || undefined, customEnv);
+    });
   };
   const acceptAllSuggestions = () => launch('Accept all suggestions', async () => {
     // A question with a suggestion is accepted (saved as "Accepted the suggestion: ..."); one without says accept.
     const payload: Record<number, string> = {};
     const acc = v.questions.filter(q => q.suggested).map(q => q.n);
     for (const q of v.questions) if (!q.suggested) payload[q.n] = 'accept';
-    setEnvVar('SDLC_AUTO_ACCEPT', '1');
+    await saveAutoAccept(true);
     const effectiveEnv = { ...envObj, SDLC_AUTO_ACCEPT: '1' };
     const r = await api.answers(project, slug, payload, effectiveEnv, acc);
     setAnswers({});
@@ -679,8 +707,8 @@ export function Run({ slug }: { slug: string }) {
 
   const rcState = states[STAGES.length - 1];
   const showResolve = !!v.pr && v.prState !== 'MERGED' && (v.prConflicts === 'conflicting' || rcState === 'active' || rcState === 'failed' || rcState === 'paused');
-  const auto = autoAcceptState(envObj, autoDefault);
-  const setAutoAccept = (on: boolean) => setEnvVar('SDLC_AUTO_ACCEPT', auto.valueFor(on));
+  const auto = autoAcceptState(envObj, autoDefault, autoPending ?? v.autoAccept);
+  const autoError = autoSaveError || v.optionsError || autoDefaultError;
   const runOptionSummary = [
     auto.summary,
     reviewLimitSummary,
@@ -775,7 +803,7 @@ export function Run({ slug }: { slug: string }) {
               />
               <span>Auto-accept suggested answers (Spec, Plan, Triage){auto.note}</span>
             </label>
-            {autoDefaultError && <span class="small s-failed" role="alert">{autoDefaultError}</span>}
+            {autoError && <span class="small s-failed" role="alert">{autoError}</span>}
             {catalog && <details class="small"><summary style={{ cursor: 'pointer' }}>Review: {envObj.SDLC_REVIEW_MODE === 'multi' ? 'multi-model' : 'single'}</summary><div style={{ marginTop: '6px' }}>{reviewConfig()}</div></details>}
             {catalog && <details class="small"><summary style={{ cursor: 'pointer' }}>Resolve conflicts: reviewers when the agent is unsure</summary><div style={{ marginTop: '6px' }}>{reviewerConfig()}</div></details>}
             {catalog && !running && (
@@ -1520,7 +1548,7 @@ export function Run({ slug }: { slug: string }) {
                 />
                 <span class="small">Auto-accept suggested answers (Spec, Plan, Triage){auto.note}</span>
               </label>
-              {autoDefaultError && <span class="small s-failed" role="alert">{autoDefaultError}</span>}
+              {autoError && <span class="small s-failed" role="alert">{autoError}</span>}
               {limitError && <span class="small s-failed" role="alert">{REVIEW_LIMIT_ENV} {REVIEW_LIMIT_REQUIREMENT}</span>}
               {env.map(([k, val], i) => (
                 <div class="row" style={{ flexWrap: 'nowrap' }}>
@@ -1531,7 +1559,7 @@ export function Run({ slug }: { slug: string }) {
               ))}
               <div class="row">
                 <button class="btn btn-s" type="button" onClick={() => setEnv(rows => [...rows, ['', '']])}>Add variable</button>
-                {quickKeys(env, ['SDLC_AUTO_ACCEPT', 'SDLC_BASE', 'SDLC_LIMIT_RETRY', 'SDLC_LIMIT_MAX_WAIT', 'SDLC_DEP_SCRIPTS', 'SDLC_ALLOW_MERGED']).map(k => <button class="btn btn-s" type="button" onClick={() => setEnv(rows => addEnvKey(rows, k, k === 'SDLC_AUTO_ACCEPT' ? '1' : ''))}>{k}</button>)}
+                {quickKeys(env, ['SDLC_BASE', 'SDLC_LIMIT_RETRY', 'SDLC_LIMIT_MAX_WAIT', 'SDLC_DEP_SCRIPTS', 'SDLC_ALLOW_MERGED']).map(k => <button class="btn btn-s" type="button" onClick={() => setEnv(rows => addEnvKey(rows, k, ''))}>{k}</button>)}
               </div>
             </div>
           </Panel>

@@ -94,7 +94,7 @@ export interface RunView extends Omit<RunCard, 'questions' | 'permissions' | 'ch
   stageFiles: Record<string, string[]>;
   changes: { changed: number; uncommitted: number; files: string[] } | null;
   tail: string[]; docs: string[]; discarded: string; discardedStage?: { stage: string; at: string } | null; discardable?: string; movedFrom?: { branch: string; reason: string; reasonText?: string; pr?: string; at: string }; resumeFrom: string; handoff: { to: string; finding?: { from: string; reason: string }; user?: { note: string; at: string } } | null; redCommit: string; gitAgeMs: number | null;
-  createPr?: boolean; pr?: string | null; prState?: 'OPEN' | 'MERGED' | 'CLOSED' | null; prDraft?: boolean | null; hasPrComments?: boolean; undo?: { from: string; at: string } | null; mergeFix?: boolean;
+  createPr?: boolean; autoAccept?: boolean; optionsError?: string; pr?: string | null; prState?: 'OPEN' | 'MERGED' | 'CLOSED' | null; prDraft?: boolean | null; hasPrComments?: boolean; undo?: { from: string; at: string } | null; mergeFix?: boolean;
   prCi?: CiState | null; prFailing?: string[]; prConflicts?: 'none' | 'conflicting' | 'unknown' | null; ciSummary?: string[];
   ci?: { enabled: boolean; state: string; pr: string | null; prDraft: boolean; reason?: string; failingChecks: string[]; warnings: string[]; sha?: string; runUrl?: string } | null;
   testIssues?: string | null;
@@ -346,8 +346,8 @@ export const api = {
     call<{ ok: boolean; pending: number; resumed: Outcome | null }>('POST', `${r(project, slug)}/permissions`, { which, choice, env, resume }),
   stopWait: (project: string, slug: string) => call<{ ok: true }>('POST', `${r(project, slug)}/stop-wait`, {}),
   retryNow: (project: string, slug: string) => call<{ ok: true }>('POST', `${r(project, slug)}/retry-now`, {}),
-  setOptions: (project: string, slug: string, options: { createPr?: boolean }) =>
-    call<{ ok: boolean; createPr: boolean }>('POST', `${r(project, slug)}/options`, options),
+  setOptions: (project: string, slug: string, options: { createPr?: boolean; autoAccept?: boolean }) =>
+    call<{ ok: boolean; createPr: boolean; autoAccept?: boolean }>('POST', `${r(project, slug)}/options`, options),
   createRunPr: (project: string, slug: string) =>
     call<{ ok: boolean; pr: string | null; out: string[]; err: string[] }>('POST', `${r(project, slug)}/pr`, {}),
   getRunPr: (project: string, slug: string) =>

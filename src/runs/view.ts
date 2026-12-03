@@ -9,6 +9,7 @@ import { exists } from '../util.js';
 import { resolve as resolveConfig } from '../config/settings.js';
 import { backlogItems, type BacklogItem } from '../backlog/index.js';
 import { isProtected, loadState, ruleFor, type Ask } from '../permissions/index.js';
+import { readRunOptions } from './options.js';
 import { alive, readRecord, runState, type RunRecord } from './records.js';
 import { liveBranch, projectSlugs, readCheckpoint, runChanges, runWorktree, type RunContext } from './index.js';
 import { moveReasonText, type WaitLine } from '../pipeline/status.js';
@@ -94,6 +95,10 @@ export interface RunView {
   /** How old the git facts (changes, redCommit, PR state) are in ms; null when they were just read or not asked for. */
   gitAgeMs: number | null;
   createPr?: boolean;
+  /** The run's saved auto-accept choice; absent when none was made. */
+  autoAccept?: boolean;
+  /** Why the saved choices could not be read. */
+  optionsError?: string;
   pr?: string | null;
   prState?: 'OPEN' | 'MERGED' | 'CLOSED' | null;
   /** Whether the PR is still a draft; null until its status is known. */
@@ -485,6 +490,9 @@ export function runView(ctx: RunContext, slug: string, opts: {
     handoff: (() => { const h = dir ? readHandoff({ root: logs, log: '.' }) : null; return h ? { to: h.to, ...(h.finding ? { finding: { from: h.finding.from, reason: h.finding.reason } } : {}), ...(h.user ? { user: h.user } : {}) } : null; })(),
     reviewRounds: (() => { const r = readJson(path.join(logs, 'review-rounds.json')); return Array.isArray(r) ? r as ReviewRoundView[] : []; })(),
     testIssues: exists(path.join(docsDir, 'test-issues.md')) ? readText(path.join(docsDir, 'test-issues.md')) : null,
+    ...(() => {
+      try { return readRunOptions(ctx.reg, slug); } catch (e) { return { optionsError: (e as Error).message }; }
+    })(),
     createPr: (() => {
       const optFile = path.join(logs, 'finalise-options.json');
       if (fs.existsSync(optFile)) {

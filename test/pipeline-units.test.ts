@@ -8,6 +8,9 @@ import { envModels, providerEnv, resolveProvider, stageModel, stageModels, valid
 import { manualInput, renderPrompt } from '../src/pipeline/prompts.js';
 import { finalise } from '../src/pipeline/finalise.js';
 import { Status } from '../src/pipeline/status.js';
+import os from 'node:os';
+import { registryDir } from '../src/runs/records.js';
+import { runOptionsFile, saveRunOptions } from '../src/runs/options.js';
 import { autoAcceptQuestions, formatCheckFailures, isAutoAccept } from '../src/pipeline/stages.js';
 import type { AgentRequest } from '../src/pipeline/agent.js';
 import { defaultRegistry } from '../src/pipeline/harness/registry.js';
@@ -421,6 +424,21 @@ describe('auto-accept helpers', () => {
     expect(isAutoAccept({ env: { SDLC_AUTO_ACCEPT: '0' } } as any)).toBe(false);
     expect(isAutoAccept({ env: { SDLC_AUTO_ACCEPT: 'false' } } as any)).toBe(false);
     expect(isAutoAccept({ env: {} } as any)).toBe(false);
+  });
+
+  test("the run's saved choice wins over the environment, and an unreadable one is an error", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-'));
+    expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
+    const run = (value: string) => ({ root, slug: 'a', env: { SDLC_AUTO_ACCEPT: value } }) as any;
+    const reg = registryDir(root);
+    expect(isAutoAccept(run('1'))).toBe(true);
+    saveRunOptions(reg, 'a', { autoAccept: false });
+    expect(isAutoAccept(run('1'))).toBe(false);
+    saveRunOptions(reg, 'a', { autoAccept: true });
+    expect(isAutoAccept(run('0'))).toBe(true);
+    fs.writeFileSync(runOptionsFile(reg, 'a'), 'not json');
+    expect(() => isAutoAccept(run('0'))).toThrow(/cannot read the saved run options/);
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
   test('autoAcceptQuestions fills every Answer line with accept', () => {

@@ -1,5 +1,5 @@
-// The run page's auto-accept checkbox: the project's default (Settings, Run behaviour) and this run's own choice,
-// an SDLC_AUTO_ACCEPT environment row. A row with a value wins over the default; without one the default applies.
+// The run page's auto-accept checkbox: this run's saved choice, else an SDLC_AUTO_ACCEPT environment row, else the
+// project's default (Settings, Run behaviour). Ticking or clearing the box saves the choice with the run.
 import { RUN_ENV, type RunBehaviourSettings } from './runBehaviour.js';
 
 /** The pipeline's reading of a SDLC_AUTO_ACCEPT value (src/pipeline/stages.ts isAutoAccept). */
@@ -19,8 +19,6 @@ export function autoAcceptDefault({ saved, envSet }: AutoAcceptSource): boolean 
 
 export interface AutoAcceptState {
   checked: boolean;
-  /** The row value for the user ticking (true) or clearing the box; '' removes the row and so follows the default. */
-  valueFor(on: boolean): string;
   /** This run's entry in the "Run options" summary; '' when there is nothing to say. */
   summary: string;
   /** This run's choice differs from the project default. */
@@ -29,17 +27,15 @@ export interface AutoAcceptState {
   note: string;
 }
 
-/** The checkbox for this run's environment <env>; <def> is the project default, null while it is not known. */
-export function autoAcceptState(env: Record<string, string>, def: boolean | null): AutoAcceptState {
+/** The checkbox for the run's saved choice and environment <env>; <def> is the project default, null while it is not known. */
+export function autoAcceptState(env: Record<string, string>, def: boolean | null, saved?: boolean): AutoAcceptState {
   const own = env[RUN_ENV.autoAccept];
-  const checked = own ? isOn(own) : def === true;
+  const checked = saved ?? (own ? isOn(own) : def === true);
   const overrides = checked !== (def === true);
   return {
     checked,
-    // With the default unknown, removing the row could mean either, so the choice is always written out.
-    valueFor: on => (on === def ? '' : on ? '1' : '0'),
     summary: checked ? (def === true ? 'auto-accept (project default)' : 'auto-accept') : def === true ? 'auto-accept off' : '',
     overrides,
-    note: def === true ? ' · on by project default' : '',
+    note: saved !== undefined ? ' · saved for this run' : def === true ? ' · on by project default' : '',
   };
 }
