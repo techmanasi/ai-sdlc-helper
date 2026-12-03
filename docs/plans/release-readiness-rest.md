@@ -40,7 +40,8 @@ R7:
 - Test: two registered projects with the same slug; a sync in one shows no progress in the other.
 
 R6, in `src/registry/doctor.ts`, tested with the injected `spawn` and `which`:
-- `gh` on PATH and `gh auth status`. Required when the full suite runs in CI, otherwise a recommendation.
+- `gh` on PATH and `gh auth status`. A recommendation also with the full suite in CI, since the run then falls back to
+  the local suite; the check says so.
 - Sign-in for each agent CLI the project uses: `claude auth status`, `codex login status`. opencode is already checked
   through its model list. Find the matching `agy` command first; skip agy if there is none.
 - Sign-in checks are recommendations, not failures: a CLI may work with an API key while reporting no sign-in.

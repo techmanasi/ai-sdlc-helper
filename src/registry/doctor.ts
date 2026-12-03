@@ -9,11 +9,11 @@ import { opencodeModelsFromPayload } from '../pipeline/harness/opencode/catalog.
 import { shellArgv, which } from '../shell.js';
 
 /** Runs a program and waits for it; status is null when it could not be started. */
-export type Spawn = (cmd: string, args: string[], opts: { cwd?: string; env: NodeJS.ProcessEnv; windowsVerbatimArguments?: boolean }) =>
+export type Spawn = (cmd: string, args: string[], opts: { cwd?: string; env: NodeJS.ProcessEnv; windowsVerbatimArguments?: boolean; timeoutMs?: number }) =>
   { status: number | null; stdout: string; stderr: string };
 
-export const defaultSpawn: Spawn = (cmd, args, { cwd, env, windowsVerbatimArguments }) => {
-  const r = spawnSync(cmd, args, { cwd, env, encoding: 'utf8', windowsVerbatimArguments });
+export const defaultSpawn: Spawn = (cmd, args, { cwd, env, windowsVerbatimArguments, timeoutMs }) => {
+  const r = spawnSync(cmd, args, { cwd, env, encoding: 'utf8', windowsVerbatimArguments, ...(timeoutMs ? { timeout: timeoutMs } : {}) });
   return { status: r.error ? null : r.status, stdout: r.stdout || '', stderr: r.stderr || (r.error ? r.error.message : '') };
 };
 
@@ -39,6 +39,14 @@ export interface DoctorOptions {
 }
 
 export const MIN_NODE = 18;
+
+/** How long a sign-in question may take: gh asks the network. */
+const SIGN_IN_TIMEOUT_MS = 10_000;
+/** The command that says, by its exit code, whether an agent CLI is signed in. agy has none; opencode is checked by its models. */
+const AGENT_SIGN_IN: Record<string, { args: string[]; fix: string }> = {
+  claude: { args: ['auth', 'status'], fix: 'run claude auth login' },
+  codex: { args: ['login', 'status'], fix: 'run codex login' },
+};
 
 /** The backlog folder: from the resolved settings, else a usable backlogDir in sdlc.config.json, else Docs/backlog. */
 export function backlogDirOf(config: Config | null, root: string): string {
@@ -71,6 +79,15 @@ export function doctor(dir: string, opts: DoctorOptions = {}): Check[] {
   const { config, errors, warnings } = resolve(root, { env });
   const whichFn = (opts.which || ((name, e) => which(name, { env: e })));
   const used = new Set<string>(config ? [config.agent.harness, ...AGENT_STAGES.map(st => agentFor(config, st).harness)] : env.SDLC_AGENT ? [env.SDLC_AGENT] : []);
+  // Recommendations only: a CLI may work with an API key while reporting no sign-in. The output is not repeated (it can
+  // name the account), and a question that could not be asked is never read as signed in.
+  const signIn = (bin: string, found: string, args: string[], fix: string) => {
+    const r = spawn(found, args, { env, timeoutMs: SIGN_IN_TIMEOUT_MS });
+    const asked = `${bin} ${args.join(' ')}`;
+    add({ name: `${bin} sign-in`, ok: r.status === 0, required: false,
+      detail: r.status === 0 ? 'signed in' : r.status === null ? `could not check: ${asked} did not finish` : `not signed in: ${asked} exited ${r.status}`,
+      fix });
+  };
   const cli = (bin: string, label: string, fix: string) => {
     const found = whichFn(bin, env);
     add({ name: `${label} CLI`, ok: found !== null, required: true, detail: found !== null ? found : `the ${bin} command is not on PATH`, fix });
@@ -115,6 +132,18 @@ export function doctor(dir: string, opts: DoctorOptions = {}): Check[] {
     if (used.has('agy')) cli('agy', 'agy', 'install Google Antigravity CLI and make sure agy is on PATH');
     if (used.has('opencode')) opencodeCli(whichFn('opencode', env));
   }
+
+  for (const [bin, how] of Object.entries(AGENT_SIGN_IN)) {
+    const check = checks.find(c => c.name === `${bin} CLI`);
+    if (check?.ok) signIn(bin, check.detail, how.args, how.fix);
+  }
+
+  const gh = whichFn('gh', env);
+  const inCi = config?.tests.fullSuite === 'ci';
+  add({ name: 'gh', ok: gh !== null, required: false,
+    detail: gh !== null ? gh : `the gh command is not on PATH: no pull requests${inCi ? ', and tests.fullSuite "ci" falls back to the full suite locally' : ''}`,
+    fix: 'install the GitHub CLI (https://cli.github.com)' });
+  if (gh !== null) signIn('gh', gh, ['auth', 'status'], 'run gh auth login');
 
   add({ name: 'settings', ok: !errors.length && config !== null, required: true,
     detail: errors.length ? errors.join('; ') : `settings resolve${warnings.length ? ` (${warnings.length} warning${warnings.length > 1 ? 's' : ''})` : ''}`,

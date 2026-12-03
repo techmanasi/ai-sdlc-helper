@@ -243,6 +243,37 @@ describe('doctor with agents per stage', () => {
   });
 });
 
+describe('doctor checks gh and sign-ins', () => {
+  const dirWith = (extra: Record<string, unknown> = {}) => project({ 'sdlc.config.json': config({ agent: { codeSearch: 'none', harness: 'claude', stages: { review: { harness: 'codex' } } }, ...extra }), 'Docs/backlog/index.md': '# Backlog\n' });
+  const on = (...bins: string[]) => ((b: string) => (bins.includes(b) ? `/bin/${b}` : null)) as any;
+  const answers = (status: Record<string, number | null>): typeof defaultSpawn => (cmd, args, opts) => cmd in status
+    ? { status: status[cmd], stdout: 'someone@example.com', stderr: '' }
+    : defaultSpawn(cmd, args, opts);
+  const named = (checks: ReturnType<typeof doctor>, name: string) => checks.find(c => c.name === name);
+
+  test('reports each sign-in as a recommendation, and never repeats what the CLI printed', () => {
+    const asked: string[] = [];
+    const spawn: typeof defaultSpawn = (cmd, args, opts) => {
+      if (/\/(claude|codex|gh)$/.test(cmd)) asked.push(`${cmd} ${args.join(' ')}`);
+      return answers({ '/bin/claude': 0, '/bin/codex': 1, '/bin/gh': null })(cmd, args, opts);
+    };
+    const checks = doctor(dirWith(), { which: on('claude', 'codex', 'gh'), spawn });
+    expect(asked).toEqual(['/bin/claude auth status', '/bin/codex login status', '/bin/gh auth status']);
+    expect(named(checks, 'claude sign-in')).toMatchObject({ ok: true, required: false, detail: 'signed in' });
+    expect(named(checks, 'codex sign-in')).toMatchObject({ ok: false, required: false, detail: 'not signed in: codex login status exited 1' });
+    expect(named(checks, 'gh sign-in')).toMatchObject({ ok: false, required: false, detail: 'could not check: gh auth status did not finish' });
+    expect(JSON.stringify(checks)).not.toContain('someone@example.com');
+  });
+
+  test('a missing gh or agent CLI is said, with no sign-in claimed for it', () => {
+    const checks = doctor(dirWith({ tests: { fullSuite: 'ci' } }), { which: on('claude'), spawn: answers({ '/bin/claude': 0 }) });
+    expect(named(checks, 'gh')).toMatchObject({ ok: false, required: false });
+    expect(named(checks, 'gh')?.detail).toContain('falls back to the full suite locally');
+    expect(named(checks, 'gh sign-in')).toBeUndefined();
+    expect(named(checks, 'codex sign-in')).toBeUndefined();
+  });
+});
+
 describe('--agent, --model and --effort on the command line', () => {
   const pipe = (...args: string[]) => run(['pipeline', 'no-such-item', '--cwd', tmp(), ...args]);
 
