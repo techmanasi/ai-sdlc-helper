@@ -10,7 +10,7 @@ work lives here, in TypeScript.
 | Piece | Install | Contains |
 |---|---|---|
 | **`ai-sdlc-helper` npm package** (the engine) | `npm i -g ai-sdlc-helper` | The `ai-sdlc-helper` command, pipeline engine, test runner adapters, project and model registries, default prompts and skills |
-| **Claude Code plugin** (the interface) | `/plugin marketplace add imaimai86/ai-sdlc-helper` | Slash commands, the control pane, the guard hooks, and the working rules as a skill |
+| **Claude Code plugin** (the interface) | `/plugin marketplace add techmanasi/ai-sdlc-helper` | Slash commands, the control pane, the guard hooks, and the working rules as a skill |
 
 The plugin is thin: every action calls the command. It checks at SessionStart that a compatible version is installed.
 
@@ -18,7 +18,8 @@ The plugin is thin: every action calls the command. It checks at SessionStart th
 
 1. **Settings:** `sdlc.config.json` in the project (committed), then detection, then defaults; a user-level registry
    (`~/.config/ai-sdlc-helper/`) for project paths, personal overrides and models.
-2. **Name (2026-10-16):** `ai-sdlc-helper` for both the npm package and the command; repo `imaimai86/ai-sdlc-helper`.
+2. **Name (2026-10-16):** `ai-sdlc-helper` for both the npm package and the command; repo `techmanasi/ai-sdlc-helper`
+   (moved from `imaimai86/ai-sdlc-helper`).
 3. **Language:** TypeScript from the start (ES modules, `tsc` to `dist/`). Tests with Vitest; lint with ESLint.
 4. **First release:** Node/TypeScript projects (jest, vitest, mocha, node:test) plus `generic-junit` for any runner that
    writes JUnit XML. Python, Go and the rest after launch.
@@ -89,8 +90,8 @@ Its PRs merged after `sdlc-as-package` branched (#92, #94, #97–#100), applied 
   Without a POSIX shell (no Git for Windows), command lines run in `cmd.exe`, where the runner adapters' single-quoted
   arguments and the Node switch (`fnm exec -- sh -c ...`, nvm through bash) do not work; the run controls' detached
   supervisor and `taskkill` have not been tried. CI runs on Linux only.
-- **Global install from GitHub:** `npm i -g github:imaimai86/ai-sdlc-helper` leaves a dangling global link (an npm
-  bug with git packages that have a `prepare` script, seen with npm 10.9); until the npm release, `npm pack` from
+- **Global install from GitHub:** `npm i -g github:techmanasi/ai-sdlc-helper` leaves a dangling global link (an npm
+  bug with git packages that have a `prepare` script, seen with npm 10.9); to install what the npm release does not have, `npm pack` from
   GitHub and install the tarball, or install a GitHub release's tarball (see README.md and docs/RELEASING.md).
 - **One real run** of the TypeScript pipeline on a real project before part 6.
 - **Detached triage and palette jobs:** see docs/plans/detached-jobs.md (built on the research in
