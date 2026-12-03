@@ -1,6 +1,7 @@
 // Run controls (scripts/sdlc-mod.sh in TypeScript): each backlog item's pipeline runs in its own git worktree on its own
 // branch, so several can run at once. start, stop, restart, discard, status, watch and changes work on the run registry
 // (records.ts); the pipeline itself is `ai-sdlc-helper pipeline <slug>`, run by a detached supervisor (supervisor.ts).
+import { snapshotFiles } from '../pipeline/snapshot.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileAsync, spawnSync } from '../trace.js';
@@ -537,19 +538,7 @@ export function closeGoneRuns(ctx: RunContext): string[] {
 export interface Checkpoint { head: string; snapshot: string; from: string; at: string; record: Partial<RunRecord> | null }
 
 /** Commits the whole worktree (tracked and untracked, not ignored) without touching its index, HEAD or files; '' when git refuses. */
-function snapshotWorktree(wt: string, message: string, env: NodeJS.ProcessEnv): string {
-  const index = git(wt, ['rev-parse', '--git-path', 'sdlc-snapshot-index'], env).stdout.trim();
-  if (!index) return '';
-  const indexFile = path.isAbsolute(index) ? index : path.join(wt, index);
-  const e = { ...env, GIT_INDEX_FILE: indexFile };
-  try {
-    if (!gitOk(wt, ['read-tree', 'HEAD'], e) || !gitOk(wt, ['add', '-A'], e)) return '';
-    const tree = git(wt, ['write-tree'], e).stdout.trim();
-    const head = git(wt, ['rev-parse', 'HEAD'], env).stdout.trim();
-    const c = git(wt, ['-c', 'user.name=sdlc', '-c', 'user.email=sdlc@localhost', 'commit-tree', tree, '-p', head, '-m', message], env);
-    return c.status === 0 ? c.stdout.trim() : '';
-  } finally { fs.rmSync(indexFile, { force: true }); }
-}
+const snapshotWorktree = (wt: string, message: string, env: NodeJS.ProcessEnv): string => snapshotFiles(wt, env, message);
 
 /** Saved at every start of an existing run, so the one action just taken can be undone. Best effort: a failure never blocks the start. */
 function takeCheckpoint(ctx: RunContext, slug: string, wt: string, from: string | undefined, rec: Partial<RunRecord> | null): void {

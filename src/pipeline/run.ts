@@ -31,6 +31,7 @@ import {
   implementStage, markStage, planStage, redTestsStage, resumeAtTests, finaliseStage, specStage,
   testRepairStage,
 } from './stages.js';
+import { writeStopped } from './checkpoints.js';
 import { endStageRound, type RoundOutcome } from './round-record.js';
 
 export interface PipelineOptions {
@@ -148,6 +149,10 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
         out(line);
         reason = line;
         roundOutcome = { cause: 'stopped', next: 'stop' };
+        // The agent has exited: its files as it left them are kept, so a resume can compare with them and restore a step.
+        if (ctx.status.stage) {
+          try { writeStopped(ctx, { stage: ctx.status.stage, step: ctx.status.step?.id }); } catch (e) { keepError(ctx, 'write the stopped checkpoint', (e as Error).message); }
+        }
       }
       markStage(ctx, ctx.status.stage);
       Object.assign(ctx.status, { state: finalState(code), agent: '', model: '', effort: '', attempt: '', step: null });
