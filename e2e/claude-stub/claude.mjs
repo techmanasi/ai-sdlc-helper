@@ -28,6 +28,11 @@ if (argv.includes('--version')) {
   console.log('0.0.0 (ai-sdlc-helper e2e stand-in)');
   process.exit(0);
 }
+// doctor asks whether claude is signed in, by exit code. Not logged: it is no stage's call.
+if (argv[0] === 'auth' && argv[1] === 'status') {
+  console.log('signed in (ai-sdlc-helper e2e stand-in)');
+  process.exit(0);
+}
 
 const opts = { prompt: null, outputFormat: null, permissionMode: null, model: null, allowedTools: [] };
 for (let i = 0; i < argv.length; i++) {
