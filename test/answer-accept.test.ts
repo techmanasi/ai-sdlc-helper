@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { answerQuestions, parseQuestions, acceptedAnswer } from '../src/runs/view.js';
-import { buildAnswers, isAnswered, isAccepted, shownText, savedAcceptance } from '../web/ui/src/accept.js';
+import { buildAnswers, isAnswered, isAccepted, shownText, savedAcceptance, acceptAllAnswers, answersQuestions } from '../web/ui/src/accept.js';
 
 const sample = '### Q1: A\nbody\n**Suggested:** use X\n**Answer:**\n\n### Q2: B\nbody\n**Suggested:** use Y\n**Answer:**\n';
 function tmp(): string {
@@ -66,4 +66,10 @@ describe('accepting a suggestion with additional input', () => {
     const saved = { n: 1, answer: 'Accepted the suggestion: use X', suggested: 'use X' };
     expect(isAccepted(saved, { typed: {}, accepted: { 1: false } })).toBe(false);
   });
+});
+
+test('accept all suggestions answers the waiting questions only', () => {
+  expect(acceptAllAnswers([{ n: 1, suggested: '24h' }, { n: 2, suggested: '' }])).toEqual({ answers: { 2: 'accept' }, accepted: [1] });
+  expect(answersQuestions({ env: { SDLC_AUTO_ACCEPT: '1' } })).toBe(true);
+  expect(answersQuestions({})).toBe(false);
 });

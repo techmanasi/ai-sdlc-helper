@@ -19,7 +19,7 @@ import {
 } from './records.js';
 import { startSupervisor, type SetupStep } from './supervisor.js';
 import { dropCopies } from './copies.js';
-import { dropRunOptions } from './options.js';
+import { dropRunOptions, runOptionsFile } from './options.js';
 import { closeRunLogs } from './close-logs.js';
 import { identity } from './proc.js';
 import { keepError } from '../pipeline/errors.js';
@@ -666,12 +666,20 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
   if (!opts.stop && isRunning(rec)) return fail(4, `${slug} is running: stop it first, or pass --stop`);
   const tip = branchExists(ctx, branch) ? git(ctx.root, ['rev-parse', branch], ctx.env).stdout.trim() : '';
   const hasWt = exists(path.join(wt, '.git'));
-  if (!hasWt && !tip && !rec && !exists(wt)) return fail(1, `Nothing to discard for ${slug}`);
+  // A choice saved before the first start is all there may be: it is discarded too, behind --yes like the rest.
+  const choices = !opts.keepOptions && exists(runOptionsFile(ctx.reg, slug));
+  if (!hasWt && !tip && !rec && !exists(wt)) {
+    if (!choices) return fail(1, `Nothing to discard for ${slug}`);
+    const what = [`Discard ${slug}: its saved run options (auto-accept); it has no worktree, branch or run record`];
+    if (!opts.yes) return { code: 6, out: [...what, 'Nothing deleted. Run again with --yes to discard it.'], err: [] };
+    dropRunOptions(ctx.reg, slug);
+    return { code: 0, out: [...what, `Discarded ${slug}'s saved run options.`], err: [] };
+  }
   const base = rec?.base || pickBase(ctx);
   const ahead = tip && base ? Number(git(ctx.root, ['rev-list', '--count', `${base}..${branch}`], ctx.env).stdout.trim() || 0) : 0;
   // --no-optional-locks: a status read must not take index.lock while the pipeline may be committing in this worktree.
   const dirty = hasWt ? git(wt, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=all'], ctx.env).stdout.split('\n').filter(Boolean).length : 0;
-  const out = [`Discard ${slug}: worktree ${wt}, branch ${branch} (${ahead} commit(s) not in ${base || 'the base'}, ${dirty} uncommitted file(s)), run record`];
+  const out = [`Discard ${slug}: worktree ${wt}, branch ${branch} (${ahead} commit(s) not in ${base || 'the base'}, ${dirty} uncommitted file(s)), run record${choices ? ', saved run options (auto-accept)' : ''}`];
   // Not read from the run itself: say which branch goes and where its name came from (still that one branch only).
   if (tip && (live.from === 'record' || live.from === 'default')) {
     out.push(`The branch to delete, ${branch}, is ${live.from === 'record' ? "the run record's" : `the default name (${ctx.branchPrefix}${slug})`}: the run's worktree does not say which branch it is on.`);

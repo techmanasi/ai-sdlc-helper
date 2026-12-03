@@ -282,6 +282,33 @@ test('the auto-accept choice is saved with the run, before its first start and a
   expect((await get(url)).json.autoAccept).toBe(true);
 });
 
+test('a refused options request saves nothing', async () => {
+  const url = '/api/projects/shop/runs/ask-one';
+  fs.mkdirSync(path.join(repo, 'Docs/backlog/ask-one/logs'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'Docs/backlog/ask-one/logs/status.json'), JSON.stringify({ state: 'running', stage: 'Finalise' }));
+  expect((await post(`${url}/options`, { autoAccept: true, createPr: true })).status).toBe(400);
+  expect((await post(`${url}/options`, { autoAccept: 'yes' })).status).toBe(400);
+  expect((await get(url)).json.autoAccept).toBeUndefined();
+  expect((await post(`${url}/options`, { autoAccept: true })).status).toBe(200);
+});
+
+test('a start that arrives while the choice is being saved waits for the save', async () => {
+  const url = '/api/projects/shop/runs/ask-one';
+  const body = JSON.stringify({ autoAccept: false });
+  // The save's request is here but its body is not complete yet.
+  const save = http.request({ host: '127.0.0.1', port: server.port, method: 'POST', path: `${url}/options`, headers: { 'x-sdlc-token': server.token, 'content-type': 'application/json', 'content-length': body.length } });
+  const saved = new Promise<number>((res, rej) => { save.on('response', r => { r.resume(); res(r.statusCode!); }); save.on('error', rej); });
+  save.write(body.slice(0, 5));
+  await new Promise(r => setTimeout(r, 200));
+  let started = false;
+  const start = post(`${url}/start`, {}).then(r => { started = true; return r; });
+  await new Promise(r => setTimeout(r, 600));
+  expect(started).toBe(false);
+  save.end(body.slice(5));
+  expect(await saved).toBe(200);
+  expect((await start).status).toBe(200);
+});
+
 test('the board streams as Server-Sent Events', async () => {
   const first = await new Promise<string>((res, rej) => {
     const req = http.get({ host: '127.0.0.1', port: server.port, path: '/api/events?project=shop', headers: { 'x-sdlc-token': server.token } }, r => {
