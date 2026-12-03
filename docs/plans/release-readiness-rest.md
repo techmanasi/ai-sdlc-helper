@@ -1,6 +1,6 @@
 # Plan: the rest of release readiness
 
-Status on 2026-12-04, against `main` at 5a06701. The findings come from [ui-refresh.md](ui-refresh.md).
+Status on 2026-12-04, findings checked against `main` at 5a06701; #267 (auto-accept) has merged since. The findings come from [ui-refresh.md](ui-refresh.md).
 
 In this plan: R2, R3, R6, R7, R9. Moved to the future plan: R5 (`claude-code-plugin`), R8
 (`signin-token-constant-time`), R10 (`fix-dependabot-alerts`), R12 (`release-smoke-test-ui`), R13 (`windows-support`).
@@ -9,7 +9,7 @@ In this plan: R2, R3, R6, R7, R9. Moved to the future plan: R5 (`claude-code-plu
 
 | PR | Findings | Kind | Depends on |
 |---|---|---|---|
-| A | R2, R3 | docs only | #267 merged first, so the changelog can list it; the npm answer below |
+| A | R2, R3 | docs only | the npm answer below |
 | B | R7, R6 | code | nothing |
 | C | R9 | docs and a little code | the decision below |
 
@@ -22,7 +22,7 @@ Each is its own branch and PR into `main`. Tests run in GitHub Actions.
   and `tests.fullSuite: "ci"`); check the title and the stage list against the UI.
 - `docs/RELEASING.md` and `docs/PLAN.md`: name the real repository. The first-publish steps in RELEASING.md are done;
   say so. In PLAN.md leave `imaimai86/production-retail-and-wholesale`, which is the source of the port.
-- `CHANGELOG.md` `[Unreleased]`: fill it from the merged PRs since 2026-11-20. It must say that a usage limit now stops
+- `CHANGELOG.md` `[Unreleased]`: fill it from the merged PRs since 2026-11-20, including #267. It must say that a usage limit now stops
   the run unless `SDLC_LIMIT_RETRY` is set.
 - Check: `npm run lint`; every command in the changed README sections exists in `ai-sdlc-helper help`.
 
