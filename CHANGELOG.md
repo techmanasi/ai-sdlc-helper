@@ -38,7 +38,8 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   suggested answer and add to it; retry at once during a usage-limit wait.
 - **Auto-accept** as a project default, and each run's own choice saved with the run (#267).
 - A code indexer setup dialog in the web UI.
-
+- `doctor` reports whether `gh` is installed, and whether `gh`, `claude` and `codex` are signed in
+  (recommendations).
 - Run page: the test lock, the steps of each stage, time, tokens and cost per stage, and the pipeline's guarantees as
   live facts; recovery shown as three cards; an output panel that follows the log (#161, #164).
 - Board as rows with a stage strip, filters (All, Running, Needs you, Failed) and a Cost column; a whole-run totals
@@ -71,6 +72,7 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   that repeat after one Red tests retry.
 
 ### Fixed
+- The progress of a PR sync was shared between projects with a run of the same name.
 - A run whose process was killed is closed as interrupted, and its orphaned pipeline is stopped (#155).
 - A harness no longer keeps a model or effort that belongs to another one (#199, #200, #201).
 - The env quick buttons add a row for you to fill in (#179).

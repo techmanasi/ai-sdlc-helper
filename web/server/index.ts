@@ -642,7 +642,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         const file = itemFile(contextFor(p), slug, url.searchParams.get('path') || '');
         return send(200, { path: url.searchParams.get('path'), text: fs.readFileSync(file, 'utf8') });
       }
-      if (action === 'pr-sync-progress' && method === 'GET') return send(200, { label: syncProgress.get(`${p}/${slug}`) || '' });
+      if (action === 'pr-sync-progress' && method === 'GET') return send(200, { label: syncProgress.get(`${p.name}/${slug}`) || '' });
       if (action === 'pr' && method === 'GET') {
         const ctx = contextFor(p);
         const v = runView(ctx, slug, { changes: false, tailLines: 0 });
@@ -760,11 +760,11 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         return send(r.ok ? 200 : 400, r);
       }
       if (action === 'pr-sync') {
-        const r = await syncing(`${p}/${slug}`, onStep => syncPr(ctx, slug, onStep));
+        const r = await syncing(`${p.name}/${slug}`, onStep => syncPr(ctx, slug, onStep));
         return send(r.ok ? 200 : 400, r);
       }
       if (action === 'pr-ready') {
-        const r = await syncing(`${p}/${slug}`, onStep => markPrReadyForRun(ctx, slug, onStep));
+        const r = await syncing(`${p.name}/${slug}`, onStep => markPrReadyForRun(ctx, slug, onStep));
         return send(r.ok ? 200 : 400, r);
       }
       if (action === 'ci-fix') {
@@ -792,7 +792,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           return send(r.ok ? 200 : 400, r);
         }
         if (method === 'POST' && parts[4] === 'sync') {
-          const r = await syncing(`${p}/${slug}`, onStep => syncPr(ctx, slug, onStep));
+          const r = await syncing(`${p.name}/${slug}`, onStep => syncPr(ctx, slug, onStep));
           return send(r.ok ? 200 : 400, r);
         }
       }
