@@ -52,6 +52,8 @@ export class OpencodeHarness implements AgentHarness {
     };
   }
 
+  invalidateModels(): void { this.catalog.invalidateCache(); }
+
   async listModels(env: NodeJS.ProcessEnv = process.env): Promise<HarnessModel[]> {
     return this.catalog.listModels(env);
   }

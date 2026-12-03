@@ -137,6 +137,8 @@ export interface AgentHarness {
 
   /** Optional pluggable model catalog adapter */
   readonly catalog?: ModelCatalogAdapter;
+  /** Drop the in-memory model list so the next listModels fetches again (the UI's "Refresh models"). */
+  invalidateModels?(): void;
 
   /** Probe local environment for CLI binary availability and version */
   detect(env?: NodeJS.ProcessEnv): Promise<HarnessDetection>;

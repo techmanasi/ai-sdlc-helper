@@ -5,6 +5,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import { filterModels } from './stageAgent';
 import { configValue, nextIndex } from './modelFilter';
+import { REFRESH_IDLE, runRefresh, type RefreshState } from './modelRefresh';
 
 export interface ModelChoice {
   id: string;
@@ -27,6 +28,8 @@ interface ModelSelectProps {
   /** Whether this harness runs one model through several providers: only then is a provider filter offered. */
   multipleProvider?: boolean;
   onChange: (value: string) => void;
+  /** Refetches the settings with fresh model lists; when given, the open list offers "Refresh models". */
+  onRefresh?: () => Promise<void>;
 }
 
 interface Panel {
@@ -42,7 +45,8 @@ const MIN_HEIGHT = 120;
 const GAP = 4;
 const EDGE = 8;
 
-export function ModelSelect({ name, models, value, defaultLabel, harness, taken, multipleProvider, onChange }: ModelSelectProps) {
+export function ModelSelect({ name, models, value, defaultLabel, harness, taken, multipleProvider, onChange, onRefresh }: ModelSelectProps) {
+  const [refresh, setRefresh] = useState<RefreshState>(REFRESH_IDLE);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [provider, setProvider] = useState('');
@@ -143,6 +147,8 @@ export function ModelSelect({ name, models, value, defaultLabel, harness, taken,
     }
   };
 
+  const refreshModels = () => { void runRefresh(onRefresh, setRefresh).then(() => search.current?.focus()); };
+
   const label = value || defaultLabel;
   return (
     <span class="picker">
@@ -186,6 +192,14 @@ export function ModelSelect({ name, models, value, defaultLabel, harness, taken,
               <span role="presentation" class="pick-empty small muted">this harness listed no models</span>
             )}
           </div>
+          {onRefresh && (
+            <div class="pick-foot">
+              <button type="button" class="pick-refresh small muted" disabled={refresh.busy} onMouseDown={e => e.preventDefault()} onClick={refreshModels}>
+                {refresh.busy ? 'Refreshing…' : 'Refresh models'}
+              </button>
+              {refresh.error && <span class="pick-refresh-error small" role="alert">{refresh.error}</span>}
+            </div>
+          )}
         </div>
       )}
     </span>

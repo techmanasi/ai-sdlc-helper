@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { startServer, type RunningServer } from '../server/index.js';
+import { AgyHarness, ClaudeHarness, CodexHarness, OpencodeHarness } from 'ai-sdlc-helper';
 
 const GIT_ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const git = (cwd: string, ...args: string[]) => {
@@ -323,6 +324,24 @@ describe('editing a project\'s setup', () => {
     }
     expect((await post(url, { patch: { boardSilenceSeconds: null } })).status).toBe(200);
     expect((await get(settingsUrl)).json.overrides).not.toHaveProperty('boardSilenceSeconds');
+  });
+
+  test('settings?refresh=1 drops every harness model list before listing; a plain read does not', async () => {
+    const dropped: string[] = [];
+    const spies = [ClaudeHarness, AgyHarness, CodexHarness, OpencodeHarness].map(H => {
+      const original = H.prototype.invalidateModels;
+      H.prototype.invalidateModels = function (this: { id: string }) { dropped.push(this.id); return original.call(this as never); };
+      return () => { H.prototype.invalidateModels = original; };
+    });
+    try {
+      await post('/api/projects', { path: repo });
+      expect((await get(settingsUrl)).status).toBe(200);
+      expect(dropped).toEqual([]);
+      const fresh = await get(`${settingsUrl}?refresh=1`);
+      expect(fresh.status).toBe(200);
+      expect(dropped.sort()).toEqual(['agy', 'claude', 'codex', 'opencode']);
+      expect(Object.keys(fresh.json.models)).toEqual(['claude', 'agy', 'codex', 'opencode']);
+    } finally { spies.forEach(restore => restore()); }
   });
 
   test('the settings reply carries what the form needs: hash, harnesses, stages, overrides and the active runs', async () => {

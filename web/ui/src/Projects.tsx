@@ -77,8 +77,9 @@ function compatibleEffort(info: ModelInfo | undefined, effort: string): string {
 }
 
 /** The three pickers of one row. The model list follows the agent; the effort shows only for models that take one. */
-export function Pickers({ id, pick, set, data, harness, inherit }: {
+export function Pickers({ id, pick, set, data, harness, inherit, onRefresh }: {
   id: string; pick: Pick; set(p: Pick): void; data: SettingsView; harness: string; inherit: { agent: string; model: string; effort: string };
+  onRefresh?: () => Promise<void>;
 }) {
   const models = data.models[harness] || [];
   const shownModel = pick.model || inherit.model;
@@ -96,7 +97,7 @@ export function Pickers({ id, pick, set, data, harness, inherit }: {
         <option value="">{inherit.agent ? `default (${inherit.agent})` : 'choose'}</option>
         {unique(data.harnesses).map(h => <option value={h}>{h}</option>)}
       </select>
-      <ModelSelect name={id} models={models} value={pick.model} harness={harness}
+      <ModelSelect name={id} models={models} value={pick.model} harness={harness} onRefresh={onRefresh}
         defaultLabel={inherit.model ? `default (${inherit.model})` : 'default'}
         onChange={model => {
           const next = selectedInfo(models, model || inherit.model);
@@ -141,6 +142,8 @@ function EditSetup({ name, onSaved }: { name: string; onSaved(): void }) {
     setPreliminary(d.config?.tests?.preliminary === 'full' ? 'full' : 'scoped');
     setReviewLimit(reviewSettingsDraft(d.config));
   };
+  /** Refetches the settings with the harnesses' model lists reloaded; only the models change, so no edit is lost. */
+  const refreshModels = () => api.settings(name, { refresh: true }).then(d => { setData(d); });
   const load = (sc: Scope) => api.settings(name).then(d => {
     setData(d);
     fill(d, sc);
@@ -258,7 +261,7 @@ function EditSetup({ name, onSaved }: { name: string; onSaved(): void }) {
         }}>
           {unique(data.harnesses).map(h => <option value={h}>{h}</option>)}
         </select>
-        <ModelSelect name="project default" models={defModels} value={def.model} harness={def.harness}
+        <ModelSelect name="project default" models={defModels} value={def.model} harness={def.harness} onRefresh={refreshModels}
           defaultLabel={scope === 'personal' && defFile.model && def.harness === (defFile.harness || 'claude') ? `project file (${defFile.model})` : 'per-stage default'}
           onChange={model => setDef({ ...def, model, effort: compatibleEffort(selectedInfo(defModels, model || inheritedModel), def.effort) })} />
         {defInfo?.supportsEffort === false
@@ -278,7 +281,7 @@ function EditSetup({ name, onSaved }: { name: string; onSaved(): void }) {
           return (
             <>
               <label class="mono small" for={`s-${st}-h`}>{st}</label>
-              <Pickers id={`s-${st}`} pick={pick} data={data} harness={harness}
+              <Pickers id={`s-${st}`} pick={pick} data={data} harness={harness} onRefresh={refreshModels}
                 set={p => setStages({ ...stages, [st]: p })}
                 inherit={{ agent: def.harness, model: (same && def.model) || dflt.model, effort: (same && def.effort) || dflt.effort }} />
               <Origin own={shown.stages[st] || {}} def={shown.top} same={same} files={data.files} />
