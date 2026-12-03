@@ -321,9 +321,11 @@ test('a PR sync shows its progress in its own project only, also when another ha
   fs.mkdirSync(bin);
   // gh answers only when told to, so the sync is still in flight however slow or fast the machine is.
   const release = path.join(base, 'gh-release');
-  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\nn=0\nwhile [ ! -f "$GH_RELEASE" ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done\nexit 1\n', { mode: 0o755 });
-  env.PATH = `${bin}:${env.PATH}`;
-  env.GH_RELEASE = release;
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\necho "$@" >> "$GH_RELEASE.asked"\nn=0\nwhile [ ! -f "$GH_RELEASE" ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done\nexit 1\n', { mode: 0o755 });
+  // The server copies its environment when it starts, so it is started again with this gh on its PATH.
+  await server.close();
+  env = { ...env, PATH: `${bin}:${env.PATH}`, GH_RELEASE: release };
+  server = await startServer({ port: 0, env, cwd: repo, uiDir: path.join(base, 'ui'), pollMs: 100, cli: ['/bin/sh', '-c', 'echo "$@"; exit 3', 'sh'] });
   const progress = (project: string) => get(`/api/projects/${project}/runs/ask-one/pr-sync-progress`).then(r => r.json.label as string);
   let ended: Reply | undefined;
   const sync = post('/api/projects/shop/runs/ask-one/pr-sync').then(r => (ended = r));
@@ -332,6 +334,8 @@ test('a PR sync shows its progress in its own project only, also when another ha
     // A sync that ended without ever showing its progress says what it answered.
     expect(seen.ended).toBeUndefined();
     expect(await progress('other')).toBe('');
+    // It is this stand-in that was asked, not the machine's own gh.
+    await until(async () => fs.existsSync(`${release}.asked`), asked => asked);
   } finally {
     fs.writeFileSync(release, '');
     await sync;
