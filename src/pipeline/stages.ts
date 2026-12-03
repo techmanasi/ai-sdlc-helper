@@ -216,12 +216,26 @@ export function formatCheckFailures(ctx: Ctx): string[] {
   return lines;
 }
 
-export function isAutoAccept(ctx: Ctx): boolean {
+export const isAutoAccept = (ctx: Ctx): boolean => autoAccept(ctx).on;
+
+/** Whether questions are auto-accepted, and what decided it: the run's saved choice, else SDLC_AUTO_ACCEPT. */
+function autoAccept(ctx: Ctx): { on: boolean; saved: boolean; variable: boolean } {
+  const val = ctx.env.SDLC_AUTO_ACCEPT;
+  const variable = !!val && val !== '0' && val.toLowerCase() !== 'false';
   // The run's own saved choice (the run page's checkbox) wins over the environment, however the run was started.
   const saved = ctx.root && ctx.slug ? readRunOptions(registryDir(ctx.root), ctx.slug).autoAccept : undefined;
-  if (saved !== undefined) return saved;
-  const val = ctx.env.SDLC_AUTO_ACCEPT;
-  return !!val && val !== '0' && val.toLowerCase() !== 'false';
+  return { on: saved ?? variable, saved: saved !== undefined, variable };
+}
+
+/**
+ * What the run output says about auto-accept when questions wait in <where>: what is accepting them, or that a saved
+ * "off" is overriding SDLC_AUTO_ACCEPT. '' when there is nothing to explain.
+ */
+export function autoAcceptLine(ctx: Ctx, where: string): string {
+  const d = autoAccept(ctx);
+  if (d.on) return `   ${d.saved ? 'auto-accept on (saved for this run)' : 'SDLC_AUTO_ACCEPT'}: auto-accepting suggestions in ${where}`;
+  if (d.saved && d.variable) return `   auto-accept off (saved for this run): SDLC_AUTO_ACCEPT=${ctx.env.SDLC_AUTO_ACCEPT} is ignored; tick the box on the run page to change it`;
+  return '';
 }
 
 export function autoAcceptQuestions(file: string): void {
@@ -271,6 +285,13 @@ function notProduced(ctx: Ctx, agent: string, stage: string): never {
   return stop(ctx, `${stage} not produced${said ? `: ${agent} said "${said}"` : ''} (see ${ctx.log}/${agent}.log)`, 1, undefined, 'check-failed');
 }
 
+/** Questions left from the last stop: fills them when auto-accept is on, and says what decided. */
+function settleWaiting(ctx: Ctx, questions: string): void {
+  const line = autoAcceptLine(ctx, `${ctx.docs}/questions.md`);
+  if (line) ctx.out(line);
+  if (isAutoAccept(ctx)) autoAcceptQuestions(questions);
+}
+
 /** Spec: the agent writes specs-1.md, or questions.md (the run pauses for answers). */
 export async function specStage(ctx: Ctx): Promise<void> {
   stage(ctx, '1/6 Spec');
@@ -278,7 +299,7 @@ export async function specStage(ctx: Ctx): Promise<void> {
   await checkStageAgent(ctx, 'spec');
   const questions = at(ctx, `${ctx.docs}/questions.md`);
   ctx.status?.beginStep?.('record-answers');
-  if (exists(questions) && isAutoAccept(ctx)) autoAcceptQuestions(questions);
+  if (exists(questions)) settleWaiting(ctx, questions);
   recordAnswers(ctx, 'Spec');
   const MAX_SPEC_ROUNDS = 5;
   let name = 'spec-1';
@@ -290,8 +311,10 @@ export async function specStage(ctx: Ctx): Promise<void> {
     ctx.status?.beginStep?.('write-spec');
     await runAgent(ctx, name, 'spec');
     if (exists(questions)) {
-      if (isAutoAccept(ctx) && round < MAX_SPEC_ROUNDS) {
-        ctx.out(`   SDLC_AUTO_ACCEPT: auto-accepting suggestions in ${ctx.docs}/questions.md (round ${round})`);
+      const line = autoAcceptLine(ctx, `${ctx.docs}/questions.md (round ${round})`);
+      const accepting = isAutoAccept(ctx) && round < MAX_SPEC_ROUNDS;
+      if (line && (accepting || !isAutoAccept(ctx))) ctx.out(line);
+      if (accepting) {
         autoAcceptQuestions(questions);
         recordAnswers(ctx, 'Spec');
         continue;
@@ -314,7 +337,7 @@ export async function planStage(ctx: Ctx): Promise<void> {
   const questions = at(ctx, `${ctx.docs}/questions.md`);
   if (ctx.from === 'plan') {
     ctx.status?.beginStep?.('record-answers');
-    if (exists(questions) && isAutoAccept(ctx)) autoAcceptQuestions(questions);
+    if (exists(questions)) settleWaiting(ctx, questions);
     recordAnswers(ctx, 'Plan');
   }
   const MAX_PLAN_ROUNDS = 5;
@@ -324,8 +347,10 @@ export async function planStage(ctx: Ctx): Promise<void> {
     ctx.status?.beginStep?.('write-plan');
     await runAgent(ctx, 'plan', 'plan');
     if (exists(questions)) {
-      if (isAutoAccept(ctx) && attempt < MAX_PLAN_ROUNDS) {
-        ctx.out(`   SDLC_AUTO_ACCEPT: auto-accepting suggestions in ${ctx.docs}/questions.md (plan attempt ${attempt})`);
+      const line = autoAcceptLine(ctx, `${ctx.docs}/questions.md (plan attempt ${attempt})`);
+      const accepting = isAutoAccept(ctx) && attempt < MAX_PLAN_ROUNDS;
+      if (line && (accepting || !isAutoAccept(ctx))) ctx.out(line);
+      if (accepting) {
         autoAcceptQuestions(questions);
         recordAnswers(ctx, 'Plan');
         continue;

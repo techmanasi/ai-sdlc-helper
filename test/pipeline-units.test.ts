@@ -11,7 +11,7 @@ import { Status } from '../src/pipeline/status.js';
 import os from 'node:os';
 import { registryDir } from '../src/runs/records.js';
 import { runOptionsFile, saveRunOptions } from '../src/runs/options.js';
-import { autoAcceptQuestions, formatCheckFailures, isAutoAccept } from '../src/pipeline/stages.js';
+import { autoAcceptLine, autoAcceptQuestions, formatCheckFailures, isAutoAccept } from '../src/pipeline/stages.js';
 import type { AgentRequest } from '../src/pipeline/agent.js';
 import { defaultRegistry } from '../src/pipeline/harness/registry.js';
 import type { AgentHarness, HarnessModel } from '../src/pipeline/harness/types.js';
@@ -424,6 +424,20 @@ describe('auto-accept helpers', () => {
     expect(isAutoAccept({ env: { SDLC_AUTO_ACCEPT: '0' } } as any)).toBe(false);
     expect(isAutoAccept({ env: { SDLC_AUTO_ACCEPT: 'false' } } as any)).toBe(false);
     expect(isAutoAccept({ env: {} } as any)).toBe(false);
+  });
+
+  test('the run output says what decided auto-accept', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-'));
+    expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
+    const run = (env: Record<string, string>) => ({ root, slug: 'a', env }) as any;
+    expect(autoAcceptLine(run({ SDLC_AUTO_ACCEPT: '1' }), 'q.md')).toBe('   SDLC_AUTO_ACCEPT: auto-accepting suggestions in q.md');
+    expect(autoAcceptLine(run({}), 'q.md')).toBe('');
+    saveRunOptions(registryDir(root), 'a', { autoAccept: true });
+    expect(autoAcceptLine(run({}), 'q.md')).toBe('   auto-accept on (saved for this run): auto-accepting suggestions in q.md');
+    saveRunOptions(registryDir(root), 'a', { autoAccept: false });
+    expect(autoAcceptLine(run({ SDLC_AUTO_ACCEPT: '1' }), 'q.md')).toContain('SDLC_AUTO_ACCEPT=1 is ignored');
+    expect(autoAcceptLine(run({}), 'q.md')).toBe('');
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
   test("the run's saved choice wins over the environment, and an unreadable one is an error", () => {
