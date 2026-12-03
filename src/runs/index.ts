@@ -19,6 +19,7 @@ import {
 } from './records.js';
 import { startSupervisor, type SetupStep } from './supervisor.js';
 import { dropCopies } from './copies.js';
+import { dropRunOptions } from './options.js';
 import { closeRunLogs } from './close-logs.js';
 import { identity } from './proc.js';
 import { keepError } from '../pipeline/errors.js';
@@ -598,7 +599,7 @@ export async function stop(ctx: RunContext, slug: string): Promise<Outcome> {
   return ok(`stopped ${slug}`);
 }
 
-export interface DiscardOptions { yes?: boolean; stop?: boolean }
+export interface DiscardOptions { yes?: boolean; stop?: boolean; /** Keep the run's saved choices: a restart is the same run again. */ keepOptions?: boolean }
 export interface StageDiscardOptions { stage?: string; stop?: boolean }
 
 const stageKey = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, '-').replace(/^\d+[a-z]?\//, '');
@@ -681,6 +682,7 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
   git(ctx.root, ['worktree', 'prune'], ctx.env);
   if (tip) git(ctx.root, ['branch', '-D', branch], ctx.env);
   for (const ext of ['json', 'interrupt', 'wrapper.log', 'setup-pending']) fs.rmSync(regFile(ctx, slug, ext), { force: true });
+  if (!opts.keepOptions) dropRunOptions(ctx.reg, slug);
   const copies = dropCopies(ctx, slug);
   if (copies) out.push(copies);
   if (!tip) return { code: 0, out: [...out, `Discarded ${slug}.`], err: [] };
@@ -698,7 +700,8 @@ export async function restart(ctx: RunContext, slug: string, opts: StartOptions 
   if (!ctx.env.SDLC_ALLOW_MERGED && base && isMerged(ctx, slug, base)) {
     return fail(5, `${slug} is already merged into ${base}: a restart would be refused (SDLC_ALLOW_MERGED=1 overrides)`);
   }
-  const d = await discard(ctx, slug, { yes: opts.yes, stop: true });
+  // A restart is the same run again: its saved choices (auto-accept) stay.
+  const d = await discard(ctx, slug, { yes: opts.yes, stop: true, keepOptions: true });
   if (d.code !== 0 && d.code !== 1) return d; // 1: nothing to discard, which is fine
   const s = start(ctx, slug, { from: opts.from, force: opts.force, note: opts.note });
   return { code: s.code, out: [...(d.code === 0 ? d.out : []), ...s.out], err: s.err };

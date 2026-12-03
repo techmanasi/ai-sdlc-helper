@@ -11,7 +11,7 @@ import {
   AGENT_STAGES, CONFIG_FILE, DefaultHarnessRegistry, configDir, TRACE_FILE, startTrace, stopTrace, trace, traceSettings, agentSources, mergeAgent, registryFile, EFFORT_LEVELS, HARNESS_IDS, STAGE_DEFAULTS, addBacklogItem, syncPr, writeCiFailure, readRunDoc, readBacklogEdit, editBacklogItem, BacklogEditError, answerQuestions, archiveCompleted, archiveTask, boardView, boardInputs, boardIgnores, stampOf as fingerprintOf, prPollOptions, PR_POLL_MS, createPrForCompleted, markPrReadyForRun,
   decide, discard, doctor, editOverrides, editSettings, setRunBehaviour, getCompletedTaskDetailAsync, hashOf, completedListAsync, primeRepoPaths, warmCompletedPrs, keepError, main, readRegistry, repoRulesFile, resolve,
   editorArgv, editorChoices, editorSettingErrors, findContaining, normalizeEditor, readEditorSetting, registryDir, validateCustomEditor, writeEditorSetting,
-  restart, discardStage, undoLast, readRecord, alive, runContext, runView, runPaths, runTail, RUN_PARTS, type RunPart, start, stop, type Outcome, type RunContext,
+  restart, discardStage, undoLast, readRecord, alive, runContext, runView, runPaths, runTail, RUN_PARTS, type RunPart, start, stop, saveRunOptions, type Outcome, type RunContext,
   closeGoneRuns, loadOpencodePrices, parseReviewLimit, REVIEW_LIMIT_ENV, REVIEW_LIMIT_REQUIREMENT,
   inspectCodeSearch, executableBuild, codeIndexers, fileErrors, applyPatch, runBehaviourErrors, runEnvSet, type RunBehaviour, writeWaitSignal,
 } from 'ai-sdlc-helper';
@@ -664,6 +664,11 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       }
       if (action === 'options') {
         const v = runView(ctx, slug, { changes: false, tailLines: 0 });
+        // Auto-accept can be changed in any state, before the first start too; only PR creation closes with Finalise.
+        if (typeof body.autoAccept === 'boolean') saveRunOptions(ctx.reg, slug, { autoAccept: body.autoAccept });
+        if (typeof body.autoAccept === 'boolean' && typeof body.createPr !== 'boolean') {
+          return send(200, { ok: true, createPr: v.createPr === true, autoAccept: body.autoAccept });
+        }
         if (v.stage === 'Finalise' || v.state === 'done') {
           throw new HttpError(400, 'Finalise stage has already started; cannot modify PR creation setting');
         }

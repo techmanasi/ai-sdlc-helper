@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { readRunOptions, saveRunOptions } from '../src/runs/options.js';
 import { main } from '../src/cli/main.js';
 import { alive, killTree, projectRoot } from '../src/runs/records.js';
 import { repoRulesFile } from '../src/permissions/index.js';
@@ -427,6 +428,16 @@ describe('stop and status', () => {
 });
 
 describe('discard and restart', () => {
+  test("a restart keeps the run's saved auto-accept choice; a discard forgets it", async () => {
+    await finishedRunWithWork();
+    saveRunOptions(reg(), 'alpha', { autoAccept: false });
+    expect((await cli(['restart', 'alpha', '--yes'])).status).toBe(0);
+    await finished('alpha');
+    expect(readRunOptions(reg(), 'alpha')).toEqual({ autoAccept: false });
+    expect((await cli(['discard', 'alpha', '--yes'])).status).toBe(0);
+    expect(readRunOptions(reg(), 'alpha')).toEqual({});
+  });
+
   async function finishedRunWithWork(slug = 'alpha') {
     expect((await cli(['start', slug])).status).toBe(0);
     await finished(slug);

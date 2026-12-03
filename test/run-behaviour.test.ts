@@ -149,26 +149,19 @@ describe('auto-accept project default', () => {
     expect(autoAcceptDefault({ saved: { autoAccept: true, env: { SDLC_AUTO_ACCEPT: '' } }, envSet: {} })).toBe(true);
   });
 
-  test('without a project default the run page checkbox adds and removes the row as before', () => {
-    const off = autoAcceptState({}, false);
-    expect(off).toMatchObject({ checked: false, summary: '', overrides: false, note: '' });
-    expect(off.valueFor(true)).toBe('1');
-    const on = autoAcceptState({ SDLC_AUTO_ACCEPT: '1' }, false);
-    expect(on).toMatchObject({ checked: true, summary: 'auto-accept', overrides: true });
-    expect(on.valueFor(false)).toBe('');
+  test('without a project default or a saved choice the checkbox follows the environment row', () => {
+    expect(autoAcceptState({}, false)).toMatchObject({ checked: false, summary: '', overrides: false, note: '' });
+    expect(autoAcceptState({ SDLC_AUTO_ACCEPT: '1' }, false)).toMatchObject({ checked: true, summary: 'auto-accept', overrides: true });
   });
 
-  test('with the project default on, clearing the box writes an explicit off', () => {
-    const inherited = autoAcceptState({}, true);
-    expect(inherited).toMatchObject({ checked: true, summary: 'auto-accept (project default)', overrides: false });
-    expect(inherited.valueFor(false)).toBe('0');
-    const off = autoAcceptState({ SDLC_AUTO_ACCEPT: '0' }, true);
-    expect(off).toMatchObject({ checked: false, summary: 'auto-accept off', overrides: true });
-    expect(off.valueFor(true)).toBe('');
+  test('with the project default on, a run with no choice of its own inherits it', () => {
+    expect(autoAcceptState({}, true)).toMatchObject({ checked: true, summary: 'auto-accept (project default)', overrides: false });
+    expect(autoAcceptState({ SDLC_AUTO_ACCEPT: '0' }, true)).toMatchObject({ checked: false, summary: 'auto-accept off', overrides: true });
   });
 
-  test('while the default is unknown the choice is written out either way', () => {
-    const unknown = autoAcceptState({}, null);
-    expect([unknown.valueFor(true), unknown.valueFor(false)]).toEqual(['1', '0']);
+  test("the run's saved choice wins over the row and the default", () => {
+    expect(autoAcceptState({ SDLC_AUTO_ACCEPT: '1' }, true, false)).toMatchObject({ checked: false, summary: 'auto-accept off', note: ' · saved for this run' });
+    expect(autoAcceptState({}, false, true)).toMatchObject({ checked: true, summary: 'auto-accept', note: ' · saved for this run' });
+    expect(autoAcceptState({}, null, false)).toMatchObject({ checked: false, summary: '' });
   });
 });

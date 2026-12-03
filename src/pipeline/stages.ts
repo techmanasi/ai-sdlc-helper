@@ -33,6 +33,8 @@ import { conflictingFiles, resolveConflictsStage } from './resolve-conflicts.js'
 import { acceptRedTests, addTestEntries, readTestList } from './test-list.js';
 import { ciFailureText, ciState, ciStatusLine, ciWarnings, duration, localCounts, setCiStatus } from './ci-rounds.js';
 import { beginStageRound } from './round-record.js';
+import { readRunOptions } from '../runs/options.js';
+import { registryDir } from '../runs/records.js';
 
 const short = (sha: string) => sha.slice(0, 7);
 export { finalisePattern, implementPattern, redPattern, repairPattern };
@@ -215,6 +217,9 @@ export function formatCheckFailures(ctx: Ctx): string[] {
 }
 
 export function isAutoAccept(ctx: Ctx): boolean {
+  // The run's own saved choice (the run page's checkbox) wins over the environment, however the run was started.
+  const saved = ctx.root && ctx.slug ? readRunOptions(registryDir(ctx.root), ctx.slug).autoAccept : undefined;
+  if (saved !== undefined) return saved;
   const val = ctx.env.SDLC_AUTO_ACCEPT;
   return !!val && val !== '0' && val.toLowerCase() !== 'false';
 }

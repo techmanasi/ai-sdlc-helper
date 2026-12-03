@@ -275,6 +275,15 @@ describe('running a pipeline from the browser', () => {
   });
 });
 
+test('the auto-accept choice is saved with the run, before its first start and after, and the run page reads it back', async () => {
+  const url = '/api/projects/shop/runs/ask-one';
+  expect((await get(url)).json.autoAccept).toBeUndefined();
+  expect((await post(`${url}/options`, { autoAccept: false })).json).toMatchObject({ ok: true, autoAccept: false });
+  expect((await get(url)).json.autoAccept).toBe(false);
+  expect((await post(`${url}/options`, { autoAccept: true })).status).toBe(200);
+  expect((await get(url)).json.autoAccept).toBe(true);
+});
+
 test('the board streams as Server-Sent Events', async () => {
   const first = await new Promise<string>((res, rej) => {
     const req = http.get({ host: '127.0.0.1', port: server.port, path: '/api/events?project=shop', headers: { 'x-sdlc-token': server.token } }, r => {
