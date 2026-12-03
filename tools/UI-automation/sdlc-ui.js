@@ -43,6 +43,7 @@
     segOn: 'seg-on',
     // settings: run behaviour
     runAllowMerged: '#run-allow-merged',
+    runAutoAccept: '#run-auto-accept',
     runRetryLimit: '#run-retry-limit',
     runMaxWait: '#run-max-wait',
     runVarName: 'input[aria-label="Variable name"]',
@@ -682,6 +683,7 @@
     const values = $$(SELECTORS.runVarValue, p);
     return {
       allowMerged: $(SELECTORS.runAllowMerged, p) ? $(SELECTORS.runAllowMerged, p).checked : null,
+      autoAccept: $(SELECTORS.runAutoAccept, p) ? $(SELECTORS.runAutoAccept, p).checked : null,
       retryLimit: $(SELECTORS.runRetryLimit, p) ? $(SELECTORS.runRetryLimit, p).value : null,
       maxWait: $(SELECTORS.runMaxWait, p) ? $(SELECTORS.runMaxWait, p).value : null,
       vars: Object.fromEntries(names.map((n, i) => [n.value, values[i] ? values[i].value : '']).filter(([k]) => k)),

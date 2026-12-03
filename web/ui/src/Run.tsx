@@ -22,6 +22,7 @@ import { errorDetailsOf, isResumeCommand, recoveryOptions, stopCard, wayOnStage,
 import { handoffBlocks, noteError, noteToSend } from './handoff';
 import { isMarkdownPath } from './markdown';
 import { addEnvKey, quickKeys, reviewLimitOptions, setEnvValue } from './env';
+import { autoAcceptDefault, autoAcceptState } from './autoAccept.js';
 import { usePoll } from './usePoll';
 import { StepLinks, StepText } from './StepText';
 import { ciChecksUrl, prUrl } from './stepWords';
@@ -245,6 +246,14 @@ export function Run({ slug }: { slug: string }) {
   const [catalog, setCatalog] = useState<SettingsView | null>(null);
   const refreshCatalog = () => api.settings(project, { refresh: true }).then(setCatalog);
   useEffect(() => { api.settings(project).then(setCatalog).catch(() => setCatalog(null)); }, [project]);
+  /** The project's auto-accept default (the Run behaviour setting, or the server's own environment); null until read. */
+  const [autoDefault, setAutoDefault] = useState<boolean | null>(null);
+  const [autoDefaultError, setAutoDefaultError] = useState('');
+  useEffect(() => {
+    setAutoDefault(null); setAutoDefaultError('');
+    api.runBehaviour(project).then(b => setAutoDefault(autoAcceptDefault(b)))
+      .catch(e => setAutoDefaultError(`Could not read the project's auto-accept default: ${e instanceof Error ? e.message : String(e)}`));
+  }, [project]);
   /** Rounds whose steps the user hid with the arrow beside the round's title. */
   const [foldedRounds, setFoldedRounds] = useState<FoldedRounds>(new Set());
   const [picking, setPicking] = useState(false);
@@ -670,8 +679,10 @@ export function Run({ slug }: { slug: string }) {
 
   const rcState = states[STAGES.length - 1];
   const showResolve = !!v.pr && v.prState !== 'MERGED' && (v.prConflicts === 'conflicting' || rcState === 'active' || rcState === 'failed' || rcState === 'paused');
+  const auto = autoAcceptState(envObj, autoDefault);
+  const setAutoAccept = (on: boolean) => setEnvVar('SDLC_AUTO_ACCEPT', auto.valueFor(on));
   const runOptionSummary = [
-    envObj.SDLC_AUTO_ACCEPT === '1' && 'auto-accept',
+    auto.summary,
     reviewLimitSummary,
     envObj.SDLC_FORCE_AGENT && `agent ${envObj.SDLC_FORCE_AGENT}`,
     envObj.SDLC_FORCE_MODEL && `model ${envObj.SDLC_FORCE_MODEL}`,
@@ -752,18 +763,19 @@ export function Run({ slug }: { slug: string }) {
         <a class="btn btn-s" href={`#/edit/run/${slug}`} onClick={e => { e.preventDefault(); go(`/edit/run/${slug}`); }}>Edit</a>
         <Dropdown
           label={`Run options: ${runOptionSummary || 'project defaults, no auto-accept'}`} align="left" class="run-options-gear"
-          button={<><GearIcon />{(runOptionSummary || forceActive) && <span class="dropdown-dot" aria-hidden="true" />}</>}
+          button={<><GearIcon />{(auto.overrides || reviewLimitSummary || forceActive) && <span class="dropdown-dot" aria-hidden="true" />}</>}
         >
           <div class="col small" id="run-options" style={{ gap: '6px' }}>
             <p class="run-options-summary muted" style={{ margin: 0 }}>Run options: {runOptionSummary || 'project defaults, no auto-accept'}</p>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', userSelect: 'none' }}>
               <input
                 type="checkbox"
-                checked={envObj.SDLC_AUTO_ACCEPT === '1'}
-                onChange={e => setEnvVar('SDLC_AUTO_ACCEPT', (e.target as HTMLInputElement).checked ? '1' : '')}
+                checked={auto.checked}
+                onChange={e => setAutoAccept((e.target as HTMLInputElement).checked)}
               />
-              <span>Auto-accept suggested answers (Spec, Plan, Triage)</span>
+              <span>Auto-accept suggested answers (Spec, Plan, Triage){auto.note}</span>
             </label>
+            {autoDefaultError && <span class="small s-failed" role="alert">{autoDefaultError}</span>}
             {catalog && <details class="small"><summary style={{ cursor: 'pointer' }}>Review: {envObj.SDLC_REVIEW_MODE === 'multi' ? 'multi-model' : 'single'}</summary><div style={{ marginTop: '6px' }}>{reviewConfig()}</div></details>}
             {catalog && <details class="small"><summary style={{ cursor: 'pointer' }}>Resolve conflicts: reviewers when the agent is unsure</summary><div style={{ marginTop: '6px' }}>{reviewerConfig()}</div></details>}
             {catalog && !running && (
@@ -1503,11 +1515,12 @@ export function Run({ slug }: { slug: string }) {
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', userSelect: 'none', marginBottom: '4px' }}>
                 <input
                   type="checkbox"
-                  checked={envObj.SDLC_AUTO_ACCEPT === '1'}
-                  onChange={e => setEnvVar('SDLC_AUTO_ACCEPT', (e.target as HTMLInputElement).checked ? '1' : '')}
+                  checked={auto.checked}
+                  onChange={e => setAutoAccept((e.target as HTMLInputElement).checked)}
                 />
-                <span class="small">Auto-accept suggested answers (Spec, Plan, Triage)</span>
+                <span class="small">Auto-accept suggested answers (Spec, Plan, Triage){auto.note}</span>
               </label>
+              {autoDefaultError && <span class="small s-failed" role="alert">{autoDefaultError}</span>}
               {limitError && <span class="small s-failed" role="alert">{REVIEW_LIMIT_ENV} {REVIEW_LIMIT_REQUIREMENT}</span>}
               {env.map(([k, val], i) => (
                 <div class="row" style={{ flexWrap: 'nowrap' }}>

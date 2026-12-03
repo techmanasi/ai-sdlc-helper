@@ -35,6 +35,7 @@ export interface AgentSources { harness?: Source; model?: Source; effort?: Sourc
 /** The run behaviour settings one user saves for a project, and the server's view of them (see src/config/run-behaviour.ts). */
 export interface RunBehaviourSettings {
   allowMerged?: boolean;
+  autoAccept?: boolean;
   limitRetry?: number;
   limitMaxWait?: number;
   env?: Record<string, string>;

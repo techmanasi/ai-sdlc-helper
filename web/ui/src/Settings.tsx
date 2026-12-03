@@ -31,6 +31,7 @@ function RunBehaviour({ project }: { project: string }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [allowMerged, setAllowMerged] = useState(false);
+  const [autoAccept, setAutoAccept] = useState(false);
   const [retry, setRetry] = useState('');
   const [maxWait, setMaxWait] = useState('');
   const [vars, setVars] = useState<{ name: string; value: string }[]>([]);
@@ -39,7 +40,7 @@ function RunBehaviour({ project }: { project: string }) {
     api.runBehaviour(target).then(v => {
       if (target !== project) return;
       setView(v);
-      setAllowMerged(v.saved?.allowMerged === true);
+      setAllowMerged(v.saved?.allowMerged === true); setAutoAccept(v.saved?.autoAccept === true);
       setRetry(v.saved?.limitRetry !== undefined ? String(v.saved.limitRetry) : '');
       setMaxWait(v.saved?.limitMaxWait !== undefined ? String(v.saved.limitMaxWait) : '');
       setVars(Object.entries(v.saved?.env || {}).map(([name, value]) => ({ name, value })));
@@ -51,6 +52,8 @@ function RunBehaviour({ project }: { project: string }) {
   const envSet = view.envSet || {};
   const note = (name: string) => envSetNote(name, envSet);
   const allowEnv = note(RUN_ENV.allowMerged);
+  const autoEnv = note(RUN_ENV.autoAccept);
+  const autoShadowed = vars.some(v => v.name.trim() === RUN_ENV.autoAccept && v.value !== '');
   const retryEnv = note(RUN_ENV.limitRetry);
   const maxWaitEnv = note(RUN_ENV.limitMaxWait);
 
@@ -72,6 +75,7 @@ function RunBehaviour({ project }: { project: string }) {
     if (errs.length) { setError(errs.join('\n')); setBusy(false); return; }
     const run: RunBehaviourSettings = {};
     if (allowMerged) run.allowMerged = true;
+    if (autoAccept) run.autoAccept = true;
     if (retry.trim() !== '') run.limitRetry = Number(retry);
     if (maxWait.trim() !== '') run.limitMaxWait = Number(maxWait);
     const env: Record<string, string> = {};
@@ -92,6 +96,10 @@ function RunBehaviour({ project }: { project: string }) {
         <label class="row small" style={{ cursor: 'pointer', gap: '8px', alignItems: 'flex-start' }}>
           <input id="run-allow-merged" type="checkbox" checked={allowMerged} disabled={!!allowEnv} onChange={e => setAllowMerged((e.target as HTMLInputElement).checked)} />
           <span>Allow already merged branches<br /><span class="muted mono">SDLC_ALLOW_MERGED</span>{allowEnv && <span class="muted"> · {allowEnv}</span>}</span>
+        </label>
+        <label class="row small" style={{ cursor: 'pointer', gap: '8px', alignItems: 'flex-start' }}>
+          <input id="run-auto-accept" type="checkbox" checked={autoAccept} disabled={!!autoEnv} onChange={e => setAutoAccept((e.target as HTMLInputElement).checked)} />
+          <span>Auto-accept suggested answers by default<br /><span class="muted mono">SDLC_AUTO_ACCEPT</span>{autoEnv && <span class="muted"> · {autoEnv}</span>}{autoShadowed && <span class="muted"> · the extra variable below wins</span>}<br /><span class="muted">Runs of this project start with this; a run's own choice wins.</span></span>
         </label>
         <div class="row" style={{ alignItems: 'flex-start', gap: '12px' }}>
           <label class="col small grow" style={{ gap: '4px' }}>
