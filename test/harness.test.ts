@@ -68,7 +68,8 @@ describe('Pluggable Agent Harness Subsystem', () => {
     it('has expected metadata and Gemini models', async () => {
       expect(harness.id).toBe('agy');
       expect(harness.name).toBe('Google Antigravity CLI');
-      const models = await harness.listModels();
+      // The built-in list: an agy installed on this machine reports its own models.
+      const models = await harness.listModels({ AGY: '/definitely-not-an-agy-binary' });
       expect(models.map(m => m.id)).toContain('gemini-3.8-flash-high');
       expect(models.length).toBeGreaterThan(0);
     });

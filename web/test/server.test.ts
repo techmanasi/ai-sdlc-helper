@@ -58,6 +58,8 @@ beforeEach(async () => {
     AI_SDLC_HELPER_PIPELINE_CMD: path.join(base, 'stub.sh'),
     SDLC_WT_BASE: path.join(base, 'wts'),
     RAN_FILE: path.join(base, 'ran.txt'),
+    // The built-in agy model list: an agy installed on this machine reports its own models.
+    AGY: '/definitely-not-an-agy-binary',
   };
   fs.mkdirSync(path.join(base, 'ui'));
   fs.writeFileSync(path.join(base, 'ui', 'index.html'), '<!doctype html><title>app</title>');
