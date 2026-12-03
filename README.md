@@ -96,6 +96,8 @@ requests naming another host or sent from another site are refused. Stopping it 
 
 `review.maxLoops` sets how many times Review may send findings back to Red tests and Implement. The default is 2. With 0, a passing review completes and open findings stop the run with “needs you”. Set the project value in Global settings. To override it for one run, set **Review loop limit override** in Run options or supply `env.SDLC_REVIEW_MAX_LOOPS` in the run request. Clear the field or omit the key to inherit. Each start or resume reads the limit once.
 
+To make auto-accept (taking the suggested answers in Spec and Plan) the default for a project, tick **Auto-accept suggested answers by default** under Run behaviour in the web UI's project settings. It is saved per project on this machine. A run's own choice wins: the Run options checkbox in the UI, or `SDLC_AUTO_ACCEPT=1` / `SDLC_AUTO_ACCEPT=0` in the environment. The default applies to runs started from the UI or with `ai-sdlc-helper start`, not to the direct `ai-sdlc-helper pipeline` command.
+
 ### The full suite in CI
 - `tests.fullSuite`: where the full test suite runs, `"local"` (the default) or `"ci"` (GitHub Actions through `gh`). Override it with the personal `fullSuite` (next to `worktreeBase` and `maxParallel`) or `SDLC_FULL_SUITE=local|ci`. Precedence: environment, then personal, then project; an empty `SDLC_FULL_SUITE` counts as unset.
 - `ci.waitMinutes`: how long Implement waits for CI on a pushed commit, a whole number of 1 or more (default 60). Overrides: personal `ciWaitMinutes`, then `SDLC_CI_WAIT_MINUTES`, with the same precedence.

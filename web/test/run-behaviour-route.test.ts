@@ -34,6 +34,10 @@ describe('run behaviour over HTTP', () => {
       expect(readRegistry(env)[0].overrides?.run).toEqual({ allowMerged: true, env: { FOO: 'bar' } });
       const after = await request('GET');
       expect((await after.json() as { saved: unknown }).saved).toEqual({ allowMerged: true, env: { FOO: 'bar' } });
+
+      expect((await request('PUT', { autoAccept: 'yes' })).status).toBe(400);
+      expect((await request('PUT', { autoAccept: true })).status).toBe(200);
+      expect((await (await request('GET')).json() as { saved: unknown }).saved).toEqual({ autoAccept: true });
     } finally { await server.close(); }
   });
 });

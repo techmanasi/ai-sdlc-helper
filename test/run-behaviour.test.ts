@@ -2,11 +2,12 @@
 // registry round-trip (mirroring the personal agent settings tests).
 import fs from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { runBehaviourErrors, runEnv, runEnvSet } from '../src/config/run-behaviour.js';
+import { RUN_ENV, runBehaviourErrors, runEnv, runEnvSet } from '../src/config/run-behaviour.js';
 import { editOverrides, setRunBehaviour } from '../src/config/edit.js';
 import { readRegistry, writeRegistry } from '../src/registry/projects.js';
 import { pipelineEnv, runContext } from '../src/runs/index.js';
-import { envSetNote, secondsError, variableNameError } from '../web/ui/src/runBehaviour.js';
+import { autoAcceptDefault, autoAcceptState } from '../web/ui/src/autoAccept.js';
+import { envSetNote, RUN_ENV as UI_RUN_ENV, secondsError, variableNameError } from '../web/ui/src/runBehaviour.js';
 import { project, tmp } from './helpers.js';
 
 const registry = () => {
@@ -109,5 +110,65 @@ describe('run behaviour in a run', () => {
     const p = pipelineEnv(ctx, 'x');
     expect(p.SDLC_LIMIT_RETRY).toBe('9');
     expect(p.FOO).toBe('server');
+  });
+});
+
+describe('auto-accept project default', () => {
+  const setup = (run: Record<string, unknown>, extraEnv: Record<string, string> = {}) => {
+    const dir = project({ 'sdlc.config.json': { suites: [{ dir: '.', runner: 'vitest', testCmd: 'vitest run' }], agent: { codeSearch: 'none' } } });
+    const env = { AI_SDLC_HELPER_CONFIG_DIR: tmp(), ...extraEnv };
+    writeRegistry([{ name: 'shop', path: fs.realpathSync(dir), addedAt: '2026-01-01T00:00:00.000Z', overrides: { run } }], env);
+    return pipelineEnv(runContext(dir, env), 'x');
+  };
+
+  test('reaches the pipeline of a run that makes no choice of its own', () => {
+    expect(setup({ autoAccept: true }).SDLC_AUTO_ACCEPT).toBe('1');
+    expect(setup({ autoAccept: false }).SDLC_AUTO_ACCEPT).toBeUndefined();
+    expect(setup({}).SDLC_AUTO_ACCEPT).toBeUndefined();
+  });
+
+  test("a run's own value wins, off included", () => {
+    expect(setup({ autoAccept: true }, { SDLC_AUTO_ACCEPT: '0' }).SDLC_AUTO_ACCEPT).toBe('0');
+    expect(setup({}, { SDLC_AUTO_ACCEPT: '1' }).SDLC_AUTO_ACCEPT).toBe('1');
+    expect(runEnvSet(undefined, { SDLC_AUTO_ACCEPT: '0' })).toEqual({ SDLC_AUTO_ACCEPT: '0' });
+  });
+
+  test('is validated, and an extra variable of the same name wins over the setting', () => {
+    expect(runBehaviourErrors({ autoAccept: true })).toEqual([]);
+    expect(runBehaviourErrors({ autoAccept: '1' })).toEqual(['autoAccept: must be true or false (got "1")']);
+    expect(runEnv({ autoAccept: true, env: { SDLC_AUTO_ACCEPT: '0' } }, {})).toEqual({ SDLC_AUTO_ACCEPT: '0' });
+    expect(UI_RUN_ENV.autoAccept).toBe(RUN_ENV.autoAccept);
+  });
+
+  test('the run page reads the default as the pipeline gets it', () => {
+    expect(autoAcceptDefault({ saved: null, envSet: {} })).toBe(false);
+    expect(autoAcceptDefault({ saved: { autoAccept: true }, envSet: {} })).toBe(true);
+    expect(autoAcceptDefault({ saved: { autoAccept: true }, envSet: { SDLC_AUTO_ACCEPT: '0' } })).toBe(false);
+    expect(autoAcceptDefault({ saved: null, envSet: { SDLC_AUTO_ACCEPT: '1' } })).toBe(true);
+    expect(autoAcceptDefault({ saved: { autoAccept: true, env: { SDLC_AUTO_ACCEPT: 'false' } }, envSet: {} })).toBe(false);
+    expect(autoAcceptDefault({ saved: { autoAccept: true, env: { SDLC_AUTO_ACCEPT: '' } }, envSet: {} })).toBe(true);
+  });
+
+  test('without a project default the run page checkbox adds and removes the row as before', () => {
+    const off = autoAcceptState({}, false);
+    expect(off).toMatchObject({ checked: false, summary: '', overrides: false, note: '' });
+    expect(off.valueFor(true)).toBe('1');
+    const on = autoAcceptState({ SDLC_AUTO_ACCEPT: '1' }, false);
+    expect(on).toMatchObject({ checked: true, summary: 'auto-accept', overrides: true });
+    expect(on.valueFor(false)).toBe('');
+  });
+
+  test('with the project default on, clearing the box writes an explicit off', () => {
+    const inherited = autoAcceptState({}, true);
+    expect(inherited).toMatchObject({ checked: true, summary: 'auto-accept (project default)', overrides: false });
+    expect(inherited.valueFor(false)).toBe('0');
+    const off = autoAcceptState({ SDLC_AUTO_ACCEPT: '0' }, true);
+    expect(off).toMatchObject({ checked: false, summary: 'auto-accept off', overrides: true });
+    expect(off.valueFor(true)).toBe('');
+  });
+
+  test('while the default is unknown the choice is written out either way', () => {
+    const unknown = autoAcceptState({}, null);
+    expect([unknown.valueFor(true), unknown.valueFor(false)]).toEqual(['1', '0']);
   });
 });

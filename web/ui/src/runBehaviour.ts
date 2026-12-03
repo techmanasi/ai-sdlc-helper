@@ -5,16 +5,19 @@
 /** The run behaviour settings one user saves for a project. The units are the pipeline's: seconds (see pipeline/agent.ts limitWait). */
 export interface RunBehaviourSettings {
   allowMerged?: boolean;
+  /** The project's default for auto-accepting suggested answers. */
+  autoAccept?: boolean;
   limitRetry?: number;
   limitMaxWait?: number;
   env?: Record<string, string>;
 }
 
-export type RunEnvField = 'allowMerged' | 'limitRetry' | 'limitMaxWait';
+export type RunEnvField = 'allowMerged' | 'autoAccept' | 'limitRetry' | 'limitMaxWait';
 
 /** The environment variable each run behaviour field sets. */
 export const RUN_ENV: Record<RunEnvField, string> = {
   allowMerged: 'SDLC_ALLOW_MERGED',
+  autoAccept: 'SDLC_AUTO_ACCEPT',
   limitRetry: 'SDLC_LIMIT_RETRY',
   limitMaxWait: 'SDLC_LIMIT_MAX_WAIT',
 };

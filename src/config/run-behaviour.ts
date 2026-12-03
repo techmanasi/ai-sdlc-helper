@@ -11,6 +11,7 @@ export const CONTROL_ENV = ['SDLC_BASE', 'SDLC_WT_BASE', 'SDLC_MAX_PARALLEL', 'S
 /** The environment variables the run behaviour settings set. */
 export const RUN_ENV = {
   allowMerged: 'SDLC_ALLOW_MERGED',
+  autoAccept: 'SDLC_AUTO_ACCEPT',
   limitRetry: 'SDLC_LIMIT_RETRY',
   limitMaxWait: 'SDLC_LIMIT_MAX_WAIT',
 } as const;
@@ -25,6 +26,8 @@ export const RUN_RESERVED_ENV: readonly string[] = [...CONTROL_ENV, PERSONAL_ENV
 export interface RunBehaviour {
   /** Allow running an item whose red-tests commit is already in the base (SDLC_ALLOW_MERGED=1). */
   allowMerged?: boolean;
+  /** The project's default for auto-accepting suggested answers (SDLC_AUTO_ACCEPT=1); a run's own value, 0 included, wins. */
+  autoAccept?: boolean;
   /** Seconds between usage-limit retries; 0 = off (SDLC_LIMIT_RETRY). */
   limitRetry?: number;
   /** Seconds to keep retrying in all (SDLC_LIMIT_MAX_WAIT; only used when retry is on). */
@@ -47,8 +50,8 @@ export function runBehaviourErrors(value: unknown): string[] {
   const o = value as Record<string, unknown>;
   const errors: string[] = [];
   for (const [k, v] of Object.entries(o)) {
-    if (k === 'allowMerged') {
-      if (typeof v !== 'boolean') errors.push(`allowMerged: must be true or false (got ${JSON.stringify(v)})`);
+    if (k === 'allowMerged' || k === 'autoAccept') {
+      if (typeof v !== 'boolean') errors.push(`${k}: must be true or false (got ${JSON.stringify(v)})`);
     } else if (k === 'limitRetry') {
       if (!(Number.isInteger(v) && (v as number) >= 0)) errors.push(`limitRetry: must be a whole number of seconds, 0 or more (got ${JSON.stringify(v)})`);
     } else if (k === 'limitMaxWait') {
@@ -78,6 +81,7 @@ export function runEnv(run: RunBehaviour | undefined, env: NodeJS.ProcessEnv): R
     out[name] = String(value);
   };
   if (run.allowMerged === true) set(RUN_ENV.allowMerged, '1');
+  if (run.autoAccept === true) set(RUN_ENV.autoAccept, '1');
   set(RUN_ENV.limitRetry, run.limitRetry);
   set(RUN_ENV.limitMaxWait, run.limitMaxWait);
   for (const [name, value] of Object.entries(run.env || {})) set(name, value);
@@ -86,6 +90,6 @@ export function runEnv(run: RunBehaviour | undefined, env: NodeJS.ProcessEnv): R
 
 /** The run-behaviour names (the saved ones and the built-ins) the server's own environment sets, name → value, for the UI's "set in the environment" note. */
 export function runEnvSet(run: RunBehaviour | undefined, env: NodeJS.ProcessEnv): Record<string, string> {
-  const names = [RUN_ENV.allowMerged, RUN_ENV.limitRetry, RUN_ENV.limitMaxWait, ...Object.keys(run?.env || {})];
+  const names = [RUN_ENV.allowMerged, RUN_ENV.autoAccept, RUN_ENV.limitRetry, RUN_ENV.limitMaxWait, ...Object.keys(run?.env || {})];
   return Object.fromEntries([...new Set(names)].filter(n => env[n] !== undefined).map(n => [n, String(env[n])]));
 }
