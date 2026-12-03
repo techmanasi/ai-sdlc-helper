@@ -6,7 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { at, stamp } from './context.js';
 import { keepError } from './errors.js';
+import { keepRef, restoreFiles, snapshotFiles } from './snapshot.js';
 import { worktreeFingerprint, type ReuseCtx } from './tests-reuse.js';
+
+/** What the checkpoints need of the run: the slug names the refs that keep the snapshots. */
+type SnapCtx = ReuseCtx & { slug?: string };
 
 /** A stage started from its first step: the steps before it belong to an earlier round. */
 export interface OpenRow { kind: 'open'; at: string; stage: string }
@@ -18,19 +22,28 @@ export interface StepRow {
   /** The attempt the step belongs to, for stages that loop (Implement, Review's fix loop). */
   attempt?: number;
   tree: string; docs: string;
+  /** The commit that holds the worktree's files after the step (kept under refs/sdlc-steps/<slug>/). */
+  files?: string;
   /** What the next step needs to go on: a test record id, the reviewers done, an agent session, ... */
   data?: Record<string, unknown>;
 }
-export type CheckpointRow = OpenRow | CloseRow | StepRow;
+/** A stop (SIGTERM, lost supervisor): the hashes and files as the agent left them, in the middle of `step`. */
+export interface StoppedRow {
+  kind: 'stopped'; at: string; stage: string; step?: string; attempt?: number;
+  tree: string; docs: string; files?: string;
+}
+export type CheckpointRow = OpenRow | CloseRow | StepRow | StoppedRow;
 
 /** Where a resumed stage goes on from. */
 export interface ResumePoint {
   /** The stage's finished steps in this round, oldest first; the last one is where the run goes on from. */
   steps: StepRow[];
   last: StepRow;
+  /** The stop that came after the last step, when there is one: the hashes were compared with it, not with `last`. */
+  stopped?: StoppedRow;
   /** True when the worktree and the docs are as they were after the last step. */
   match: boolean;
-  /** What changed since the last step when `match` is false. */
+  /** What changed since the last step (or the stop) when `match` is false. */
   changed: Array<'code' | 'docs'>;
 }
 
@@ -81,20 +94,58 @@ export const openStage = (ctx: ReuseCtx, stage: string, now = new Date()): boole
 export const closeStage = (ctx: ReuseCtx, stage: string, now = new Date()): boolean =>
   append(ctx, { kind: 'close', at: stamp(now), stage });
 
-/** Records a finished step with the hashes as they are now. */
-export function writeCheckpoint(
-  ctx: ReuseCtx, step: { stage: string; step: string; attempt?: number; data?: Record<string, unknown> }, now = new Date(),
-): StepRow | null {
+/** Hashes and files as they are now; the files commit is kept under <refName> and left out when the snapshot failed. */
+function capture(ctx: SnapCtx, what: string, refName: string, message: string): { tree: string; docs: string; files?: string } | null {
   let tree: string;
   let docs: string;
   try { tree = worktreeFingerprint(ctx); docs = docsHash(ctx); } catch (e) {
-    warn(ctx, `hash the worktree for the '${step.step}' checkpoint`, e);
+    warn(ctx, `hash the worktree for the ${what}`, e);
     return null;
   }
-  const row: StepRow = { kind: 'step', at: stamp(now), stage: step.stage, step: step.step, tree, docs };
+  const sha = snapshotFiles(ctx.root, ctx.env ?? process.env, message);
+  if (sha && keepRef(ctx.root, ctx.env ?? process.env, `refs/sdlc-steps/${ctx.slug || 'run'}/${refName}`, sha)) return { tree, docs, files: sha };
+  warn(ctx, `keep the files of the ${what}`, sha ? 'git update-ref failed' : 'git could not snapshot the worktree');
+  return { tree, docs };
+}
+
+/** Records a finished step with the hashes as they are now, and its files kept under refs/sdlc-steps/. */
+export function writeCheckpoint(
+  ctx: SnapCtx, step: { stage: string; step: string; attempt?: number; data?: Record<string, unknown> }, now = new Date(),
+): StepRow | null {
+  const c = capture(ctx, `'${step.step}' checkpoint`, String(Date.now()), `sdlc step ${step.stage}/${step.step}`);
+  if (!c) return null;
+  const row: StepRow = { kind: 'step', at: stamp(now), stage: step.stage, step: step.step, tree: c.tree, docs: c.docs };
+  if (c.files) row.files = c.files;
   if (step.attempt !== undefined) row.attempt = step.attempt;
   if (step.data) row.data = step.data;
   return append(ctx, row) ? row : null;
+}
+
+/** Records a stop in the middle of a step: the hashes and files as the agent left them. */
+export function writeStopped(ctx: SnapCtx, at: { stage: string; step?: string; attempt?: number }, now = new Date()): StoppedRow | null {
+  const c = capture(ctx, 'stop', `stopped-${Date.now()}`, `sdlc stopped ${at.stage}${at.step ? `/${at.step}` : ''}`);
+  if (!c) return null;
+  const row: StoppedRow = { kind: 'stopped', at: stamp(now), stage: at.stage, tree: c.tree, docs: c.docs };
+  if (at.step !== undefined) row.step = at.step;
+  if (at.attempt !== undefined) row.attempt = at.attempt;
+  if (c.files) row.files = c.files;
+  return append(ctx, row) ? row : null;
+}
+
+/**
+ * Puts the worktree's files back to those of <row>. What is there now is first kept under
+ * refs/sdlc-killed/<slug>/<killedName>-<time> (returned as `killed`). A row without files cannot be restored.
+ */
+export function restoreStep(ctx: SnapCtx, row: StepRow, killedName: string): { restored: boolean; killed?: string } {
+  const env = ctx.env ?? process.env;
+  if (!row.files) { warn(ctx, `restore step '${row.step}'`, 'the checkpoint has no files'); return { restored: false }; }
+  let killed: string | undefined;
+  const sha = snapshotFiles(ctx.root, env, `sdlc files before restoring ${row.stage}/${row.step}`);
+  const ref = `refs/sdlc-killed/${ctx.slug || 'run'}/${killedName}-${Date.now()}`;
+  if (sha && keepRef(ctx.root, env, ref, sha)) killed = ref;
+  else warn(ctx, 'keep the current files before restoring a step', 'git could not snapshot or keep the worktree');
+  if (!restoreFiles(ctx.root, env, row.files)) { warn(ctx, `restore step '${row.step}'`, `git could not put ${row.files} back`); return { restored: false, ...(killed ? { killed } : {}) }; }
+  return { restored: true, ...(killed ? { killed } : {}) };
 }
 
 /** Every row, oldest first; a line that does not parse is kept in errors.log and left out. */
@@ -128,14 +179,17 @@ export function resumePoint(ctx: ReuseCtx, stage: string): ResumePoint | null {
   const steps = after.filter((r): r is StepRow => r.kind === 'step' && r.stage === stage);
   const last = steps[steps.length - 1];
   if (!last) return null;
+  const tail = after[after.length - 1];
+  const stopped = tail.kind === 'stopped' && tail.stage === stage ? tail : undefined;
+  const base = stopped ?? last;
   let tree: string;
   let docs: string;
   try { tree = worktreeFingerprint(ctx); docs = docsHash(ctx); } catch (e) {
     warn(ctx, 'hash the worktree to resume at the last step', e);
-    return { steps, last, match: false, changed: ['code'] };
+    return { steps, last, ...(stopped ? { stopped } : {}), match: false, changed: ['code'] };
   }
   const changed: Array<'code' | 'docs'> = [];
-  if (tree !== last.tree) changed.push('code');
-  if (docs !== last.docs) changed.push('docs');
-  return { steps, last, match: changed.length === 0, changed };
+  if (tree !== base.tree) changed.push('code');
+  if (docs !== base.docs) changed.push('docs');
+  return { steps, last, ...(stopped ? { stopped } : {}), match: changed.length === 0, changed };
 }

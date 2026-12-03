@@ -27,7 +27,7 @@ throws all of that away: it runs `impl-1` again and redoes every check. Every st
 2. **Stop snapshot.** A stopped run is mostly killed in the middle of a step, and agents edit the worktree directly, so
    the files then match no finished step. When the pipeline handles SIGTERM, after the agent has exited (`runAgent`
    returns only on the child's `close`), it writes a `stopped` row: both hashes and the step that was running.
-   - **No `stopped` row** (killed with SIGKILL, crashed, the supervisor killed from outside): compare with the last
+   - **No `stopped` row** (killed with SIGKILL or crashed; a lost supervisor goes through the same abort and `finally`, so it does write one): compare with the last
      finished step as below; on a mismatch the stage restarts. Decided 2026-12-03: there is no reliable stop time after a
      crash (`closeIfGone` writes the time it noticed), so changed files are never sorted by time.
 3. **Resume reads the last checkpoint.** A run resumed at the stage it stopped in finds the latest round's last checkpoint.
@@ -67,7 +67,7 @@ throws all of that away: it runs `impl-1` again and redoes every check. Every st
 ## Tasks (one PR each, into `feat/step-resume`)
 1. **Checkpoint module**: `src/pipeline/checkpoints.ts` with `openStage`, `writeCheckpoint`, `closeStage`, `docsHash`,
    and `resumePoint(ctx, stage)` returning `{ steps, last, match, changed }`. Unit tests. No stage changes yet. (Merged
-   as #254.) Its follow-up, before task 2: the step files commit on each checkpoint (`snapshotWorktree` exported from
+   as #254.) Its follow-up, before task 2 (done): the step files commit on each checkpoint (`snapshotWorktree` exported from
    `src/runs/index.ts`, starting from a copy of the real index), the `stopped` row, `restoreStep(ctx, row)` that puts the worktree
    back to a row's files and keeps the current ones under `refs/sdlc-killed/`, and `resumePoint` comparing with the
    `stopped` row when there is one.
