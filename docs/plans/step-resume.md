@@ -20,11 +20,10 @@ throws all of that away: it runs `impl-1` again and redoes every check. Every st
    records what the next step needs: the attempt's test record id, the reviewers that finished, the pushed sha, and so on.
    It also keeps the step's **files**: the whole worktree (tracked and untracked, not ignored) is staged into a private
    index and written as a commit under `refs/sdlc-steps/<slug>`, without touching the real index, HEAD or any file
-   (`snapshotWorktree` in `src/runs/index.ts` does this today for run starts). The row records that commit. Not the real
-   index: Red tests (`src/pipeline/stages.ts`, `[red-tests]` commit) and Test repair commit everything staged in it, so
-   staging every file there would put other stages' files into their commits. A ref, not only an index, so `git gc`
-   never prunes the blobs. The run's `logs/` folder is untracked and not ignored, so it is left out of the commit and
-   never restored.
+   (`snapshotWorktree` in `src/runs/index.ts` does this today for run starts). The row records that commit. Why not
+   the real index, and what this costs: [step-resume-private-index.md](step-resume-private-index.md). A ref, not only
+   an index, so `git gc` never prunes the blobs. The run's `logs/` folder ignores itself (`logs/.gitignore` is `*`), so
+   it is never in a snapshot and never restored.
 2. **Stop snapshot.** A stopped run is mostly killed in the middle of a step, and agents edit the worktree directly, so
    the files then match no finished step. When the pipeline handles SIGTERM, after the agent has exited (`runAgent`
    returns only on the child's `close`), it writes a `stopped` row: both hashes and the step that was running.
@@ -69,7 +68,7 @@ throws all of that away: it runs `impl-1` again and redoes every check. Every st
 1. **Checkpoint module**: `src/pipeline/checkpoints.ts` with `openStage`, `writeCheckpoint`, `closeStage`, `docsHash`,
    and `resumePoint(ctx, stage)` returning `{ steps, last, match, changed }`. Unit tests. No stage changes yet. (Merged
    as #254.) Its follow-up, before task 2: the step files commit on each checkpoint (`snapshotWorktree` exported from
-   `src/runs/index.ts`, leaving out the run's `logs/`), the `stopped` row, `restoreStep(ctx, row)` that puts the worktree
+   `src/runs/index.ts`, starting from a copy of the real index), the `stopped` row, `restoreStep(ctx, row)` that puts the worktree
    back to a row's files and keeps the current ones under `refs/sdlc-killed/`, and `resumePoint` comparing with the
    `stopped` row when there is one.
 2. **Implement, with agent session continuation**: checkpoints at every step; a resume starts at the right attempt and
