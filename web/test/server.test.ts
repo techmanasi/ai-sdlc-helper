@@ -319,13 +319,23 @@ test('a PR sync shows its progress in its own project only, also when another ha
   writeRegistry([{ name: 'shop', path: repo, addedAt: 'x' }, { name: 'other', path: other, addedAt: 'x' }], env);
   const bin = path.join(base, 'slow-gh');
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\nsleep 3\nexit 1\n', { mode: 0o755 });
+  // gh answers only when told to, so the sync is still in flight however slow or fast the machine is.
+  const release = path.join(base, 'gh-release');
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\nn=0\nwhile [ ! -f "$GH_RELEASE" ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done\nexit 1\n', { mode: 0o755 });
   env.PATH = `${bin}:${env.PATH}`;
+  env.GH_RELEASE = release;
   const progress = (project: string) => get(`/api/projects/${project}/runs/ask-one/pr-sync-progress`).then(r => r.json.label as string);
-  const sync = post('/api/projects/shop/runs/ask-one/pr-sync');
-  await until(() => progress('shop'), label => label !== '');
-  expect(await progress('other')).toBe('');
-  await sync;
+  let ended: Reply | undefined;
+  const sync = post('/api/projects/shop/runs/ask-one/pr-sync').then(r => (ended = r));
+  try {
+    const seen = await until(async () => ({ label: await progress('shop'), ended: ended?.body }), s => s.label !== '' || s.ended !== undefined);
+    // A sync that ended without ever showing its progress says what it answered.
+    expect(seen.ended).toBeUndefined();
+    expect(await progress('other')).toBe('');
+  } finally {
+    fs.writeFileSync(release, '');
+    await sync;
+  }
   expect(await progress('shop')).toBe('');
 });
 
