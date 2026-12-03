@@ -10,6 +10,7 @@ import { liveBranch, liveBriefPr, pickBase, pickBaseAsync, runWorktree, type Run
 import { keepError } from '../pipeline/errors.js';
 import { readRunDoc, saveRunDoc, type SavedRunDoc } from './run-docs.js';
 import { addNotice, recentNotices, type Notice } from './notices.js';
+import { clearMergedCopies } from './copies.js';
 import { fetchPrComments, findOrCreatePr, getPrFromBrief, getPrStatus, getPrStatusAsync, keepPrStatusIn, peekPrStatus, prefetchPrStatuses, PR_STATUS_FILE, prPollOptions, recordPrInBrief, type PrStatus } from '../pipeline/finalise.js';
 import { runTimeline, type StageStatus } from './timeline.js';
 
@@ -321,6 +322,8 @@ export async function completedListAsync(ctx: RunContext, opts: { rowsFirst?: bo
  */
 export function cleanMergedRunBrief(ctx: RunContext, slug: string, rec: Partial<RunRecord> | null, mergedPr: string): void {
   const real = (p: string): string => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  // Merged: nothing resumes it, so the copies of its files go too.
+  clearMergedCopies(ctx, slug);
   // A run in the main checkout itself has no copy there to clean.
   if (!rec?.worktree || real(rec.worktree) === real(ctx.root)) return;
   const wt = runWorktree(ctx, slug);

@@ -198,6 +198,8 @@ Usage: ai-sdlc-helper <command> [dir] [options]
   restart <slug> [--from <stage>] [--yes]
                                    stop, discard and start again from scratch (without --yes: show what goes, exit 6)
   discard <slug> [--yes] [--stop]  delete its worktree, branch and run record; the branch tip is saved first
+  delete-copies <slug>|--all [--yes]
+                                   delete the copies of an item's files kept for resuming its steps
   status [--json]                  one line per recorded run
   watch <slug> [--follow [seconds]]
                                    its status.json, run state, uncommitted files and the end of run.out;
@@ -258,6 +260,29 @@ Custom indexers can declare literal process arguments with `buildArgv` while `bu
 `buildArgv`'s first element is the program (it and the indexer's `command` must be on PATH); the rest are passed as
 literal arguments with the shell disabled. Replacing a built-in's `build` text without providing `buildArgv` makes it
 display-only, so an unrelated path override keeps the built-in executable build.
+
+## Troubleshooting
+
+### Disk cleanup
+A run keeps copies of its files inside the project's git, so a stopped step can be resumed. Each copy is held by a
+ref, a named pointer: `refs/sdlc-steps/<slug>/<stage>/...` for each step, plus `refs/sdlc-killed/<slug>/...` and
+`refs/sdlc-checkpoints/<slug>`. A stage keeps only its last 3 step copies. Every copy of an item goes once its pull
+request is merged or it is discarded, and `delete-copies <slug>` (or `--all`) deletes them on demand.
+
+Deleting a copy deletes its ref, not its data. The files stay in `.git` until git's own cleanup, `git gc`, runs, and
+even then git keeps unreferenced data for two weeks first (`gc.pruneExpire`). Git runs that cleanup by itself only now
+and then, once enough loose objects pile up (`gc.auto`). So the copies stop piling up, but `.git` does not shrink
+right away.
+
+To get the space back now, run this in the project's main checkout (worktrees share its `.git`):
+
+```bash
+git gc --prune=now
+```
+
+This permanently removes everything git no longer references, not only these copies (dropped stashes too, for
+example), and it cannot be undone. Don't run it while a pipeline is running in that project: git warns that pruning
+while another process writes can corrupt the repository.
 
 ## Development
 ```bash
