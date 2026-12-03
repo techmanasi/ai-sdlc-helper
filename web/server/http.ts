@@ -21,7 +21,7 @@ const cookies = (req: http.IncomingMessage): Record<string, string> => Object.fr
   .split(';').map(c => c.trim().split('=')).filter(p => p.length === 2).map(([k, v]) => [k, decodeURIComponent(v)]));
 
 /** Constant-time comparison, so the token cannot be guessed one character at a time. */
-function same(a: string, b: string): boolean {
+export function same(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let d = 0;
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
