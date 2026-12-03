@@ -307,7 +307,7 @@ export const api = {
   runEventsUrl: (project: string, slug: string) => `${r(project, slug)}/events`,
   eventsUrl: (project: string) => `/api/events?project=${encodeURIComponent(project)}`,
   board: (project: string) => call<Board>('GET', `${p(project)}/board`),
-  settings: (project: string) => call<SettingsView>('GET', `${p(project)}/settings`),
+  settings: (project: string, opts?: { refresh?: boolean }) => call<SettingsView>('GET', `${p(project)}/settings${opts?.refresh ? '?refresh=1' : ''}`),
   editSettings: (project: string, patch: Record<string, unknown>, hash?: string) =>
     call<{ ok: boolean; errors: string[]; hash: string; activeRuns: string[] }>('POST', `${p(project)}/settings`, { patch, hash }),
   editOverrides: (project: string, patch: Record<string, unknown>) =>

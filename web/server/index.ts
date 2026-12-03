@@ -168,7 +168,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
   /** The models each harness offers, with whether they take an effort and which providers offer them, for the pickers. */
   const reg = new DefaultHarnessRegistry();
-  const harnessModels = async () => {
+  const harnessModels = async (refresh = false) => {
+    if (refresh) for (const h of reg.list()) h.invalidateModels?.();
     const out: Record<string, { id: string; name: string; displayName?: string; supportsEffort: boolean; supportedEfforts?: string[]; defaultEffort?: string; providerId?: string; providerName?: string }[]> = {};
     for (const h of reg.list()) out[h.id] = (await h.listModels(env)).map(m => ({
       id: m.id, name: m.name, displayName: m.displayName, supportsEffort: m.supportsEffort, supportedEfforts: m.supportedEfforts,
@@ -526,7 +527,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         fileAgent, personalAgent: personalAgent || {}, sources: agentSources(mergeAgent(fileAgent, personalAgent), personalAgent),
         files: { project: path.join(p.path, 'sdlc.config.json'), personal: registryFile(env) },
         harnesses: [...HARNESS_IDS], stages: [...AGENT_STAGES], efforts: [...EFFORT_LEVELS], stageDefaults: STAGE_DEFAULTS,
-        models: await harnessModels(),
+        models: await harnessModels(url.searchParams.get('refresh') === '1'),
         // Harnesses that run one model through several providers: their picker offers a provider filter.
         multipleProviderHarnesses: reg.list().filter(h => h.multipleProvider).map(h => h.id),
         activeRuns: activeRuns(p),

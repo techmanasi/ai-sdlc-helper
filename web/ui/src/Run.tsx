@@ -243,6 +243,7 @@ export function Run({ slug }: { slug: string }) {
   const [env, setEnv] = useState<[string, string][]>(() => loadEnv(project, slug));
   const [createPr, setCreatePr] = useState(false);
   const [catalog, setCatalog] = useState<SettingsView | null>(null);
+  const refreshCatalog = () => api.settings(project, { refresh: true }).then(setCatalog);
   useEffect(() => { api.settings(project).then(setCatalog).catch(() => setCatalog(null)); }, [project]);
   /** Rounds whose steps the user hid with the arrow beside the round's title. */
   const [foldedRounds, setFoldedRounds] = useState<FoldedRounds>(new Set());
@@ -732,7 +733,7 @@ export function Run({ slug }: { slug: string }) {
             {unique(catalog.harnesses).map(h => <option value={h}>{h}</option>)}
           </select>
         )}
-        <ModelSelect name={name} models={models} value={selectedModel} harness={activeHarness} taken={taken}
+        <ModelSelect name={name} models={models} value={selectedModel} harness={activeHarness} taken={taken} onRefresh={refreshCatalog}
           multipleProvider={multipleProvider}
           defaultLabel={defaultChoiceLabel(inUse && inUse.model, switched)}
           onChange={model => { setEnvVar(envKey('MODEL', key), model); setEnvVar(envKey('EFFORT', key), ''); }} />
@@ -794,7 +795,7 @@ export function Run({ slug }: { slug: string }) {
                   {unique(catalog.harnesses).map(h => <option value={h}>{h}</option>)}
                 </select>
                 <span style={{ display: 'inline-block', width: '220px', maxWidth: '100%' }}>
-                  <ModelSelect name="run"
+                  <ModelSelect name="run" onRefresh={refreshCatalog}
                     models={forceModels}
                     value={envObj.SDLC_FORCE_MODEL || ''}
                     harness={envObj.SDLC_FORCE_AGENT || catalog.config?.agent?.harness || 'claude'}

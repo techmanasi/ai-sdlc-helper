@@ -49,6 +49,8 @@ export class AgyHarness implements AgentHarness {
     return { installed: true, path: bin };
   }
 
+  invalidateModels(): void { this.modelCache = null; }
+
   async listModels(_env: NodeJS.ProcessEnv = process.env): Promise<HarnessModel[]> {
     const fallback: HarnessModel[] = [
       { id: 'gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)', harness: this.id, supportsEffort: false, supportedEfforts: [], description: 'Recommended: extreme speed, high reasoning, 1M context' },

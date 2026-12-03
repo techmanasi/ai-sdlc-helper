@@ -113,6 +113,8 @@
     stagePopoverClose: '.stage-pop-close',
     modelSearch: '.pick-panel input[placeholder="Search models…"]',
     modelGroup: '.pick-group',
+    refreshModels: '.pick-panel .pick-refresh',
+    refreshModelsError: '.pick-panel .pick-refresh-error',
     paneBack: '.pane-back',
     paneFollowing: '.pane-following',
     openOutput: '.open-output',
@@ -430,6 +432,17 @@
     setValue(input, String(q));
     await sleep(0);
     const list = $(SELECTORS.modelList, input.closest('.pick-panel') || document);
+    return list ? $$(SELECTORS.modelId, list).filter(visible).map(text) : [];
+  }
+  /** Presses "Refresh models" in the open model picker, waits for the refetch and returns the visible option labels. */
+  async function refreshModels() {
+    const button = $(SELECTORS.refreshModels);
+    if (!button) throw new Error('sdlcUI.refreshModels: no open model picker with a Refresh models button');
+    button.click();
+    await waitFor(() => { const b = $(SELECTORS.refreshModels); return !b || !b.disabled; });
+    const error = $(SELECTORS.refreshModelsError);
+    if (error) throw new Error(`sdlcUI.refreshModels: ${text(error)}`);
+    const list = $(SELECTORS.modelList);
     return list ? $$(SELECTORS.modelId, list).filter(visible).map(text) : [];
   }
   /** The accessible label of a stage's recorded round marks, or '' when the tile shows none. */
@@ -982,7 +995,7 @@
     board, boardShow, boardFilter, pick, rowAction,
     completedTabs, completedFilter, selectCompleted, handoff, resumeWithNote, projectReviewLimit, setProjectReviewLimit, setRunReviewLimit, setSyncRounds, runBehaviour,
     // run page
-    run, stages, stage, openStagePopover, closeStagePopover, searchModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, goToRound, foldAllRounds, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, acceptSuggestion, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, statusTrail, stepLinks, runDetails, openMenu, openDoc, closeDialog,
+    run, stages, stage, openStagePopover, closeStagePopover, searchModels, refreshModels, roundMarks, agentNoteText, rounds, showFindings, toggleRoundError, toggleRound, goToRound, foldAllRounds, attemptMarks, attempts, toggleError, doneFold, unfoldDone, scrollStages, openOutput, output, questions, answer, acceptSuggestion, recovery, wayOn, stopCardAction, stopKind, env, setEnv, modelOptions, runOptions, autoAccept, costTable, costMode, statusTrail, stepLinks, runDetails, openMenu, openDoc, closeDialog,
     permissions, denyPermission, allowAllAndResume, resumeWithout, waitPanelText, waitSinceText, stopWaiting, retryNow,
     // new item
     newItem, newItemDefaults, newItemWhen, newItemStages, newItemBranch, newItemCommandText,

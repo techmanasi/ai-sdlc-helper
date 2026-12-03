@@ -30,6 +30,8 @@ export class ClaudeHarness implements AgentHarness {
     return { installed: true, path: bin };
   }
 
+  invalidateModels(): void { modelCache = null; }
+
   async listModels(_env: NodeJS.ProcessEnv = process.env): Promise<HarnessModel[]> {
     const fallback: HarnessModel[] = [
       { id: 'opus', name: 'Claude Opus 4.6', harness: this.id, supportsEffort: true, defaultEffort: 'medium', description: 'Anthropic flagship reasoning model' },

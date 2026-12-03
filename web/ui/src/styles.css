@@ -178,6 +178,11 @@ textarea.inp { resize: vertical; }
 .pick-selected .pick-id { color: var(--pri); }
 .pick-detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-empty { padding: 6px; }
+.pick-foot { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; border-top: 1px solid var(--ln); }
+.pick-refresh { align-self: flex-start; padding: 2px 6px; border: 0; border-radius: 4px; background: none; font: inherit; cursor: pointer; }
+.pick-refresh:hover:not(:disabled) { background: var(--sel); color: var(--tx); }
+.pick-refresh:disabled { cursor: progress; }
+.pick-refresh-error { padding: 0 6px; color: var(--bad, #e5534b); }
 .split { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
 .split > .wide { flex: 2 1 560px; min-width: 0; }
 .split > .side { flex: 1 1 320px; min-width: 0; }

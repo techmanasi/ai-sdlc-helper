@@ -374,6 +374,31 @@ esac
     });
   });
 
+  describe('invalidateModels', () => {
+    it('claude and agy fetch again after it, rather than serving their cached list', async () => {
+      const claude = new ClaudeHarness();
+      const first = await claude.listModels({});
+      expect(await claude.listModels({})).toBe(first);
+      claude.invalidateModels();
+      expect(await claude.listModels({})).not.toBe(first);
+
+      const agy = new AgyHarness();
+      const env = { AGY: '/definitely-not-an-agy-binary' };
+      const listed = await agy.listModels(env);
+      expect(await agy.listModels(env)).toBe(listed);
+      agy.invalidateModels();
+      expect(await agy.listModels(env)).not.toBe(listed);
+    });
+
+    it('codex and opencode clear their catalog cache', () => {
+      let cleared = 0;
+      const catalog = { listModels: async () => [], invalidateCache: () => { cleared++; } } as never;
+      new CodexHarness(catalog).invalidateModels();
+      new OpencodeHarness(catalog).invalidateModels();
+      expect(cleared).toBe(2);
+    });
+  });
+
   describe('existing harness golden regression', () => {
     it('keeps claude, agy and codex models and stage invocations unchanged', async () => {
       const previous = process.env.SDLC_AGY_OUTPUT;

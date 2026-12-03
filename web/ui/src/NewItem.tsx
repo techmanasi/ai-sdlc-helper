@@ -369,6 +369,7 @@ export function NewItem({ taken, edit }: { taken: string[]; edit?: { slug: strin
                   <span class="mono">{st.name}{st.tag && <span class="small muted"> {st.tag}</span>}</span>
                   {settings.stages.includes(st.key) ? (
                     <Pickers id={`ni-${st.key}`} pick={p} data={settings} harness={agent}
+                      onRefresh={() => api.settings(project, { refresh: true }).then(setSettings)}
                       set={next => setPicks(prev => ({ ...prev, [st.key]: next }))}
                       inherit={{ agent: settings.config?.agent?.harness || '', model: (same && settings.config?.agent?.model) || builtIn?.model || '', effort: (same && settings.config?.agent?.effort) || builtIn?.effort || '' }} />
                   ) : <span class="small muted" style={{ gridColumn: 'span 3' }}>no agent · commits files and opens the PR</span>}

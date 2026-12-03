@@ -29,6 +29,8 @@ export class CodexHarness implements AgentHarness {
     return { installed: true, path: bin };
   }
 
+  invalidateModels(): void { this.catalog.invalidateCache(); }
+
   async listModels(env: NodeJS.ProcessEnv = process.env): Promise<HarnessModel[]> {
     return this.catalog.listModels(env);
   }
