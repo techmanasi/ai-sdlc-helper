@@ -39,3 +39,4 @@ Markers: [ ] pending, [x] completed, [!] blocked, [~] parked (skipped).
 - [ ] `orchestrator-agent` - Feature: optional agent that drives a run and decides pauses, with limits and a decision log
 - [ ] `lock-icon-unlocked-on-retry` - Bug: the lock icon shows unlocked when a retry or discard restarts from Spec, Plan or Red tests
 - [ ] `cost-record-last-stretch` - Bug: commit the final cost record so the last stretch of agent work is not missing
+- [ ] `delete-copies-button` - Feature: a web UI button that deletes the kept copies of a run's files, after showing the count and asking to confirm
