@@ -22,6 +22,8 @@ GitHub reports 13 open Dependabot alerts on techmanasi/ai-sdlc-helper (1 critica
 | 18 | medium | minimatch | package-lock.json | development | 11.0.1 | minimatch has potential denial of service via globparts amplification |
 | 15 | low | vite | package-lock.json | development | 6.4.4 | Vite: Cross origin script execution through Vite custom middleware |
 
+Update 2026-12-04: 15 alerts are open (2 critical, 1 high, 11 medium, 1 low), so the table above is out of date; start from the live list. Moved to the future plan on 2026-12-04.
+
 ## Goal
 Every alert is closed by an upgrade, or dismissed with a written reason when the package is development-only and not reachable (for example, a dev server that is never started, or a Windows-only flaw on a project that does not run there).
 

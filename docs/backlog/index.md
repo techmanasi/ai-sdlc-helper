@@ -9,7 +9,7 @@ Markers: [ ] pending, [x] completed, [!] blocked, [~] parked (skipped).
 - [x] `stage-files-tree-viewer` - Feature: collapsible tree viewer for files changed per stage in web UI
 - [ ] `branch-sync-every-stage` - Improvement: sync the run's branch with GitHub before every stage (fast-forward, rebase, stash, resolver modes)
 - [ ] `non-node-ecosystem-support` - Feature: support non-Node/non-TypeScript ecosystems (Python, Go, Rust) for test detection, red-checks, and execution
-- [ ] `fix-dependabot-alerts` - Bug: fix the open Dependabot alerts (13: 1 critical, 1 high, 10 medium, 1 low)
+- [ ] `fix-dependabot-alerts` - Bug: fix the open Dependabot alerts (15 on 2026-12-04: 2 critical, 1 high, 11 medium, 1 low)
 - [ ] `ui-code-indexer-setup` - Feature: interactive UI button to configure and build graft/graphify code indexers
 - [x] `config-modal-keyboard` - Improvement: Projects page Config modal closes on Esc, keeps focus inside, and returns it to the Config button
 - [ ] `red-tests-minimal-case-tests` - Improvement: Red tests stage writes the fewest tests covering every case, one named test per case ID, shared non-blocking setup
@@ -40,3 +40,7 @@ Markers: [ ] pending, [x] completed, [!] blocked, [~] parked (skipped).
 - [ ] `lock-icon-unlocked-on-retry` - Bug: the lock icon shows unlocked when a retry or discard restarts from Spec, Plan or Red tests
 - [ ] `cost-record-last-stretch` - Bug: commit the final cost record so the last stretch of agent work is not missing
 - [ ] `delete-copies-button` - Feature: a web UI button that deletes the kept copies of a run's files, after showing the count and asking to confirm
+- [ ] `claude-code-plugin` - Feature: the Claude Code plugin the plan promises (slash commands, control pane, guard hooks)
+- [ ] `signin-token-constant-time` - Bug: compare the sign-in link's token in constant time
+- [ ] `release-smoke-test-ui` - Improvement: the release smoke test starts `ui` from the packed tarball
+- [ ] `windows-support` - Improvement: test on Windows, or state that it is unsupported
