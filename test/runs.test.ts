@@ -465,6 +465,15 @@ describe('discard and restart', () => {
     expect((await cli(['discard', 'alpha', '--nope'])).status).toBe(2);
   });
 
+  test('discard deletes the kept copies of the item\'s files, and only that item\'s', async () => {
+    await finishedRunWithWork();
+    for (const ref of ['refs/sdlc-steps/alpha/implement/1-a', 'refs/sdlc-checkpoints/alpha', 'refs/sdlc-steps/alpha-b/plan/1-a']) git(repo, 'update-ref', ref, 'main');
+    const r = await cli(['discard', 'alpha', '--yes']);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("Deleted 2 kept copies of alpha's files.");
+    expect(git(repo, 'for-each-ref', '--format=%(refname)', 'refs/sdlc-steps/', 'refs/sdlc-checkpoints/')).toBe('refs/sdlc-steps/alpha-b/plan/1-a');
+  });
+
   test('discard deletes only the branch the run is on now: a moved run whose record still names the first branch keeps that one', async () => {
     const { wt, tip } = await finishedRunWithWork();
     // The run moved to sdlc/alpha_2 in its worktree; the record (corrected only when a run exits) still says sdlc/alpha.

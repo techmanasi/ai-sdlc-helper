@@ -18,6 +18,7 @@ import {
   alive, isRunning, killTree, mainTree, projectRoot, now, readRecord, recordFile, recordedSlugs, registryDir, runState, startOf, writeRecord, type RunRecord,
 } from './records.js';
 import { startSupervisor, type SetupStep } from './supervisor.js';
+import { dropCopies } from './copies.js';
 import { closeRunLogs } from './close-logs.js';
 import { identity } from './proc.js';
 import { keepError } from '../pipeline/errors.js';
@@ -680,6 +681,8 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
   git(ctx.root, ['worktree', 'prune'], ctx.env);
   if (tip) git(ctx.root, ['branch', '-D', branch], ctx.env);
   for (const ext of ['json', 'interrupt', 'wrapper.log', 'setup-pending']) fs.rmSync(regFile(ctx, slug, ext), { force: true });
+  const copies = dropCopies(ctx, slug);
+  if (copies) out.push(copies);
   if (!tip) return { code: 0, out: [...out, `Discarded ${slug}.`], err: [] };
   fs.mkdirSync(ctx.reg, { recursive: true });
   fs.writeFileSync(regFile(ctx, slug, 'discarded'), `git branch ${branch} ${tip}\n`);

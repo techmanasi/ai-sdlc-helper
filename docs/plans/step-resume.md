@@ -19,7 +19,8 @@ throws all of that away: it runs `impl-1` again and redoes every check. Every st
    **docs hash** (the run's docs folder without `logs/`, so Spec and Plan, which write only docs, are covered too). It also
    records what the next step needs: the attempt's test record id, the reviewers that finished, the pushed sha, and so on.
    It also keeps the step's **files**: the whole worktree (tracked and untracked, not ignored) is staged into a private
-   index and written as a commit under `refs/sdlc-steps/<slug>`, without touching the real index, HEAD or any file
+   index and written as a commit under `refs/sdlc-steps/<slug>/<stage>/` (the stage's last 3 are kept; all go once the item is
+   merged or discarded, or with `delete-copies`), without touching the real index, HEAD or any file
    (`snapshotWorktree` in `src/runs/index.ts` does this today for run starts). The row records that commit. Why not
    the real index, and what this costs: [step-resume-private-index.md](step-resume-private-index.md). A ref, not only
    an index, so `git gc` never prunes the blobs. The run's `logs/` folder ignores itself (`logs/.gitignore` is `*`), so

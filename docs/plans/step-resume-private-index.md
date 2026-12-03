@@ -43,8 +43,9 @@ restore reads the commit into another temporary index and checks its files out. 
 - **Time per step.** A fresh index from `read-tree HEAD` has no file stat data, so `git add -A` reads every file. On this
   repo (748 tracked files) that took 0.34 s; starting from a copy of the real index file took 0.12 s and gave the same
   tree. Measured once on one machine; a much larger repo takes longer. Plan: start from a copy of the real index.
-- **Objects and refs grow.** Each step writes the blobs of changed files and a tree. The refs need dropping when the run
-  is completed, or the objects stay forever.
+- **Objects and refs grow.** Each step writes the blobs of changed files and a tree. Handled in `src/pipeline/copies.ts`:
+  a stage keeps its last 3 copies, an item's copies go once it is merged or discarded, and `delete-copies` deletes them
+  on demand. The data itself stays until `git gc` prunes it (README, Troubleshooting).
 - **Restore removes new files.** A file created during a stop that is not in the step's snapshot is removed. It is kept
   under `refs/sdlc-killed/` first, and the run's output must say so.
 - **A restore can be cut off.** A kill in the middle of a restore leaves some files restored. Running the same restore
