@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { at, stamp } from './context.js';
 import { keepError } from './errors.js';
+import { pruneStage, stepRef } from './copies.js';
 import { keepRef, restoreFiles, snapshotFiles } from './snapshot.js';
 import { worktreeFingerprint, type ReuseCtx } from './tests-reuse.js';
 
@@ -22,7 +23,7 @@ export interface StepRow {
   /** The attempt the step belongs to, for stages that loop (Implement, Review's fix loop). */
   attempt?: number;
   tree: string; docs: string;
-  /** The commit that holds the worktree's files after the step (kept under refs/sdlc-steps/<slug>/). */
+  /** The commit that holds the worktree's files after the step (kept under refs/sdlc-steps/<slug>/<stage>/, the stage's last few only). */
   files?: string;
   /** What the next step needs to go on: a test record id, the reviewers done, an agent session, ... */
   data?: Record<string, unknown>;
@@ -94,16 +95,24 @@ export const openStage = (ctx: ReuseCtx, stage: string, now = new Date()): boole
 export const closeStage = (ctx: ReuseCtx, stage: string, now = new Date()): boolean =>
   append(ctx, { kind: 'close', at: stamp(now), stage });
 
-/** Hashes and files as they are now; the files commit is kept under <refName> and left out when the snapshot failed. */
-function capture(ctx: SnapCtx, what: string, refName: string, message: string): { tree: string; docs: string; files?: string } | null {
+/**
+ * Hashes and files as they are now; the files commit is kept under <stage>'s step refs (older copies past the stage's last
+ * few go) and left out when the snapshot failed.
+ */
+function capture(ctx: SnapCtx, what: string, stage: string, stopped: boolean, message: string): { tree: string; docs: string; files?: string } | null {
   let tree: string;
   let docs: string;
   try { tree = worktreeFingerprint(ctx); docs = docsHash(ctx); } catch (e) {
     warn(ctx, `hash the worktree for the ${what}`, e);
     return null;
   }
-  const sha = snapshotFiles(ctx.root, ctx.env ?? process.env, message);
-  if (sha && keepRef(ctx.root, ctx.env ?? process.env, `refs/sdlc-steps/${ctx.slug || 'run'}/${refName}`, sha)) return { tree, docs, files: sha };
+  const env = ctx.env ?? process.env;
+  const slug = ctx.slug || 'run';
+  const sha = snapshotFiles(ctx.root, env, message);
+  if (sha && keepRef(ctx.root, env, stepRef(slug, stage, sha, stopped), sha)) {
+    try { pruneStage(ctx.root, env, slug, stage); } catch (e) { warn(ctx, `delete the older copies of ${stage}`, e); }
+    return { tree, docs, files: sha };
+  }
   warn(ctx, `keep the files of the ${what}`, sha ? 'git update-ref failed' : 'git could not snapshot the worktree');
   return { tree, docs };
 }
@@ -112,7 +121,7 @@ function capture(ctx: SnapCtx, what: string, refName: string, message: string): 
 export function writeCheckpoint(
   ctx: SnapCtx, step: { stage: string; step: string; attempt?: number; data?: Record<string, unknown> }, now = new Date(),
 ): StepRow | null {
-  const c = capture(ctx, `'${step.step}' checkpoint`, String(Date.now()), `sdlc step ${step.stage}/${step.step}`);
+  const c = capture(ctx, `'${step.step}' checkpoint`, step.stage, false, `sdlc step ${step.stage}/${step.step}`);
   if (!c) return null;
   const row: StepRow = { kind: 'step', at: stamp(now), stage: step.stage, step: step.step, tree: c.tree, docs: c.docs };
   if (c.files) row.files = c.files;
@@ -123,7 +132,7 @@ export function writeCheckpoint(
 
 /** Records a stop in the middle of a step: the hashes and files as the agent left them. */
 export function writeStopped(ctx: SnapCtx, at: { stage: string; step?: string; attempt?: number }, now = new Date()): StoppedRow | null {
-  const c = capture(ctx, 'stop', `stopped-${Date.now()}`, `sdlc stopped ${at.stage}${at.step ? `/${at.step}` : ''}`);
+  const c = capture(ctx, 'stop', at.stage, true, `sdlc stopped ${at.stage}${at.step ? `/${at.step}` : ''}`);
   if (!c) return null;
   const row: StoppedRow = { kind: 'stopped', at: stamp(now), stage: at.stage, tree: c.tree, docs: c.docs };
   if (at.step !== undefined) row.step = at.step;

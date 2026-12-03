@@ -7,10 +7,11 @@ import {
   allChanges, discard, discardStage, restart, runChanges, runContext, runWorktree, start, statusLines, statusRecords, stillGoing, stop, watchDir, watchFrame,
   type Outcome, type RunContext,
 } from '../runs/index.js';
+import { deleteCopiesCommand } from '../runs/copies.js';
 import type { ParsedArgs } from './args.js';
 import type { Io } from './main.js';
 
-export const RUNS_COMMANDS = ['start', 'stop', 'restart', 'discard', 'discard-stage', 'status', 'watch'];
+export const RUNS_COMMANDS = ['start', 'stop', 'restart', 'discard', 'discard-stage', 'delete-copies', 'status', 'watch'];
 export const RUNS_VALUED = ['--from', '--project', '--agent', '--model', '--effort'];
 export const RUNS_FLAGS = ['--follow', '--stop', '--all'];
 
@@ -24,6 +25,9 @@ export const RUNS_USAGE = `
   discard <slug> [--yes] [--stop]  delete its worktree, branch and run record; the branch tip is saved first
   discard-stage <slug> [--from <stage>] [--stop]
                                    restore uncommitted code and tests, keep the item's documents, and leave the run ready to retry
+  delete-copies <slug>|--all [--yes]
+                                   delete the copies of an item's files kept for resuming its steps (they also go once the
+                                   item is merged or discarded); without --yes: show what goes, exit 6
   status [--json]                  one line per recorded run
   watch <slug> [--follow [seconds]]
                                    its status.json, run state, uncommitted files and the end of run.out;
@@ -75,6 +79,10 @@ export async function runs(a: ParsedArgs, io: Io): Promise<number> {
       else for (const l of statusLines(ctx)) io.out(l);
       return 0;
     }
+    if (cmd === 'delete-copies' && a.flag('--all')) {
+      if (slug !== undefined) { io.err('ERROR: delete-copies takes a slug or --all, not both'); return 2; }
+      return print(io, deleteCopiesCommand(context(a, io), undefined, { all: true, yes: a.flag('--yes') }));
+    }
     if (badSlug(io, slug)) return 2;
     if (extra.length && !(cmd === 'watch' && a.flag('--follow') && extra.length === 1)) { io.err(USAGE_LINE); return 2; }
     const ctx = context(a, io);
@@ -84,6 +92,7 @@ export async function runs(a: ParsedArgs, io: Io): Promise<number> {
       case 'restart': return print(io, await restart(ctx, slug, { from, force, yes: a.flag('--yes') }));
       case 'discard': return print(io, await discard(ctx, slug, { yes: a.flag('--yes'), stop: a.flag('--stop') }));
       case 'discard-stage': return print(io, await discardStage(ctx, slug, { stage: from, stop: a.flag('--stop') }));
+      case 'delete-copies': return print(io, deleteCopiesCommand(ctx, slug, { yes: a.flag('--yes') }));
       default: { // watch
         const seconds = extra[0] === undefined ? 3 : Number(extra[0]);
         if (!/^\d+(\.\d+)?$/.test(extra[0] ?? '3') || !(seconds > 0)) { io.err(`Invalid interval '${extra[0]}': a positive number of seconds`); return 2; }
