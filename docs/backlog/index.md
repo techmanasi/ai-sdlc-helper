@@ -41,6 +41,7 @@ Markers: [ ] pending, [x] completed, [!] blocked, [~] parked (skipped).
 - [ ] `cost-record-last-stretch` - Bug: commit the final cost record so the last stretch of agent work is not missing
 - [ ] `delete-copies-button` - Feature: a web UI button that deletes the kept copies of a run's files, after showing the count and asking to confirm
 - [ ] `claude-code-plugin` - Feature: the Claude Code plugin the plan promises (slash commands, control pane, guard hooks)
-- [ ] `signin-token-constant-time` - Bug: compare the sign-in link's token in constant time
+- [x] `signin-token-constant-time` - Bug: compare the sign-in link's token in constant time
 - [ ] `release-smoke-test-ui` - Improvement: the release smoke test starts `ui` from the packed tarball
 - [ ] `windows-support` - Improvement: test on Windows, or state that it is unsupported
+- [ ] `codex-permissions` - Improvement: say, or narrow, what a Codex stage may do under `acceptEdits` compared with Claude

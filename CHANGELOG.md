@@ -10,6 +10,9 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
 
 ## [Unreleased]
 
+### Security
+- The web UI compares the sign-in link's token in constant time, as it already did for the cookie and header.
+
 ### Added
 - Run page: the test lock, the steps of each stage, time, tokens and cost per stage, and the pipeline's guarantees as
   live facts; recovery shown as three cards; an output panel that follows the log (#161, #164).
