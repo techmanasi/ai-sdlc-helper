@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { closeStage, docsHash, openStage, readCheckpoints, resumePoint, writeCheckpoint } from '../src/pipeline/checkpoints.js';
+import { closeStage, docsHash, openStage, readCheckpoints, restoreStep, resumePoint, writeCheckpoint, writeStopped } from '../src/pipeline/checkpoints.js';
+import { keepRef, restoreFiles, snapshotFiles } from '../src/pipeline/snapshot.js';
 import { Git } from '../src/pipeline/git.js';
 import { tmp } from './helpers.js';
 
@@ -106,5 +107,100 @@ describe('step checkpoints', () => {
     expect(readCheckpoints(r.ctx).map(row => row.kind)).toEqual(['open', 'step']);
     expect(r.out.join('\n')).toMatch(/WARNING: could not read a items\/s\/logs\/checkpoints\.jsonl line/);
     expect(fs.readFileSync(path.join(r.root, 'items/s/logs/errors.log'), 'utf8')).toContain('{not json');
+  });
+});
+
+describe('step snapshots', () => {
+  const sh = (root: string, ...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  const state = (root: string) => [sh(root, 'ls-files', '-s'), sh(root, 'rev-parse', 'HEAD'), sh(root, 'status', '--porcelain')];
+  const setup = () => {
+    const r = repo();
+    r.ctx.slug = 's';
+    r.write('.gitignore', 'ignored.txt\nnode_modules/\n');
+    sh(r.root, 'add', '.'); sh(r.root, 'commit', '-qm', 'ignore');
+    r.write('src/b.ts', 'b\n');
+    r.write('ignored.txt', 'x');
+    r.write('items/s/logs/.gitignore', '*\n');
+    r.write('items/s/logs/run.log', 'log');
+    return r;
+  };
+
+  test('a snapshot holds tracked and new files, not ignored ones, and leaves index, HEAD and status alone', () => {
+    const r = setup();
+    const before = state(r.root);
+    const sha = snapshotFiles(r.root, process.env, 'snap');
+    expect(sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(state(r.root)).toEqual(before);
+    const names = sh(r.root, 'ls-tree', '-r', '--name-only', sha).split('\n');
+    expect(names).toContain('src/a.ts');
+    expect(names).toContain('src/b.ts');
+    expect(names).not.toContain('ignored.txt');
+    expect(names.filter(n => n.includes('logs/'))).toEqual([]);
+    expect(fs.existsSync(path.join(r.root, '.git/sdlc-snapshot-index'))).toBe(false);
+  });
+
+  test('restore brings back edits and deletions, removes later files, keeps ignored files and the real index', () => {
+    const r = setup();
+    const sha = snapshotFiles(r.root, process.env, 'snap');
+    r.write('src/a.ts', 'edited\n');
+    fs.rmSync(path.join(r.root, 'src/b.ts'));
+    r.write('src/late.ts', 'late\n');
+    r.write('ignored.txt', 'changed');
+    const index = sh(r.root, 'ls-files', '-s');
+    expect(restoreFiles(r.root, process.env, sha)).toBe(true);
+    expect(fs.readFileSync(path.join(r.root, 'src/a.ts'), 'utf8')).toBe('export const a = 1;\n');
+    expect(fs.readFileSync(path.join(r.root, 'src/b.ts'), 'utf8')).toBe('b\n');
+    expect(fs.existsSync(path.join(r.root, 'src/late.ts'))).toBe(false);
+    expect(fs.readFileSync(path.join(r.root, 'ignored.txt'), 'utf8')).toBe('changed');
+    expect(fs.readFileSync(path.join(r.root, 'items/s/logs/run.log'), 'utf8')).toBe('log');
+    expect(sh(r.root, 'ls-files', '-s')).toBe(index);
+  });
+
+  test('a ref keeps a snapshot through gc', () => {
+    const r = setup();
+    const sha = snapshotFiles(r.root, process.env, 'snap');
+    expect(keepRef(r.root, process.env, 'refs/sdlc-steps/s/1', sha)).toBe(true);
+    sh(r.root, 'reflog', 'expire', '--expire=now', '--all');
+    sh(r.root, 'gc', '-q', '--prune=now');
+    expect(sh(r.root, 'cat-file', '-t', sha).trim()).toBe('commit');
+    expect(sh(r.root, 'show', `${sha}:src/b.ts`)).toBe('b\n');
+  });
+
+  test('writeCheckpoint records the files and keeps them under a ref', () => {
+    const r = setup();
+    const row = writeCheckpoint(r.ctx, { stage: 'Implement', step: 'gate' })!;
+    expect(row.files).toMatch(/^[0-9a-f]{40}$/);
+    expect(sh(r.root, 'for-each-ref', '--format=%(objectname)', 'refs/sdlc-steps/s/').trim()).toBe(row.files);
+    expect(readCheckpoints(r.ctx)[0]).toMatchObject({ files: row.files });
+  });
+
+  test('resumePoint compares with a trailing stopped row', () => {
+    const r = setup();
+    openStage(r.ctx, 'Implement');
+    writeCheckpoint(r.ctx, { stage: 'Implement', step: 'gate' });
+    r.write('src/a.ts', 'half done\n');
+    const stopped = writeStopped(r.ctx, { stage: 'Implement', step: 'agent', attempt: 2 })!;
+    expect(stopped.files).toBeTruthy();
+    const same = resumePoint(r.ctx, 'Implement')!;
+    expect(same.match).toBe(true);
+    expect(same.stopped).toMatchObject({ step: 'agent', attempt: 2 });
+    r.write('src/a.ts', 'edited after the stop\n');
+    const after = resumePoint(r.ctx, 'Implement')!;
+    expect(after.match).toBe(false);
+    expect(after.changed).toContain('code');
+  });
+
+  test('restoreStep keeps the current files under refs/sdlc-killed and restores the step', () => {
+    const r = setup();
+    openStage(r.ctx, 'Implement');
+    const row = writeCheckpoint(r.ctx, { stage: 'Implement', step: 'gate' })!;
+    r.write('src/a.ts', 'killed mid-edit\n');
+    const res = restoreStep(r.ctx, row, 'implement');
+    expect(res.restored).toBe(true);
+    expect(res.killed).toMatch(/^refs\/sdlc-killed\/s\/implement-\d+$/);
+    expect(fs.readFileSync(path.join(r.root, 'src/a.ts'), 'utf8')).toBe('export const a = 1;\n');
+    expect(sh(r.root, 'show', `${res.killed}:src/a.ts`)).toBe('killed mid-edit\n');
+    expect(restoreStep(r.ctx, { ...row, files: undefined }, 'x')).toEqual({ restored: false });
+    expect(fs.readFileSync(path.join(r.root, 'items/s/logs/errors.log'), 'utf8')).toContain('no files');
   });
 });
