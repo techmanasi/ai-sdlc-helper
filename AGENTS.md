@@ -61,6 +61,7 @@ ESLint. Plan: `docs/PLAN.md`.
   e2e for Markdown-only PRs; `lint.yml` still runs so docs PRs get a check.
 
 ## Rules
+- The tool never deletes a run's files, logs, test results or kept copies on its own (no retention limits, no cleanup on merge or discard); they are kept for benchmarking and analysis.
 - Node 18+ only: no newer Node APIs (`@types/node` pinned to 18). Target
   projects' commands run via `src/config/node.ts`.
 - Tests in `test/` exercise real code (import it or run via `test/helpers.ts`);

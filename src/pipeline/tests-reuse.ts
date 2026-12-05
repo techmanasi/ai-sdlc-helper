@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { testCounts } from '../runners/types.js';
-import { at, stamp, type Ctx } from './context.js';
+import { at, setAside, stamp, type Ctx } from './context.js';
 import { keepError } from './errors.js';
 
 export type ReuseCtx = Pick<Ctx, 'root' | 'docs' | 'log' | 'git' | 'config' | 'env' | 'out'>;
@@ -74,7 +74,7 @@ export function beginBaseline(ctx: ReuseCtx, by: 'baseline' | 'gate' = 'baseline
     fs.mkdirSync(directory(ctx), { recursive: true });
     // tests.log starts empty, so a skipped test command or a runner error cannot leave an earlier log looking fresh.
     // tests.json stays (the run picks its target files from the previous one); it counts as this run's once it changes.
-    fs.rmSync(at(ctx, `${ctx.log}/tests.log`), { force: true });
+    setAside(ctx, [`${ctx.log}/tests.log`]);
     const priorResults = statKey(at(ctx, `${ctx.log}/tests.json`));
     const started = new Date();
     const prefix = started.toISOString().replace(/[:.]/g, '-');
@@ -121,13 +121,6 @@ export function endBaseline(ctx: ReuseCtx, started: StartedBaseline | null): voi
     }
     fs.writeFileSync(`${base}.tmp`, json(record));
     fs.renameSync(`${base}.tmp`, `${base}.json`);
-    // The newest 10 of each kind: attempts' checks never push out the baselines.
-    const ids = recordIds(ctx).filter(id => id !== started.id);
-    const kindOf = (id: string): string => { try { return JSON.parse(readOr(`${directory(ctx)}/${id}.json`)).by || 'baseline'; } catch { return ''; } };
-    const same = [started.id, ...ids.filter(id => kindOf(id) === started.by)];
-    for (const id of same.slice(10)) {
-      for (const ext of ['.json', '.log', '.tests.json']) fs.rmSync(`${directory(ctx)}/${id}${ext}`, { force: true });
-    }
   } catch (e) { warn(ctx, 'finish the baseline record', e); }
 }
 
@@ -158,8 +151,8 @@ export function restoreBaseline(ctx: ReuseCtx, rec: BaselineRecord & { id: strin
   try {
     const base = `${directory(ctx)}/${rec.id}`;
     const results = at(ctx, `${ctx.log}/tests.json`);
+    setAside(ctx, [results, `${ctx.log}/tests.log`]);
     if (fs.existsSync(`${base}.tests.json`)) fs.copyFileSync(`${base}.tests.json`, results);
-    else fs.rmSync(results, { force: true });
     fs.copyFileSync(`${base}.log`, at(ctx, `${ctx.log}/tests.log`));
     return true;
   } catch (e) { warn(ctx, 'restore the baseline', e); return false; }

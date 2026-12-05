@@ -498,13 +498,19 @@ describe('discard and restart', () => {
     expect((await cli(['discard', 'alpha', '--nope'])).status).toBe(2);
   });
 
-  test('discard deletes the kept copies of the item\'s files, and only that item\'s', async () => {
+  test('discard keeps all copies of the item and other items', async () => {
     await finishedRunWithWork();
     for (const ref of ['refs/sdlc-steps/alpha/implement/1-a', 'refs/sdlc-checkpoints/alpha', 'refs/sdlc-steps/alpha-b/plan/1-a']) git(repo, 'update-ref', ref, 'main');
-    const r = await cli(['discard', 'alpha', '--yes']);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("Deleted 2 kept copies of alpha's files.");
-    expect(git(repo, 'for-each-ref', '--format=%(refname)', 'refs/sdlc-steps/', 'refs/sdlc-checkpoints/')).toBe('refs/sdlc-steps/alpha-b/plan/1-a');
+    const refs = () => git(repo, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/sdlc-steps/', 'refs/sdlc-checkpoints/');
+    const before = refs();
+    const log = path.join(record('alpha').worktree, 'Docs/backlog/alpha/logs/tests.log');
+    fs.writeFileSync(log, 'test output from the discarded run');
+    expect((await cli(['discard', 'alpha', '--yes'])).status).toBe(0);
+    expect(refs()).toBe(before);
+    const history = path.join(reg(), 'discarded/alpha');
+    const [archive] = fs.readdirSync(history);
+    expect(fs.readFileSync(path.join(history, archive, 'alpha/logs/tests.log'), 'utf8')).toBe('test output from the discarded run');
+    expect(JSON.parse(fs.readFileSync(path.join(history, archive, 'alpha.json'), 'utf8')).state).toBe('exited');
   });
 
   test('discard deletes only the branch the run is on now: a moved run whose record still names the first branch keeps that one', async () => {
@@ -952,8 +958,10 @@ describe('undo last start', () => {
     const head = git(wt, 'rev-parse', 'HEAD');
     fs.writeFileSync(path.join(wt, 'kept.txt'), 'one edited\n');
     fs.writeFileSync(path.join(wt, 'notes.txt'), 'untracked\n');
+    git(wt, 'update-ref', 'refs/sdlc-checkpoints/alpha', head);
     const before = record('alpha');
     expect((await cli(['start', 'alpha', '--from', 'implement'])).status).toBe(0);
+    expect(git(wt, 'rev-parse', `refs/sdlc-checkpoint-history/alpha/${head}`)).toBe(head);
     await finished('alpha');
     // What that start did: a commit, an edit, a deleted file and a new file.
     fs.writeFileSync(path.join(wt, 'kept.txt'), 'overwritten\n');

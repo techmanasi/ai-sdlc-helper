@@ -124,7 +124,7 @@ describe('a test result is reused while the code is unchanged', () => {
     expect(reusableBaseline(r.ctx)).toBeNull();
   });
 
-  test('keeps the newest ten records and reuses the newest matching intact log', () => {
+  test('keeps all records and reuses the newest matching intact log', () => {
     const r = repo();
     const ids = [];
     for (let i = 0; i < 11; i++) {
@@ -135,13 +135,21 @@ describe('a test result is reused while the code is unchanged', () => {
       endBaseline(r.ctx, start);
     }
     const files = fs.readdirSync(r.logFile('baselines'));
-    expect(files.filter(f => f.endsWith('.json') && !f.endsWith('.tests.json'))).toHaveLength(10);
-    expect(files.some(f => f.startsWith(ids[0]))).toBe(false);
+    expect(files.filter(f => f.endsWith('.json') && !f.endsWith('.tests.json'))).toHaveLength(11);
+    expect(fs.readFileSync(r.logFile(`baselines/${ids[0]}.log`), 'utf8')).toBe('0');
+    const unrelated = { ...r.record(ids[10]), fingerprint: 'different worktree' };
+    for (let i = 0; i < 500; i++) {
+      fs.writeFileSync(r.logFile(`baselines/9999-${i}.json`), JSON.stringify(unrelated));
+    }
     expect(reusableBaseline(r.ctx)?.id).toBe(ids[10]);
     fs.writeFileSync(r.logFile(`baselines/${ids[10]}.log`), 'changed');
     const match = reusableBaseline(r.ctx)!;
     expect(match.id).toBe(ids[9]);
+    r.testsLog('before restore');
     expect(restoreBaseline(r.ctx, match)).toBe(true);
+    const kept = fs.readdirSync(r.logFile('previous')).map(dir => r.logFile(`previous/${dir}/tests.log`))
+      .filter(file => fs.existsSync(file)).map(file => fs.readFileSync(file, 'utf8'));
+    expect(kept).toEqual(expect.arrayContaining(['0', '1', '9', 'before restore']));
     expect(fs.existsSync(r.logFile('tests.json'))).toBe(false);
   });
 
@@ -187,7 +195,7 @@ describe('a test result is reused while the code is unchanged', () => {
     expect(fs.existsSync(r.logFile(`baselines/${check.id}.tests.json`))).toBe(false);
   });
 
-  test('attempt checks never push the baselines out of the newest ten', () => {
+  test('retains every attempt check alongside the baseline', () => {
     const r = repo();
     const base = beginBaseline(r.ctx)!;
     r.testsLog('baseline');
@@ -198,7 +206,7 @@ describe('a test result is reused while the code is unchanged', () => {
       endBaseline(r.ctx, check);
     }
     const records = fs.readdirSync(r.logFile('baselines')).filter(f => f.endsWith('.json') && !f.endsWith('.tests.json'));
-    expect(records).toHaveLength(11);
+    expect(records).toHaveLength(13);
     expect(records).toContain(`${base.id}.json`);
   });
 });
