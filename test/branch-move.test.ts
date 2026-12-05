@@ -9,7 +9,7 @@ import { Exit, type Ctx } from '../src/pipeline/context.js';
 import { isRunBranch, moveReasonText, moveSkipped, moveToNewBranch, nextRunBranch, OriginNamesError, openMovedPr } from '../src/pipeline/branch-move.js';
 import { clearPrCache, clearPrInBrief, getPrFromBrief } from '../src/pipeline/finalise.js';
 import { draftPrText } from '../src/pipeline/ci.js';
-import { diagnosePush, ensurePushable, pushFailureKind } from '../src/pipeline/push-check.js';
+import { diagnosePush, ensurePushable, lintsAfterRebase, pushFailureKind } from '../src/pipeline/push-check.js';
 
 const sh = (cwd: string, ...args: string[]) => {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
@@ -386,8 +386,114 @@ describe('ensurePushable', () => {
     expect(sh(origin, 'branch', '--list', 'sdlc/foo_2')).toBe('');
     expect(fs.existsSync(path.join(ghDir, 'create.log'))).toBe(false);
     expect(lines.join('\n')).toContain('WARNING: the linter fails on sdlc/foo_2 after the rebase');
+    expect(lines.join('\n')).toContain('asking an agent to fix it');
     expect(fs.readFileSync(path.join(repo, `docs/backlog/${slug}/logs/errors.log`), 'utf8')).toContain('push check: lint before push');
     expect(fs.readFileSync(path.join(repo, ctx.log, 'lint.log'), 'utf8')).toContain('mine.txt: bad');
+  });
+
+  describe('the agent that fixes lint errors after a rebase', () => {
+    /** A repository whose linter fails while mine.txt says "bad". */
+    function failing(): Ctx {
+      const ctx = setup('sdlc/');
+      commitFile(repo, 'mine.txt', 'bad\n', 'mine');
+      fs.mkdirSync(path.join(repo, 'test'));
+      commitFile(repo, 'test/a.test.js', 'it\n', 'tests');
+      (ctx.config as { lint?: string }).lint = '! grep -q bad mine.txt';
+      (ctx as { layout: unknown }).layout = { testPathspecs: ['test/'] };
+      return ctx;
+    }
+    const write = (file: string, text: string) => fs.writeFileSync(path.join(repo, file), text);
+
+    it('commits its fix when the linter then passes', async () => {
+      const ctx = failing();
+      expect(await lintsAfterRebase(ctx, async () => write('mine.txt', 'good\n'))).toBe(true);
+      expect(sh(repo, 'log', '-1', '--format=%s')).toBe('fix(foo): lint errors after the rebase');
+      expect(sh(repo, 'status', '--porcelain', '--untracked-files=no')).toBe('');
+    });
+
+    it('undoes a fix that changes a test or the lint settings, and keeps the branch local', async () => {
+      const ctx = failing();
+      const head = sh(repo, 'rev-parse', 'HEAD');
+      expect(await lintsAfterRebase(ctx, async () => { write('mine.txt', 'good\n'); write('test/a.test.js', 'changed\n'); write('eslint.config.js', 'off\n'); })).toBe(false);
+      expect(sh(repo, 'rev-parse', 'HEAD')).toBe(head);
+      expect(fs.readFileSync(path.join(repo, 'mine.txt'), 'utf8')).toBe('bad\n');
+      expect(fs.readFileSync(path.join(repo, 'test/a.test.js'), 'utf8')).toBe('it\n');
+      expect(fs.existsSync(path.join(repo, 'eslint.config.js'))).toBe(false);
+      expect(lines.join('\n')).toContain('was undone because it changed test/a.test.js, eslint.config.js');
+      const tries = path.join(repo, ctx.log, 'lint-fix-rejected');
+      const kept = path.join(tries, fs.readdirSync(tries)[0]);
+      expect(fs.readFileSync(path.join(kept, 'new/eslint.config.js'), 'utf8')).toBe('off\n');
+      expect(fs.readFileSync(path.join(kept, 'changes.patch'), 'utf8')).toContain('+changed');
+    });
+
+    it('undoes a try that leaves the linter failing, including a commit the agent made', async () => {
+      const ctx = failing();
+      const head = sh(repo, 'rev-parse', 'HEAD');
+      expect(await lintsAfterRebase(ctx, async () => { commitFile(repo, 'mine.txt', 'still bad\n', 'agent'); })).toBe(false);
+      expect(sh(repo, 'rev-parse', 'HEAD')).toBe(head);
+      expect(fs.readFileSync(path.join(repo, 'mine.txt'), 'utf8')).toBe('bad\n');
+    });
+
+    it('commits only the agent\'s changes when unrelated tracked, staged and untracked changes already exist', async () => {
+      const ctx = failing();
+      commitFile(repo, 'other.txt', 'base\n', 'other');
+      commitFile(repo, 'staged.txt', 'base\n', 'staged');
+      write('other.txt', 'user edit\n');
+      write('staged.txt', 'staged edit\n');
+      sh(repo, 'add', 'staged.txt');
+      write('notes.txt', 'user note\n');
+      expect(await lintsAfterRebase(ctx, async () => {
+        write('mine.txt', 'good\n');
+        write('helper.txt', 'help\n');
+      })).toBe(true);
+      expect(sh(repo, 'log', '-1', '--format=%s')).toBe('fix(foo): lint errors after the rebase');
+      expect(sh(repo, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort()).toEqual(['helper.txt', 'mine.txt']);
+      expect(fs.readFileSync(path.join(repo, 'other.txt'), 'utf8')).toBe('user edit\n');
+      expect(sh(repo, 'diff', '--name-only')).toBe('other.txt');
+      expect(sh(repo, 'diff', '--cached', '--name-only')).toBe('staged.txt');
+      expect(fs.readFileSync(path.join(repo, 'staged.txt'), 'utf8')).toBe('staged edit\n');
+      expect(fs.readFileSync(path.join(repo, 'notes.txt'), 'utf8')).toBe('user note\n');
+      expect(sh(repo, 'ls-files', '--others', '--exclude-standard')).toBe('notes.txt');
+    });
+
+    it('keeps unrelated tracked, staged and untracked changes when an agent fix is undone', async () => {
+      const ctx = failing();
+      commitFile(repo, 'other.txt', 'base\n', 'other');
+      commitFile(repo, 'staged.txt', 'base\n', 'staged');
+      const head = sh(repo, 'rev-parse', 'HEAD');
+      write('other.txt', 'user edit\n');
+      write('staged.txt', 'staged edit\n');
+      sh(repo, 'add', 'staged.txt');
+      write('notes.txt', 'user note\n');
+      expect(await lintsAfterRebase(ctx, async () => {
+        write('extra.txt', 'agent extra\n');
+        commitFile(repo, 'mine.txt', 'still bad\n', 'agent');
+      })).toBe(false);
+      expect(sh(repo, 'rev-parse', 'HEAD')).toBe(head);
+      expect(fs.readFileSync(path.join(repo, 'mine.txt'), 'utf8')).toBe('bad\n');
+      expect(fs.existsSync(path.join(repo, 'extra.txt'))).toBe(false);
+      expect(fs.readFileSync(path.join(repo, 'other.txt'), 'utf8')).toBe('user edit\n');
+      expect(sh(repo, 'diff', '--name-only')).toBe('other.txt');
+      expect(sh(repo, 'diff', '--cached', '--name-only')).toBe('staged.txt');
+      expect(fs.readFileSync(path.join(repo, 'staged.txt'), 'utf8')).toBe('staged edit\n');
+      expect(fs.readFileSync(path.join(repo, 'notes.txt'), 'utf8')).toBe('user note\n');
+      expect(sh(repo, 'ls-files', '--others', '--exclude-standard')).toBe('notes.txt');
+    });
+
+    it('undoes a fix that touches a file that already had changes, and restores that change', async () => {
+      const ctx = failing();
+      commitFile(repo, 'other.txt', 'base\n', 'other');
+      const head = sh(repo, 'rev-parse', 'HEAD');
+      write('other.txt', 'user edit\n');
+      expect(await lintsAfterRebase(ctx, async () => {
+        write('mine.txt', 'good\n');
+        write('other.txt', 'agent edit\n');
+      })).toBe(false);
+      expect(sh(repo, 'rev-parse', 'HEAD')).toBe(head);
+      expect(fs.readFileSync(path.join(repo, 'mine.txt'), 'utf8')).toBe('bad\n');
+      expect(fs.readFileSync(path.join(repo, 'other.txt'), 'utf8')).toBe('user edit\n');
+      expect(lines.join('\n')).toContain('was undone because it changed other.txt');
+    });
   });
 
   it('a rebased new branch that passes the linter is linted first, then pushed with its pull request', async () => {

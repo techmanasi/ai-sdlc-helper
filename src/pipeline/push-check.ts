@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from '../trace.js';
-import { at, stop, type Ctx, type From } from './context.js';
+import { at, Exit, stop, type Ctx, type From } from './context.js';
 import { Git } from './git.js';
 import { keepError } from './errors.js';
 import { forgetPrStatus, getPrFromBrief, getPrStatus } from './finalise.js';
@@ -15,6 +15,7 @@ import { moveSkipped, nextRunBranchOrStop, openMovedPr, recordMove, type MoveRea
 import { abortAll, leasePush, resolveConflictsStage, resolveRebaseStops, resolverFor, trialMerge, type FileResolution } from './resolve-conflicts.js';
 import { resumeCommand } from './hints.js';
 import { lintPass } from './gates.js';
+import { runAgent } from './agent.js';
 import { redPattern, repairPattern } from './stages.js';
 
 /** SDLC_PUSH_CHECK=0 (or no, off) skips the whole check: the run keeps its branch and pushes as before. */
@@ -266,18 +267,94 @@ export async function branchFromOriginBase(ctx: Ctx, to: string, upstream: strin
   return stop(ctx, `ERROR: the push check could not make ${to} from origin/${baseName} with this run's commits: ${reason}. Nothing was pushed; ${where} (refs/sdlc-backup/${from}/local is ${local.slice(0, 7)}). The details are in ${ctx.log}/errors.log${resolverRan ? ` and ${ctx.log}/resolve-conflicts-context.md` : ''}. Rebase ${from} onto origin/${baseName} by hand (or fix what the details name), then resume: ${resumeCommand(ctx.slug, resume)}`, 1, resume);
 }
 
+/** What an agent fixing lint errors may not change: the linter's own settings and the files that say how it runs. */
+const LINT_SETTINGS = /(^|\/)(\.eslintrc[^/]*|\.eslintignore|eslint\.config\.[^/]+|biome\.jsonc?|\.oxlintrc[^/]*|tsconfig[^/]*\.json|package\.json|sdlc\.config\.json)$/;
+
+/** One agent run that is given the linter's output (see prompt-lint-fix.md); it runs with the Resolve conflicts agent. */
+export const lintFixAgent = (ctx: Ctx): Promise<void> => runAgent(ctx, 'lint-fix', 'resolve-conflicts', 'lint-fix');
+
 /**
  * The linter, on a branch just rebased onto the base, before its first push: nothing has checked the result of the
- * rebase (or of a conflict resolved in it) yet. A failure keeps the branch local and the run goes on, so a later
- * stage can fix it and push. True for a project without a lint command.
+ * rebase (or of a conflict resolved in it) yet. When it fails, an agent gets one try: its change is committed when the
+ * linter then passes and it left pre-existing uncommitted changes, the tests and the lint settings alone (only the
+ * agent's own files are committed), and is undone otherwise. A branch that still fails stays local and the run goes on,
+ * so a later stage can fix it and push. True for a project without a linter.
  */
-export async function lintsAfterRebase(ctx: Ctx): Promise<boolean> {
+export async function lintsAfterRebase(ctx: Ctx, fix: (ctx: Ctx) => Promise<void> = lintFixAgent): Promise<boolean> {
   if (!ctx.config.lint) return true;
   ctx.out(`   linting ${ctx.branch} before it is pushed ('${ctx.config.lint}')`);
   if (await lintPass(ctx)) return true;
-  keepError(ctx, 'push check: lint before push', `'${ctx.config.lint}' failed on ${ctx.branch} after the rebase; its output is in ${ctx.log}/lint.log`);
-  ctx.out(`WARNING: the linter fails on ${ctx.branch} after the rebase (see ${ctx.log}/lint.log): it is not pushed and its pull request is not opened yet; the run goes on`);
-  return false;
+  const keepLocal = (why: string): false => {
+    keepError(ctx, 'push check: lint before push', `'${ctx.config.lint}' failed on ${ctx.branch} after the rebase: ${why}; its output is in ${ctx.log}/lint.log`);
+    ctx.out(`WARNING: the linter fails on ${ctx.branch} after the rebase and ${why} (see ${ctx.log}/lint.log): it is not pushed and its pull request is not opened yet; the run goes on`);
+    return false;
+  };
+  const git = ctx.git;
+  const head = git.head();
+  const untracked = (...paths: string[]): string[] => git.lines('ls-files', '--others', '--exclude-standard', '--', ...paths).filter(Boolean);
+  const beforeUntracked = new Set(untracked());
+  let snap = '';
+  try { snap = git.run('stash', 'create').trim(); } catch (e) {
+    keepError(ctx, 'push check: snapshot uncommitted changes', (e as Error).message);
+    return keepLocal('the working tree changes could not be snapshotted before fixing it');
+  }
+  const preTree = snap || head;
+  const indexTree = snap ? `${snap}^2` : head;
+  const preChanged = new Set(
+    snap
+      ? [...git.lines('diff', '--no-renames', '--name-only', head, snap), ...git.lines('diff', '--no-renames', '--name-only', head, indexTree)]
+      : [],
+  );
+  const changed = (...paths: string[]): string[] => git.lines('diff', '--no-renames', '--name-only', preTree, '--', ...paths).filter(Boolean);
+  const made = (...paths: string[]): string[] => untracked(...paths).filter(f => !beforeUntracked.has(f));
+  const existsIn = (tree: string, file: string): boolean => git.tryRun('cat-file', '-e', `${tree}:${file}`) !== null;
+  // A rejected try is taken out of the working tree but not thrown away: its diff and new files stay in the run's logs.
+  const kept = `${ctx.log}/lint-fix-rejected/${Date.now()}`;
+  const undo = (): void => {
+    try {
+      const diff = changed();
+      const added = [...new Set([...made(), ...diff.filter(f => !existsIn(preTree, f) && !beforeUntracked.has(f))])];
+      fs.mkdirSync(at(ctx, kept), { recursive: true });
+      git.run('diff', '--binary', '--no-renames', `--output=${path.resolve(at(ctx, kept), 'changes.patch')}`, preTree);
+      for (const f of added) {
+        if (!fs.existsSync(at(ctx, f))) continue;
+        const to = at(ctx, `${kept}/new/${f}`);
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.renameSync(at(ctx, f), to);
+      }
+      if (git.head() !== head) git.run('reset', '-q', '--soft', head);
+      const restore = diff.filter(f => existsIn(preTree, f));
+      if (restore.length) git.run('checkout', '-q', preTree, '--', ...restore);
+      git.run('read-tree', '--reset', indexTree);
+      ctx.out(`   the rejected try is kept in ${kept}`);
+    } catch (e) {
+      keepError(ctx, 'push check: undo the lint fix', (e as Error).message);
+      ctx.out(`WARNING: could not undo the agent's lint fix (see ${ctx.log}/errors.log); check the working tree`);
+    }
+  };
+  ctx.out('   the linter fails: asking an agent to fix it');
+  try { await fix(ctx); } catch (e) {
+    undo();
+    if (e instanceof Exit) throw e;
+    keepError(ctx, 'push check: lint fix agent', (e as Error).stack || (e as Error).message);
+    return keepLocal('the agent that was to fix it failed');
+  }
+  const files = [...new Set([...changed(), ...made()])];
+  const tests = ctx.layout?.testPathspecs?.length ? [...changed(...ctx.layout.testPathspecs), ...made(...ctx.layout.testPathspecs)] : [];
+  const touchedPre = files.filter(f => preChanged.has(f) || beforeUntracked.has(f));
+  const barred = [...new Set([...touchedPre, ...tests, ...files.filter(f => LINT_SETTINGS.test(f))])];
+  if (barred.length) { undo(); return keepLocal(`the agent's fix was undone because it changed ${barred.join(', ')}`); }
+  if (!await lintPass(ctx)) { undo(); return keepLocal('it still fails after an agent tried to fix it'); }
+  try {
+    if (git.head() !== head) git.run('reset', '-q', '--soft', head);
+    git.run('read-tree', '--reset', indexTree);
+    if (files.length) {
+      git.run('add', '--', ...files);
+      git.run('commit', '-q', '-m', `fix(${ctx.slug}): lint errors after the rebase`, '--', ...files);
+      ctx.out(`   lint errors fixed and committed (${files.join(', ')})`);
+    }
+  } catch (e) { keepError(ctx, 'push check: commit the lint fix', (e as Error).message); undo(); return keepLocal('the fix could not be committed'); }
+  return true;
 }
 
 /** The stash entries, newest first, by commit. */
