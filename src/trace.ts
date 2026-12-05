@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync as nodeSpawnSync, execFile as nodeExecFile, execFileSync as nodeExecFileSync, type SpawnSyncOptions, type SpawnSyncReturns } from 'node:child_process';
+import { resolveGit } from './shell.js';
 
 export interface TraceSettings { enabled: boolean; maxSizeKb: number; keepFiles: number; maxAgeHours: number }
 export const TRACE_DEFAULTS: TraceSettings = { enabled: true, maxSizeKb: 5120, keepFiles: 4, maxAgeHours: 24 };
@@ -183,8 +184,10 @@ function firstWord(command: string, args: readonly string[]): string | undefined
 /** child_process.spawnSync with a trace line per call: the program, its first argument and the exit code, never the rest. */
 export const spawnSync = ((command: string, args?: readonly string[] | SpawnSyncOptions, options?: SpawnSyncOptions) => {
   const list = Array.isArray(args) ? (args as readonly string[]) : [];
+  const opts = (Array.isArray(args) ? options : args) as SpawnSyncOptions | undefined;
+  const bin = command === 'git' ? resolveGit(opts?.env) : command;
   const t0 = performance.now();
-  const r = (nodeSpawnSync as (c: string, a?: unknown, o?: unknown) => SpawnSyncReturns<string | Buffer>)(command, args, options);
+  const r = (nodeSpawnSync as (c: string, a?: unknown, o?: unknown) => SpawnSyncReturns<string | Buffer>)(bin, args, options);
   trace({ action: `spawn:${path.basename(command)}`, why: firstWord(command, list), ms: Math.round((performance.now() - t0) * 1000) / 1000, code: r.status === null ? -1 : r.status });
   return r;
 }) as typeof nodeSpawnSync;
@@ -199,8 +202,9 @@ export interface ExecResult { code: number; stdout: string; stderr: string; erro
 export function execFileAsync(command: string, args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number; maxBuffer?: number; input?: string } = {}): Promise<ExecResult> {
   const t0 = performance.now();
   const { input, ...opts } = options;
+  const bin = command === 'git' ? resolveGit(opts.env) : command;
   return new Promise(resolve => {
-    const child = nodeExecFile(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts }, (err, stdout, stderr) => {
+    const child = nodeExecFile(bin, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts }, (err, stdout, stderr) => {
       const raw = err ? (err as { code?: unknown }).code : 0;
       const code = typeof raw === 'number' ? raw : err ? -1 : 0;
       const w = firstWord(command, args);
@@ -216,9 +220,11 @@ export function execFileAsync(command: string, args: string[], options: { cwd?: 
 /** child_process.execFileSync with a trace line per call (same fields as spawnSync; the code is 0, or the failing status). */
 export const execFileSync = ((command: string, args?: readonly string[] | object, options?: object) => {
   const list = Array.isArray(args) ? (args as readonly string[]) : [];
+  const opts = (Array.isArray(args) ? options : args) as { env?: NodeJS.ProcessEnv } | undefined;
+  const bin = command === 'git' ? resolveGit(opts?.env) : command;
   const t0 = performance.now();
   let code = 0;
-  try { return (nodeExecFileSync as (c: string, a?: unknown, o?: unknown) => string | Buffer)(command, args, options); } catch (e) {
+  try { return (nodeExecFileSync as (c: string, a?: unknown, o?: unknown) => string | Buffer)(bin, args, options); } catch (e) {
     code = typeof (e as { status?: number }).status === 'number' ? (e as { status: number }).status : -1;
     throw e;
   } finally {

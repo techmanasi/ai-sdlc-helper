@@ -3,12 +3,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileAsync, spawnSync, trace } from '../trace.js';
-import { backlogItems, parseBrief, parseIndex, parseTitle } from '../backlog/index.js';
+import { parseBrief, parseIndex, parseTitle } from '../backlog/index.js';
 import { readRecord, writeRecord, type RunRecord } from './records.js';
 import { cleanMainBrief } from '../pipeline/pr-link.js';
 import { liveBranch, liveBriefPr, pickBase, pickBaseAsync, runWorktree, type RunContext } from './index.js';
 import { keepError } from '../pipeline/errors.js';
-import { readRunDoc, saveRunDoc, type SavedRunDoc } from './run-docs.js';
+import { readRunDoc, readRunDocAsync, saveRunDoc, type SavedRunDoc } from './run-docs.js';
 import { addNotice, recentNotices, type Notice } from './notices.js';
 import { fetchPrComments, findOrCreatePr, getPrFromBrief, getPrStatus, getPrStatusAsync, keepPrStatusIn, peekPrStatus, prefetchPrStatuses, PR_STATUS_FILE, prPollOptions, recordPrInBrief, type PrStatus } from '../pipeline/finalise.js';
 import { runTimeline, type StageStatus } from './timeline.js';
@@ -460,83 +460,155 @@ function resolveGitRef(root: string, branch: string, env: NodeJS.ProcessEnv): st
   return branch;
 }
 
-/** Returns full details for a completed task directly from git and brief files (asks GitHub synchronously: for the CLI and tests). */
-export function getCompletedTaskDetail(ctx: RunContext, slug: string): CompletedTaskDetail {
-  return completedDetail(ctx, slug, key => getPrStatus(ctx.root, key, ctx.env));
+async function resolveGitRefAsync(root: string, branch: string, env: NodeJS.ProcessEnv): Promise<string> {
+  const [local, remote] = await Promise.all([
+    execFileAsync('git', ['-C', root, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`], { env }),
+    execFileAsync('git', ['-C', root, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}`], { env }),
+  ]);
+  if (local.code === 0) return branch;
+  if (remote.code === 0) return `origin/${branch}`;
+  return branch;
 }
 
-/** The web server's version of getCompletedTaskDetail: the PR status comes from the cache or an asynchronous gh call. */
-export async function getCompletedTaskDetailAsync(ctx: RunContext, slug: string): Promise<CompletedTaskDetail> {
-  const rec = readRecord(ctx.reg, slug);
-  const briefFile = path.join(ctx.root, ctx.backlogDir, slug, 'brief.md');
-  const pr = briefLinkOf(ctx, slug, fs.existsSync(briefFile) ? fs.readFileSync(briefFile, 'utf8') : '');
-  const key = pr || (rec && rec.branch) || `${ctx.branchPrefix}${slug}`;
-  const status = (await getPrStatusAsync(ctx.root, key, ctx.env, prPollOptions(ctx.env))).status;
-  return completedDetail(ctx, slug, k => (k === key ? status : null));
+interface DetailInput {
+  item: ReturnType<typeof parseTitle> | null;
+  rec: Partial<RunRecord> | null;
+  briefText: string;
+  briefPr: string | null;
+  briefMeta: ReturnType<typeof parseBrief>;
+  branch: string;
+  archived: boolean;
 }
 
-function completedDetail(ctx: RunContext, slug: string, prOf: (key: string) => PrStatus | null): CompletedTaskDetail {
+interface DetailFacts {
+  base: string;
+  hasOrigin: boolean;
+  logStdout: string | null;
+  nameStdout: string | null;
+  numStdout: string | null;
+  statStdout: string | null;
+  prComments: string | null;
+}
+
+function readDetailInput(ctx: RunContext, slug: string): DetailInput {
   const indexFile = path.join(ctx.root, ctx.backlogDir, 'index.md');
   const indexText = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : '';
-  const items = backlogItems({ root: ctx.root, backlogDir: ctx.backlogDir, branchPrefix: ctx.branchPrefix });
-  const item = (items ? items.items : []).find(i => i.slug === slug);
+  const entry = parseIndex(indexText).find(e => e.slug === slug);
+  const item = entry ? parseTitle(entry.rest) : null;
   const rec = readRecord(ctx.reg, slug);
-  const docsDir = path.join(ctx.root, ctx.backlogDir, slug);
-  const briefFile = path.join(docsDir, 'brief.md');
+  const briefFile = path.join(ctx.root, ctx.backlogDir, slug, 'brief.md');
   const briefText = fs.existsSync(briefFile) ? fs.readFileSync(briefFile, 'utf8') : '';
-  let pr = briefLinkOf(ctx, slug, briefText);
+  const briefPr = briefLinkOf(ctx, slug, briefText);
   const briefMeta = parseBrief({ root: ctx.root, backlogDir: ctx.backlogDir }, slug);
-  const defaultBase = pickBase(ctx) || 'main';
   const branch = (rec && rec.branch) || `${ctx.branchPrefix}${slug}`;
-  const base = (rec && rec.base) || defaultBase;
   const archived = isArchivedInIndex(indexText, slug);
+  return { item, rec, briefText, briefPr, briefMeta, branch, archived };
+}
+
+function gatherDetailFactsSync(ctx: RunContext, slug: string, branch: string, recBase: string | undefined, needOrigin: boolean): DetailFacts {
+  const base = recBase || pickBase(ctx) || 'main';
+  let hasOrigin = false;
+  if (needOrigin) {
+    try { hasOrigin = git(ctx.root, ['config', '--get', 'remote.origin.url'], ctx.env).status === 0; } catch { /* ignore */ }
+  }
+  const ref = resolveGitRef(ctx.root, branch, ctx.env);
+  const logRes = git(ctx.root, ['log', '--format=%H%x09%an%x09%cI%x09%s', `${base}..${ref}`], ctx.env);
+  const nameRes = git(ctx.root, ['diff', '--name-status', `${base}...${ref}`], ctx.env);
+  const numRes = git(ctx.root, ['diff', '--numstat', `${base}...${ref}`], ctx.env);
+  const statRes = git(ctx.root, ['diff', '--stat', `${base}...${ref}`], ctx.env);
+  const prComments = readRunDoc(ctx, slug, 'pr-comments.md');
+  return {
+    base,
+    hasOrigin,
+    logStdout: logRes.status === 0 ? logRes.stdout : null,
+    nameStdout: nameRes.status === 0 ? nameRes.stdout : null,
+    numStdout: numRes.status === 0 ? numRes.stdout : null,
+    statStdout: statRes.status === 0 ? statRes.stdout : null,
+    prComments,
+  };
+}
+
+async function gatherDetailFactsAsync(ctx: RunContext, slug: string, branch: string, recBase: string | undefined, needOrigin: boolean): Promise<DetailFacts> {
+  const [base, hasOrigin, ref, prComments] = await Promise.all([
+    recBase ? Promise.resolve(recBase) : pickBaseAsync(ctx).then(b => b || 'main'),
+    needOrigin ? execFileAsync('git', ['-C', ctx.root, 'config', '--get', 'remote.origin.url'], { env: ctx.env }).then(r => r.code === 0) : Promise.resolve(false),
+    resolveGitRefAsync(ctx.root, branch, ctx.env),
+    readRunDocAsync(ctx, slug, 'pr-comments.md'),
+  ]);
+  const [logRes, nameRes, numRes, statRes] = await Promise.all([
+    execFileAsync('git', ['-C', ctx.root, 'log', '--format=%H%x09%an%x09%cI%x09%s', `${base}..${ref}`], { env: ctx.env }),
+    execFileAsync('git', ['-C', ctx.root, 'diff', '--name-status', `${base}...${ref}`], { env: ctx.env }),
+    execFileAsync('git', ['-C', ctx.root, 'diff', '--numstat', `${base}...${ref}`], { env: ctx.env }),
+    execFileAsync('git', ['-C', ctx.root, 'diff', '--stat', `${base}...${ref}`], { env: ctx.env }),
+  ]);
+  return {
+    base,
+    hasOrigin,
+    logStdout: logRes.code === 0 ? logRes.stdout : null,
+    nameStdout: nameRes.code === 0 ? nameRes.stdout : null,
+    numStdout: numRes.code === 0 ? numRes.stdout : null,
+    statStdout: statRes.code === 0 ? statRes.stdout : null,
+    prComments,
+  };
+}
+
+/** Returns full details for a completed task directly from git and brief files (asks GitHub synchronously: for the CLI and tests). */
+export function getCompletedTaskDetail(ctx: RunContext, slug: string): CompletedTaskDetail {
+  const input = readDetailInput(ctx, slug);
+  const facts = gatherDetailFactsSync(ctx, slug, input.branch, input.rec?.base, !input.briefPr);
+  return buildCompletedDetail(slug, input, facts, key => getPrStatus(ctx.root, key, ctx.env));
+}
+
+/** The web server's version of getCompletedTaskDetail: the PR status and git facts are gathered asynchronously. */
+export async function getCompletedTaskDetailAsync(ctx: RunContext, slug: string): Promise<CompletedTaskDetail> {
+  const input = readDetailInput(ctx, slug);
+  const key = input.briefPr || input.branch;
+  const [prRead, facts] = await Promise.all([
+    getPrStatusAsync(ctx.root, key, ctx.env, prPollOptions(ctx.env)),
+    gatherDetailFactsAsync(ctx, slug, input.branch, input.rec?.base, !input.briefPr),
+  ]);
+  const status = prRead.status;
+  return buildCompletedDetail(slug, input, facts, k => (k === key ? status : null));
+}
+
+function buildCompletedDetail(
+  slug: string,
+  input: DetailInput,
+  facts: DetailFacts,
+  prOf: (key: string) => PrStatus | null,
+): CompletedTaskDetail {
+  let pr = input.briefPr;
 
   // If no PR in brief.md, the branch's PR (when the project has a remote) gives both the link and the state.
   let branchStatus: PrStatus | null = null;
-  if (!pr) {
-    try {
-      const v = git(ctx.root, ['config', '--get', 'remote.origin.url'], ctx.env);
-      if (v.status === 0) {
-        branchStatus = prOf(branch);
-        if (branchStatus && branchStatus.url.startsWith('http')) pr = branchStatus.url;
-      }
-    } catch { /* ignore */ }
+  if (!pr && facts.hasOrigin) {
+    branchStatus = prOf(input.branch);
+    if (branchStatus && branchStatus.url.startsWith('http')) pr = branchStatus.url;
   }
 
-  // Derive git info: commits, diffStat, and changed files
-  const ref = resolveGitRef(ctx.root, branch, ctx.env);
   const commits: CommitInfo[] = [];
   const files: FileChange[] = [];
-  let diffStat = '';
-  let date = (rec && (rec.finished || rec.started)) || null;
+  const diffStat = facts.statStdout !== null ? facts.statStdout.trim() : '';
+  let date = (input.rec && (input.rec.finished || input.rec.started)) || null;
 
-  // Commits between base and ref
-  const logRes = git(ctx.root, ['log', '--format=%H%x09%an%x09%cI%x09%s', `${base}..${ref}`], ctx.env);
-  if (logRes.status === 0 && logRes.stdout.trim()) {
-    for (const line of logRes.stdout.trim().split('\n')) {
+  if (facts.logStdout && facts.logStdout.trim()) {
+    for (const line of facts.logStdout.trim().split('\n')) {
       const [sha, author, cdate, ...rest] = line.split('\t');
       if (sha) commits.push({ sha, author: author || '', date: cdate || '', message: rest.join('\t') });
     }
     if (!date && commits[0]?.date) date = commits[0].date;
   }
 
-  // Changed files
-  const nameRes = git(ctx.root, ['diff', '--name-status', `${base}...${ref}`], ctx.env);
-  const numRes = git(ctx.root, ['diff', '--numstat', `${base}...${ref}`], ctx.env);
-  const statRes = git(ctx.root, ['diff', '--stat', `${base}...${ref}`], ctx.env);
-
-  if (statRes.status === 0) diffStat = statRes.stdout.trim();
-
   const numMap = new Map<string, { additions: number; deletions: number }>();
-  if (numRes.status === 0 && numRes.stdout.trim()) {
-    for (const line of numRes.stdout.trim().split('\n')) {
+  if (facts.numStdout && facts.numStdout.trim()) {
+    for (const line of facts.numStdout.trim().split('\n')) {
       const [add, del, filePath] = line.split(/\s+/);
       if (filePath) numMap.set(filePath, { additions: parseInt(add, 10) || 0, deletions: parseInt(del, 10) || 0 });
     }
   }
 
-  if (nameRes.status === 0 && nameRes.stdout.trim()) {
-    for (const line of nameRes.stdout.trim().split('\n')) {
+  if (facts.nameStdout && facts.nameStdout.trim()) {
+    for (const line of facts.nameStdout.trim().split('\n')) {
       const [status, ...pParts] = line.split(/\s+/);
       const filePath = pParts.join(' ');
       if (filePath) {
@@ -546,26 +618,24 @@ function completedDetail(ctx: RunContext, slug: string, prOf: (key: string) => P
     }
   }
 
-  // The run's copy (its worktree's, else its branch's), else the main checkout's once the PR brought it there.
-  const prComments = readRunDoc(ctx, slug, 'pr-comments.md');
-  const prStatus = branchStatus && pr === branchStatus.url ? branchStatus : prOf(pr || branch);
+  const prStatus = branchStatus && pr === branchStatus.url ? branchStatus : prOf(pr || input.branch);
 
   return {
     slug,
-    title: item ? item.title : slug,
-    type: (item && item.type) || briefMeta.type,
-    priority: (item && item.priority) || briefMeta.priority,
-    branch,
-    base,
+    title: input.item ? input.item.title : slug,
+    type: (input.item && input.item.type) || input.briefMeta.type,
+    priority: input.briefMeta.priority,
+    branch: input.branch,
+    base: facts.base,
     pr: pr || prStatus?.url || null,
     prState: prStatus ? prStatus.state : null,
-    archived,
+    archived: input.archived,
     date,
-    brief: briefText,
+    brief: input.briefText,
     commits,
     files,
     diffStat,
-    prComments,
+    prComments: facts.prComments,
   };
 }
 
