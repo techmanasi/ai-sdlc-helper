@@ -45,3 +45,4 @@ Markers: [ ] pending, [x] completed, [!] blocked, [~] parked (skipped).
 - [ ] `release-smoke-test-ui` - Improvement: the release smoke test starts `ui` from the packed tarball
 - [ ] `windows-support` - Improvement: test on Windows, or state that it is unsupported
 - [ ] `codex-permissions` - Improvement: say, or narrow, what a Codex stage may do under `acceptEdits` compared with Claude
+- [ ] `all-model-effort-support` - Bug: decide a stage's model effort once, the same way for every agent; done only when every agent is checked
