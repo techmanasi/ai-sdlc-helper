@@ -374,6 +374,35 @@ describe('ensurePushable', () => {
     expect(ctx.status.movedFrom).toMatchObject({ branch: 'sdlc/foo', reason: 'diverged' });
   });
 
+  it('a rebased new branch that fails the linter is not pushed and gets no pull request yet; the run goes on', async () => {
+    const ctx = setup('sdlc/');
+    const mine = commitFile(repo, 'mine.txt', 'mine\n', 'mine');
+    fs.writeFileSync(path.join(ghDir, 'view.json'), JSON.stringify({ url: OLD_PR, state: 'CLOSED', number: 5 }));
+    (ctx.config as { lint?: string }).lint = 'echo "mine.txt: bad" && exit 1';
+    await ensurePushable(ctx, { resume: 'red-tests', fresh: false });
+    expect(ctx.branch).toBe('sdlc/foo_2');
+    expect(sh(repo, 'log', '-1', '--format=%s')).toBe('mine');
+    expect(sh(repo, 'rev-parse', 'sdlc/foo')).toBe(mine);
+    expect(sh(origin, 'branch', '--list', 'sdlc/foo_2')).toBe('');
+    expect(fs.existsSync(path.join(ghDir, 'create.log'))).toBe(false);
+    expect(lines.join('\n')).toContain('WARNING: the linter fails on sdlc/foo_2 after the rebase');
+    expect(fs.readFileSync(path.join(repo, `docs/backlog/${slug}/logs/errors.log`), 'utf8')).toContain('push check: lint before push');
+    expect(fs.readFileSync(path.join(repo, ctx.log, 'lint.log'), 'utf8')).toContain('mine.txt: bad');
+  });
+
+  it('a rebased new branch that passes the linter is linted first, then pushed with its pull request', async () => {
+    const ctx = setup('sdlc/');
+    commitFile(repo, 'mine.txt', 'mine\n', 'mine');
+    fs.writeFileSync(path.join(ghDir, 'view.json'), JSON.stringify({ url: OLD_PR, state: 'CLOSED', number: 5 }));
+    // The linter sees the rebased branch while origin does not have it yet.
+    const seen = path.join(root, 'seen');
+    (ctx.config as { lint?: string }).lint = `git symbolic-ref --short HEAD > "${seen}" && git ls-remote --heads origin sdlc/foo_2 >> "${seen}"`;
+    await ensurePushable(ctx, { resume: 'red-tests', fresh: false });
+    expect(fs.readFileSync(seen, 'utf8').trim()).toBe('sdlc/foo_2');
+    expect(remoteSha('sdlc/foo_2')).toBe(sh(repo, 'rev-parse', 'HEAD'));
+    expect(fs.readFileSync(path.join(ghDir, 'create.log'), 'utf8')).toContain('--head sdlc/foo_2');
+  });
+
   it('a new branch starts from origin\'s base, fetched just now, also when the local base is behind it', async () => {
     const ctx = setup('sdlc/');
     const mine = commitFile(repo, 'mine.txt', 'mine\n', 'mine');

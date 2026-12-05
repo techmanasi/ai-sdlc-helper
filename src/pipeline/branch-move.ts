@@ -123,7 +123,7 @@ export function recordMove(ctx: Ctx, to: string, reason: MoveReason): string {
  * Pushes the moved run's branch and opens its draft pull request, once there is something to open it for. Returns the
  * link, or null (nothing committed yet, or the push or gh failed: Red tests tries again).
  */
-export async function openMovedPr(ctx: Ctx): Promise<string | null> {
+export async function openMovedPr(ctx: Ctx, mayPush?: () => Promise<boolean>): Promise<string | null> {
   if (!ctx.movedFrom) return null;
   const base = ctx.config.git.base || 'main';
   const baseRef = exists(ctx.git, `refs/remotes/origin/${base}`) ? `origin/${base}` : base;
@@ -132,6 +132,8 @@ export async function openMovedPr(ctx: Ctx): Promise<string | null> {
     ctx.out(`   the pull request for ${ctx.branch} is opened at Red tests (nothing is committed yet)`);
     return null;
   }
+  // The caller's own check, asked only when there is something to push; it says why when it refuses.
+  if (mayPush && !await mayPush()) return null;
   try { ctx.git.run('push', '-u', 'origin', ctx.branch); } catch (e) {
     keepError(ctx, 'push', (e as Error).message);
     ctx.out(`   could not push ${ctx.branch} (see ${ctx.log}/errors.log): its pull request is not opened yet`);
