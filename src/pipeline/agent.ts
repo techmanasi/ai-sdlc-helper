@@ -376,7 +376,8 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
   let rc: number;
   const timeoutMs = takeRetryTimeout(ctx, stage);
   for (;;) {
-    setAside(ctx, [`${base}.json`, `${base}.err`, `${base}.log`]);
+    // Copied, not moved: the files stay where they are until the agent writes over them.
+    setAside(ctx, [`${base}.json`, `${base}.err`, `${base}.log`], true);
     rc = await ctx.spawnAgent({
       ...(timeoutMs ? { timeoutMs } : {}),
       command: invocation.command,
