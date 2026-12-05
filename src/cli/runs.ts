@@ -26,8 +26,7 @@ export const RUNS_USAGE = `
   discard-stage <slug> [--from <stage>] [--stop]
                                    restore uncommitted code and tests, keep the item's documents, and leave the run ready to retry
   delete-copies <slug>|--all [--yes]
-                                   delete the copies of an item's files kept for resuming its steps (they also go once the
-                                   item is merged or discarded); without --yes: show what goes, exit 6
+                                   preview the item's kept copies (exit 6), or delete them with --yes
   status [--json]                  one line per recorded run
   watch <slug> [--follow [seconds]]
                                    its status.json, run state, uncommitted files and the end of run.out;

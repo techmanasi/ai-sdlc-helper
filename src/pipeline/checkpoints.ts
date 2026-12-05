@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { at, stamp } from './context.js';
 import { keepError } from './errors.js';
-import { pruneStage, stepRef } from './copies.js';
+import { stepRef } from './copies.js';
 import { keepRef, restoreFiles, snapshotFiles } from './snapshot.js';
 import { worktreeFingerprint, type ReuseCtx } from './tests-reuse.js';
 
@@ -23,7 +23,7 @@ export interface StepRow {
   /** The attempt the step belongs to, for stages that loop (Implement, Review's fix loop). */
   attempt?: number;
   tree: string; docs: string;
-  /** The commit that holds the worktree's files after the step (kept under refs/sdlc-steps/<slug>/<stage>/, the stage's last few only). */
+  /** The commit that holds the worktree's files after the step (kept under refs/sdlc-steps/<slug>/<stage>/). */
   files?: string;
   /** What the next step needs to go on: a test record id, the reviewers done, an agent session, ... */
   data?: Record<string, unknown>;
@@ -96,8 +96,7 @@ export const closeStage = (ctx: ReuseCtx, stage: string, now = new Date()): bool
   append(ctx, { kind: 'close', at: stamp(now), stage });
 
 /**
- * Hashes and files as they are now; the files commit is kept under <stage>'s step refs (older copies past the stage's last
- * few go) and left out when the snapshot failed.
+ * Hashes and files as they are now; the files commit is kept under <stage>'s step refs and left out when the snapshot failed.
  */
 function capture(ctx: SnapCtx, what: string, stage: string, stopped: boolean, message: string): { tree: string; docs: string; files?: string } | null {
   let tree: string;
@@ -110,7 +109,6 @@ function capture(ctx: SnapCtx, what: string, stage: string, stopped: boolean, me
   const slug = ctx.slug || 'run';
   const sha = snapshotFiles(ctx.root, env, message);
   if (sha && keepRef(ctx.root, env, stepRef(slug, stage, sha, stopped), sha)) {
-    try { pruneStage(ctx.root, env, slug, stage); } catch (e) { warn(ctx, `delete the older copies of ${stage}`, e); }
     return { tree, docs, files: sha };
   }
   warn(ctx, `keep the files of the ${what}`, sha ? 'git update-ref failed' : 'git could not snapshot the worktree');
@@ -150,9 +148,12 @@ export function restoreStep(ctx: SnapCtx, row: StepRow, killedName: string): { r
   if (!row.files) { warn(ctx, `restore step '${row.step}'`, 'the checkpoint has no files'); return { restored: false }; }
   let killed: string | undefined;
   const sha = snapshotFiles(ctx.root, env, `sdlc files before restoring ${row.stage}/${row.step}`);
-  const ref = `refs/sdlc-killed/${ctx.slug || 'run'}/${killedName}-${Date.now()}`;
+  const ref = `refs/sdlc-killed/${ctx.slug || 'run'}/${killedName}-${Date.now()}-${crypto.randomUUID()}`;
   if (sha && keepRef(ctx.root, env, ref, sha)) killed = ref;
-  else warn(ctx, 'keep the current files before restoring a step', 'git could not snapshot or keep the worktree');
+  else {
+    warn(ctx, 'keep the current files before restoring a step', 'git could not snapshot or keep the worktree');
+    return { restored: false };
+  }
   if (!restoreFiles(ctx.root, env, row.files)) { warn(ctx, `restore step '${row.step}'`, `git could not put ${row.files} back`); return { restored: false, ...(killed ? { killed } : {}) }; }
   return { restored: true, ...(killed ? { killed } : {}) };
 }

@@ -160,6 +160,8 @@ describe('step snapshots', () => {
     const r = setup();
     const sha = snapshotFiles(r.root, process.env, 'snap');
     expect(keepRef(r.root, process.env, 'refs/sdlc-steps/s/1', sha)).toBe(true);
+    expect(keepRef(r.root, process.env, 'refs/sdlc-steps/s/1', sh(r.root, 'rev-parse', 'HEAD').trim())).toBe(false);
+    expect(sh(r.root, 'rev-parse', 'refs/sdlc-steps/s/1').trim()).toBe(sha);
     sh(r.root, 'reflog', 'expire', '--expire=now', '--all');
     sh(r.root, 'gc', '-q', '--prune=now');
     expect(sh(r.root, 'cat-file', '-t', sha).trim()).toBe('commit');
@@ -197,7 +199,7 @@ describe('step snapshots', () => {
     r.write('src/a.ts', 'killed mid-edit\n');
     const res = restoreStep(r.ctx, row, 'implement');
     expect(res.restored).toBe(true);
-    expect(res.killed).toMatch(/^refs\/sdlc-killed\/s\/implement-\d+$/);
+    expect(res.killed).toMatch(/^refs\/sdlc-killed\/s\/implement-\d+-[0-9a-f-]+$/);
     expect(fs.readFileSync(path.join(r.root, 'src/a.ts'), 'utf8')).toBe('export const a = 1;\n');
     expect(sh(r.root, 'show', `${res.killed}:src/a.ts`)).toBe('killed mid-edit\n');
     expect(restoreStep(r.ctx, { ...row, files: undefined }, 'x')).toEqual({ restored: false });

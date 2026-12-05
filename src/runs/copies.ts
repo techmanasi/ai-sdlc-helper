@@ -1,5 +1,4 @@
-// When an item's copies of its files go (see src/pipeline/copies.ts): once it is discarded or its pull request is merged,
-// and on demand with `delete-copies`. A failure is kept in the run registry's errors.log and said, never swallowed.
+// Explicit manual cleanup of kept copies.
 import { copiesOf, deleteCopies, slugsWithCopies } from '../pipeline/copies.js';
 import { keepError } from '../pipeline/errors.js';
 import { isRunning, readRecord } from './records.js';
@@ -9,7 +8,7 @@ const where = (ctx: RunContext) => ({ root: ctx.reg, log: '' });
 const copies = (n: number) => `${n} kept ${n === 1 ? 'copy' : 'copies'}`;
 
 /** Deletes <slug>'s copies; the line to show (a WARNING line when git failed, with the reason kept in errors.log). */
-export function dropCopies(ctx: RunContext, slug: string): string {
+function dropCopies(ctx: RunContext, slug: string): string {
   try {
     const gone = deleteCopies(ctx.root, ctx.env, slug);
     return gone.length ? `Deleted ${copies(gone.length)} of ${slug}'s files.` : '';
@@ -17,20 +16,6 @@ export function dropCopies(ctx: RunContext, slug: string): string {
     keepError(where(ctx), `delete the kept copies of ${slug}'s files`, (e as Error).message);
     return `WARNING: could not delete the kept copies of ${slug}'s files (see ${ctx.reg}/errors.log)`;
   }
-}
-
-const cleared = new Set<string>();
-
-/** A merged item's copies go, once per process, off the request path: board and list reads call this on every load. */
-export function clearMergedCopies(ctx: RunContext, slug: string): void {
-  const key = `${ctx.root}\0${slug}`;
-  if (cleared.has(key)) return;
-  cleared.add(key);
-  setImmediate(() => {
-    if (isRunning(readRecord(ctx.reg, slug))) { cleared.delete(key); return; }
-    const line = dropCopies(ctx, slug);
-    if (line.startsWith('WARNING')) { cleared.delete(key); process.stderr.write(`${line}\n`); }
-  });
 }
 
 /**

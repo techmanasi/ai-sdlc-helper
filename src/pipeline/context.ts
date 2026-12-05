@@ -1,4 +1,5 @@
 // What every part of a pipeline run shares: the stages, how a run stops, and the run's context.
+import { keepError } from './errors.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Config, Layout } from '../config/settings.js';
@@ -113,15 +114,34 @@ export interface Ctx {
 export const at = (ctx: Pick<Ctx, 'root'>, rel: string): string => path.join(ctx.root, rel);
 
 /**
- * Moves <files> (paths relative to the root) into <log>/previous/<time>/ instead of deleting them: a run never throws away its logs
+ * Archives <files> (absolute or relative to the root) into <log>/previous/<time>/ instead of deleting them: a run never throws away its logs
  * or its test documents, so a start by mistake loses nothing. Missing files are skipped.
  */
-export function setAside(ctx: Pick<Ctx, 'root' | 'log'>, files: string[]): void {
-  const present = files.filter(f => fs.existsSync(path.join(ctx.root, f)));
-  if (!present.length) return;
-  const dir = path.join(ctx.root, ctx.log, 'previous', stamp().replace(/[^0-9A-Za-z-]/g, '-'));
-  fs.mkdirSync(dir, { recursive: true });
-  for (const f of present) fs.renameSync(path.join(ctx.root, f), path.join(dir, path.basename(f)));
+export function setAside(ctx: Pick<Ctx, 'root' | 'log'> & Partial<Pick<Ctx, 'out'>>, files: string[], copy = false): void {
+  try {
+    const present = files.map(f => path.resolve(ctx.root, f)).filter(f => fs.lstatSync(f, { throwIfNoEntry: false }));
+    if (!present.length) return;
+    const previous = at(ctx, `${ctx.log}/previous`);
+    fs.mkdirSync(previous, { recursive: true });
+    const dir = fs.mkdtempSync(path.join(previous, stamp().replace(/[^0-9A-Za-z-]/g, '-') + '-'));
+    for (const f of present) {
+      const dest = path.join(dir, path.basename(f));
+      if (copy) fs.copyFileSync(f, dest, fs.constants.COPYFILE_EXCL);
+      else fs.renameSync(f, dest);
+    }
+  } catch (e) {
+    keepError(ctx, 'archive previous run files', String(e));
+    const line = `ERROR: could not archive previous run files: ${String(e)}`;
+    if (ctx.out) ctx.out(line);
+    else process.stderr.write(`${line}\n`);
+    throw e;
+  }
+}
+
+/** Preserve the previous contents before writing a fresh working log or result. */
+export function writeRunFile(ctx: Ctx, file: string, text: string): void {
+  setAside(ctx, [file]);
+  fs.writeFileSync(file, text);
 }
 
 /** Prints <line> (stdout) and ends the run with <code>; <resumeFrom> is the stage to resume at, recorded in status.json. */
