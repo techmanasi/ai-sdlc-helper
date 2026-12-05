@@ -217,6 +217,15 @@ const PR_FIELDS = 'url,state,number,isDraft,statusCheckRollup,headRefOid,mergeab
 interface PrEntry { time: number; val: PrStatus | null; failed?: boolean; error?: string }
 const prCache = new Map<string, PrEntry>();
 const inflight = new Map<string, Promise<PrStatus | null>>();
+/** Monotonic forget generation so an in-flight refresh or prefetch started before forgetPrStatus cannot write stale data afterwards. */
+let forgetSeq = 0;
+let globalForgetSeq = 0;
+const keyForgetSeq = new Map<string, number>();
+const isForgotten = (startedSeq: number, ...keys: string[]): boolean => {
+  if (globalForgetSeq > startedSeq) return true;
+  for (const k of keys) if ((keyForgetSeq.get(k) ?? 0) > startedSeq) return true;
+  return false;
+};
 const PR_CACHE_TTL_MS = 60_000;
 const PR_TIMEOUT_MS = 3000;
 /** How long one gh call may take: SDLC_PR_TIMEOUT_MS, else 3 s. A page of the PR list gets more (see prefetchPrStatuses). */
@@ -240,7 +249,11 @@ export function prPollOptions(env: NodeJS.ProcessEnv = process.env): PrReadOptio
 export function clearPrCache(): void {
   // A cleared cache must not come back from the file at the next start.
   for (const f of prFiles.values()) { try { fs.rmSync(f, { force: true }); } catch { /* best effort */ } }
+  globalForgetSeq = ++forgetSeq;
+  keyForgetSeq.clear();
   prCache.clear();
+  inflight.clear();
+  failureWaiters.clear();
 }
 
 /** The file of statuses beside the run records. Not *.json: every *.json there is a run record. */
@@ -249,8 +262,11 @@ const prFiles = new Map<string, string>();
 
 /** What a process restart does to the statuses: the memory is gone, the files stay. For tests. */
 export function forgetPrStatuses(): void {
+  globalForgetSeq = ++forgetSeq;
+  keyForgetSeq.clear();
   prCache.clear();
   inflight.clear();
+  failureWaiters.clear();
   prFiles.clear();
 }
 
@@ -300,19 +316,32 @@ export function forgetPrStatus(cwd: string, ...branchOrUrls: Array<string | null
   const urls = new Set([...given].filter(k => /^https?:\/\//.test(k)));
   for (const k of given) { const url = prCache.get(prKey(cwd, k))?.val?.url; if (url) urls.add(url); }
   const drop = (name: string, e: PrEntry | undefined): boolean => given.has(name) || Boolean(e?.val && urls.has(e.val.url));
+  const droppedKeys = new Set<string>();
+  for (const k of given) droppedKeys.add(prKey(cwd, k));
+  for (const u of urls) droppedKeys.add(prKey(cwd, u));
   const prefix = `${cwd}::`;
-  for (const [k, e] of [...prCache]) if (k.startsWith(prefix) && drop(k.slice(prefix.length), e)) prCache.delete(k);
-  for (const k of given) inflight.delete(prKey(cwd, k));
+  for (const [k, e] of [...prCache]) if (k.startsWith(prefix) && drop(k.slice(prefix.length), e)) { prCache.delete(k); droppedKeys.add(k); }
   const file = prFiles.get(cwd);
-  if (!file) return;
-  try {
-    const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { version?: unknown; entries?: unknown };
-    if (!data || data.version !== 1 || !data.entries || typeof data.entries !== 'object') return;
-    const kept: Record<string, PrEntry> = {};
-    let dropped = false;
-    for (const [name, e] of Object.entries(data.entries as Record<string, PrEntry>)) { if (drop(name, e)) dropped = true; else kept[name] = e; }
-    if (dropped) writePrStatusFile(file, kept);
-  } catch { /* no file, or a broken one, holds nothing to forget; one that cannot be written is read again at the next start */ }
+  if (file) {
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { version?: unknown; entries?: unknown };
+      if (data && data.version === 1 && data.entries && typeof data.entries === 'object') {
+        const kept: Record<string, PrEntry> = {};
+        let dropped = false;
+        for (const [name, e] of Object.entries(data.entries as Record<string, PrEntry>)) {
+          if (drop(name, e)) { dropped = true; droppedKeys.add(prKey(cwd, name)); }
+          else kept[name] = e;
+        }
+        if (dropped) writePrStatusFile(file, kept);
+      }
+    } catch { /* no file, or a broken one, holds nothing to forget; one that cannot be written is read again at the next start */ }
+  }
+  const seq = ++forgetSeq;
+  for (const k of droppedKeys) {
+    keyForgetSeq.set(k, seq);
+    inflight.delete(k);
+    failureWaiters.delete(k);
+  }
 }
 
 const prKey = (cwd: string, branchOrUrl: string): string => `${cwd}::${branchOrUrl.trim()}`;
@@ -407,6 +436,7 @@ function refreshPrStatus(cwd: string, branchOrUrl: string, env: NodeJS.ProcessEn
   waitForFailure(key, onError);
   const running = inflight.get(key);
   if (running) return running;
+  const startedSeq = forgetSeq;
   const t0 = performance.now();
   const p = new Promise<PrStatus | null>(resolve => {
     execFile('gh', ['pr', 'view', branchOrUrl, '--json', PR_FIELDS], { cwd, env, encoding: 'utf8', timeout: prTimeout(env) }, (err, stdout, stderr) => {
@@ -419,20 +449,30 @@ function refreshPrStatus(cwd: string, branchOrUrl: string, env: NodeJS.ProcessEn
       const none = Boolean(err) && /no pull requests found/i.test(String(stderr || ''));
       if (none) {
         status = null;
-        prCache.set(key, { time: Date.now(), val: null });
       } else if (err) {
         status = before ? before.val : null;
         error = ghError(`gh pr view ${branchOrUrl}`, err, stdout, stderr, prTimeout(env));
-        prCache.set(key, { time: Date.now(), val: status, failed: true, error });
       } else {
         status = stdout.trim() ? parsePr(stdout) : null;
+      }
+      const urlKey = status ? prKey(cwd, status.url) : null;
+      const forgotten = urlKey ? isForgotten(startedSeq, key, urlKey) : isForgotten(startedSeq, key);
+      if (inflight.get(key) === p) inflight.delete(key);
+      if (forgotten) {
+        resolve(null);
+        return;
+      }
+      if (none) {
+        prCache.set(key, { time: Date.now(), val: null });
+      } else if (err) {
+        prCache.set(key, { time: Date.now(), val: status, failed: true, error: error! });
+      } else {
         const entry = { time: Date.now(), val: status };
         prCache.set(key, entry);
         // The same PR asked for by its link (a brief that now records it) is the same answer.
-        if (status) prCache.set(prKey(cwd, status.url), entry);
+        if (urlKey) prCache.set(urlKey, entry);
       }
       savePrStatuses(cwd);
-      inflight.delete(key);
       reportFailure(key, error);
       resolve(status);
     });
@@ -574,21 +614,33 @@ export async function prefetchPrStatuses(cwd: string, links: string[], env: Node
   if (cold.length < PREFETCH_MIN) return 0;
   // A page of 100 PRs gets the time of four single calls (what one `gh pr list --limit 100` had).
   const timeoutMs = prTimeout(env) * 4;
+  const startedSeq = forgetSeq;
   let release: () => void = () => {};
   const done = new Promise<void>(r => { release = r; });
   // Readers that ask for one of these links meanwhile wait for the list instead of starting their own call.
-  for (const k of cold) inflight.set(prKey(cwd, k), done.then(() => prCache.get(prKey(cwd, k))?.val ?? null));
+  const flights = new Map<string, Promise<PrStatus | null>>();
+  for (const k of cold) {
+    const key = prKey(cwd, k);
+    const p = done.then(() => prCache.get(key)?.val ?? null);
+    flights.set(key, p);
+    inflight.set(key, p);
+  }
   const missing = new Set(cold);
   let filled = 0;
+  let wrote = false;
   try {
     let after: string | null = null;
     for (let page = 1; ; page++) {
       const r = await prListPage(cwd, env, page, after, timeoutMs);
+      for (const k of [...missing]) if (isForgotten(startedSeq, prKey(cwd, k))) missing.delete(k);
+      if (!missing.size) return filled;
       if ('error' in r) {
         const now = Date.now();
         for (const k of missing) {
-          prCache.set(prKey(cwd, k), { time: now, val: null, failed: true, error: r.error });
-          reportFailure(prKey(cwd, k), r.error);
+          const key = prKey(cwd, k);
+          prCache.set(key, { time: now, val: null, failed: true, error: r.error });
+          wrote = true;
+          reportFailure(key, r.error);
           if (onError) { try { onError(k, r.error); } catch { /* the reader's problem */ } }
         }
         return filled;
@@ -599,8 +651,10 @@ export async function prefetchPrStatuses(cwd: string, links: string[], env: Node
         const status = prOfData(item);
         if (typeof status?.number === 'number') lowest = Math.min(lowest, status.number);
         if (!status || !missing.has(status.url)) continue;
-        prCache.set(prKey(cwd, status.url), { time: now, val: status });
-        failureWaiters.delete(prKey(cwd, status.url));
+        const key = prKey(cwd, status.url);
+        prCache.set(key, { time: now, val: status });
+        wrote = true;
+        failureWaiters.delete(key);
         missing.delete(status.url);
         filled++;
       }
@@ -613,8 +667,8 @@ export async function prefetchPrStatuses(cwd: string, links: string[], env: Node
       after = r.next;
     }
   } finally {
-    savePrStatuses(cwd);
-    for (const k of cold) inflight.delete(prKey(cwd, k));
+    if (wrote && globalForgetSeq <= startedSeq) savePrStatuses(cwd);
+    for (const [key, p] of flights) if (inflight.get(key) === p) inflight.delete(key);
     release();
   }
 }
