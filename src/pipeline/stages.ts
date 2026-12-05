@@ -9,7 +9,7 @@ import { runSuites } from '../runners/run.js';
 import { exists } from '../util.js';
 import { answerQuestions, parseQuestions } from '../runs/view.js';
 import { agentFor, harnessFor } from '../config/settings.js';
-import { at, setAside, stamp, stop, stopIfAborted, tick, type Ctx, type From } from './context.js';
+import { at, setAside, stamp, stop, stopIfAborted, tick, writeRunFile, type Ctx, type From } from './context.js';
 import { checkStageAgent, promptValues, runAgent, runAudit, stageFlags, stageNotes } from './agent.js';
 import {
   newPassingTests, newTestFiles, repeatedTestNames, redCommitTestFiles, repairTestFiles, resultsAt, resultsNow, runToLog, successCheck, testsPass, testsPassAt,
@@ -159,7 +159,7 @@ export async function staticCheckFailures(ctx: Ctx, files: string[]): Promise<st
     logs.push(`$ ${ctx.config.typecheck}\n${log.trim()}`);
     fails.push(...typecheckFailures(log, wanted));
   }
-  if (fails.length) fs.writeFileSync(at(ctx, `${ctx.log}/red-checks.log`), `${logs.join('\n\n')}\n`);
+  if (fails.length) writeRunFile(ctx, at(ctx, `${ctx.log}/red-checks.log`), `${logs.join('\n\n')}\n`);
   return fails;
 }
 
@@ -275,7 +275,7 @@ export function recordAnswers(ctx: Ctx, stage: 'Spec' | 'Plan'): void {
       n, title: title.slice(0, 2000), suggested: suggested.slice(0, 2000), answer: answer.slice(0, 2000),
     })),
   });
-  fs.rmSync(questions);
+  setAside(ctx, [questions]);
   ctx.out(`   recorded round ${round} answers in ${ctx.docs}/decisions.md`);
 }
 
@@ -481,7 +481,7 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
     }
     const shown = vacuousList.slice(0, 20).concat(vacuousList.length > 20 ? [`... and ${vacuousList.length - 20} more (see ${ctx.log}/red-passing.md)`] : []);
     const head = `RED GATE FAILED: ${vacuous.length} new test(s) already pass before implementation: they test behaviour that already exists, which the spec or plan did not identify as existing. Fix the spec or plan (mark that behaviour as existing), then run again from Spec or Plan.${maxAttempts > 1 ? ' (after one Red tests retry)' : ''}`;
-    fs.writeFileSync(at(ctx, `${ctx.log}/red-passing.md`), `${head}\n${vacuousList.join('\n')}\n`);
+    writeRunFile(ctx, at(ctx, `${ctx.log}/red-passing.md`), `${head}\n${vacuousList.join('\n')}\n`);
     keepError(ctx, 'red gate', `${head}\n${vacuousList.join('\n')}`);
     stop(ctx, [head, ...shown].join('\n'), 1, 'plan', 'check-failed');
   }
@@ -748,17 +748,21 @@ const attemptsFile = (ctx: Ctx): string => at(ctx, `${ctx.log}/ci-attempts.json`
 
 /** Remembers how many Implement attempts were used before a pause, so a resume keeps the budget. */
 function saveAttempts(ctx: Ctx, attempts: number): void {
-  try { fs.writeFileSync(attemptsFile(ctx), `${JSON.stringify({ attempts })}\n`); } catch (e) {
+  try { writeRunFile(ctx, attemptsFile(ctx), `${JSON.stringify({ attempts })}\n`); } catch (e) {
     keepError(ctx, 'save the Implement attempts', (e as Error).message);
     ctx.out(`WARNING: could not save the Implement attempts used (${ctx.log}/ci-attempts.json): a resume starts the count again (see ${ctx.log}/errors.log)`);
   }
 }
 
-/** The attempts saved by a pause (0 when none); the file is removed. */
+/** The attempts saved by a pause (0 when none); the working record is archived once consumed. */
 function takeAttempts(ctx: Ctx): number {
   let n = 0;
-  try { n = Number(JSON.parse(fs.readFileSync(attemptsFile(ctx), 'utf8')).attempts) || 0; } catch { /* none */ }
-  fs.rmSync(attemptsFile(ctx), { force: true });
+  if (!fs.existsSync(attemptsFile(ctx))) return 0;
+  try { n = Number(JSON.parse(fs.readFileSync(attemptsFile(ctx), 'utf8')).attempts) || 0; } catch (e) {
+    keepError(ctx, 'read the Implement attempts', String(e));
+    ctx.out(`WARNING: could not read the Implement attempts: ${String(e)}`);
+  }
+  setAside(ctx, [attemptsFile(ctx)]);
   return Math.max(0, n);
 }
 
@@ -868,7 +872,7 @@ function settleCi(ctx: Ctx, result: CiStepResult, sha: string): 'green' | 'red' 
     const targets = readTestList(ctx).filter(t => t.state === 'active').map(t => t.name ? `${t.file} :: ${t.name}` : t.file);
     const text = ciFailureText(result, targets);
     keepError(ctx, 'Implement CI gate', text);
-    try { fs.writeFileSync(at(ctx, `${ctx.log}/tests.log`), text); } catch (e) {
+    try { writeRunFile(ctx, at(ctx, `${ctx.log}/tests.log`), text); } catch (e) {
       keepError(ctx, 'write the CI failures to tests.log', (e as Error).message);
       ctx.out(`WARNING: could not write CI's failures to ${ctx.log}/tests.log (see ${ctx.log}/errors.log)`);
     }
@@ -891,10 +895,15 @@ function retryUnclaimed(ctx: Ctx): void {
     const out = `${ctx.log}/retry-${i + 1}.json`;
     try {
       const r = runSuites(ctx.config, { root: ctx.root, files: [file], names, env: ctx.env });
-      if (!('error' in r)) fs.writeFileSync(at(ctx, out), `${JSON.stringify(r.merged)}\n`);
-    } catch { /* an unreadable re-run is ignored */ }
+      if ('error' in r) throw new Error(r.error);
+      writeRunFile(ctx, at(ctx, out), `${JSON.stringify(r.merged)}\n`);
+    } catch (e) {
+      keepError(ctx, 'retry unclaimed tests', String(e));
+      ctx.out(`WARNING: could not retry ${file}: ${String(e)}`);
+    }
     outs.push(out);
   });
+  setAside(ctx, [now], true);
   for (const key of mergeRetry(ctx.keys, now, issues, `${ctx.log}/flaky-tests.md`, outs)) ctx.out(`WARNING: flaky test passed on re-run, not rejected: ${key}`);
 }
 
@@ -938,7 +947,7 @@ export async function testRepairStage(ctx: Ctx): Promise<void> {
   if (ctx.from === 'test-repair') {
     // FROM=test-repair: fail early, before any agent runs and before anything is restored.
     const errs = pre();
-    fs.writeFileSync(at(ctx, `${ctx.log}/precheck.err`), errs.map(e => `REJECT: ${e}\n`).join(''));
+    writeRunFile(ctx, at(ctx, `${ctx.log}/precheck.err`), errs.map(e => `REJECT: ${e}\n`).join(''));
     if (errs.length) { ctx.err('REJECT: claims would not pass the pre-check'); ctx.err(errs.map(e => `REJECT: ${e}`).join('\n')); stop(ctx, null, 1, undefined, 'check-failed'); }
   }
   if (rejects(pre)) reject('claims fail pre-check (see above)', true);
@@ -957,7 +966,7 @@ export async function testRepairStage(ctx: Ctx): Promise<void> {
   ctx.status?.beginStep?.('check-only-claimed-changed');
   if (rejects(() => diffcheck(ctx.keys, ctx.lockSha, issues))) reject('diff check failed (see above)');
   await tick();
-  fs.writeFileSync(at(ctx, `${ctx.log}/test-repair.diff`), ctx.git.run('diff', ctx.lockSha, '--', ...specs));
+  writeRunFile(ctx, at(ctx, `${ctx.log}/test-repair.diff`), ctx.git.run('diff', ctx.lockSha, '--', ...specs));
   ctx.status?.beginStep?.('check-no-test-removed');
   resultsNow(ctx, `${ctx.log}/after.json`, scope());
   await tick();
@@ -973,7 +982,7 @@ export async function testRepairStage(ctx: Ctx): Promise<void> {
   const auditPrompt = renderPrompt('test-audit', promptValues(ctx), ctx.guide, ctx.promptsDir, stageNotes(ctx, 'test-audit'), harnessFor(ctx.config, 'test-audit'));
   if ((await runAudit(ctx, auditPrompt, flags)) !== 0) reject('auditor failed to run', true);
   const audit = fs.readFileSync(at(ctx, `${ctx.log}/test-audit.log`), 'utf8');
-  fs.writeFileSync(at(ctx, `${ctx.docs}/test-audit.md`), audit);
+  writeRunFile(ctx, at(ctx, `${ctx.docs}/test-audit.md`), audit);
   const verdict = audit.split('\n').filter(l => /^VERDICT: (VALID|INVALID)$/.test(l)).pop();
   if (verdict !== 'VERDICT: VALID') reject('independent auditor did not return VERDICT: VALID');
   await tick();
@@ -1091,7 +1100,7 @@ async function ciAfterChanges(ctx: Ctx): Promise<void> {
   const text = ciFailureText(result, []);
   keepError(ctx, `finalise: CI on ${short(head)}`, text);
   // The resumed Implement agent is given the failure (ci-failure.md) as well as tests.log.
-  try { fs.writeFileSync(at(ctx, `${ctx.docs}/ci-failure.md`), text); } catch (e) {
+  try { writeRunFile(ctx, at(ctx, `${ctx.docs}/ci-failure.md`), text); } catch (e) {
     keepError(ctx, 'write ci-failure.md', (e as Error).message);
     ctx.out(`WARNING: could not write ${ctx.docs}/ci-failure.md (see ${ctx.log}/errors.log)`);
   }

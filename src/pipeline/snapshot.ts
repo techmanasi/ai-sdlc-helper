@@ -36,7 +36,7 @@ export function snapshotFiles(root: string, env: NodeJS.ProcessEnv, message: str
 
 /** Keeps <sha> under <ref> so git gc never prunes it. */
 export const keepRef = (root: string, env: NodeJS.ProcessEnv, ref: string, sha: string): boolean => {
-  try { return ok(root, env, ['update-ref', ref, sha]); } catch { return false; }
+  try { return ok(root, env, ['update-ref', ref, sha, '']); } catch { return false; }
 };
 
 /** Puts the worktree's files back to commit <sha>, without touching HEAD, the real index or ignored files. */

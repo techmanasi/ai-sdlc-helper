@@ -18,7 +18,6 @@ import {
   alive, isRunning, killTree, mainTree, projectRoot, now, readRecord, recordFile, recordedSlugs, registryDir, runState, startOf, writeRecord, type RunRecord,
 } from './records.js';
 import { startSupervisor, type SetupStep } from './supervisor.js';
-import { dropCopies } from './copies.js';
 import { dropRunOptions, runOptionsFile } from './options.js';
 import { closeRunLogs } from './close-logs.js';
 import { identity } from './proc.js';
@@ -542,16 +541,31 @@ export interface Checkpoint { head: string; snapshot: string; from: string; at: 
 /** Commits the whole worktree (tracked and untracked, not ignored) without touching its index, HEAD or files; '' when git refuses. */
 const snapshotWorktree = (wt: string, message: string, env: NodeJS.ProcessEnv): string => snapshotFiles(wt, env, message);
 
+/** Keep the previous target before advancing a checkpoint ref, including refs from older runs. */
+function keepCheckpoint(ctx: RunContext, wt: string, slug: string, sha: string, undone = false): void {
+  const ref = `refs/sdlc-checkpoints/${slug}${undone ? '-undone' : ''}`;
+  const before = git(wt, ['rev-parse', '--verify', '--quiet', ref], ctx.env);
+  if (before.status !== 0 && before.status !== 1) throw new Error(before.stderr || `Could not read ${ref}`);
+  const old = before.stdout.trim();
+  if (old) {
+    const history = git(wt, ['update-ref', `refs/sdlc-checkpoint-history/${slug}/${old}`, old], ctx.env);
+    if (history.status !== 0) throw new Error(history.stderr || `Could not keep ${ref}`);
+  }
+  const update = git(wt, ['update-ref', ref, sha, old], ctx.env);
+  if (update.status !== 0) throw new Error(update.stderr || `Could not update ${ref}`);
+}
+
 /** Saved at every start of an existing run, so the one action just taken can be undone. Best effort: a failure never blocks the start. */
 function takeCheckpoint(ctx: RunContext, slug: string, wt: string, from: string | undefined, rec: Partial<RunRecord> | null): void {
   try {
     const head = git(wt, ['rev-parse', 'HEAD'], ctx.env).stdout.trim();
     const snapshot = head && snapshotWorktree(wt, `sdlc checkpoint of ${slug}`, ctx.env);
-    if (!snapshot) return;
-    git(wt, ['update-ref', `refs/sdlc-checkpoints/${slug}`, snapshot], ctx.env);
+    if (!snapshot) throw new Error('Could not snapshot the worktree');
+    keepCheckpoint(ctx, wt, slug, snapshot);
     const cp: Checkpoint = { head, snapshot, from: from || 'where it stopped', at: now(), record: rec };
     fs.writeFileSync(regFile(ctx, slug, 'checkpoint'), `${JSON.stringify(cp)}\n`);
   } catch (e) {
+    process.stderr.write(`WARNING: could not save the checkpoint for ${slug}: ${String(e)}\n`);
     // No checkpoint: nothing to undo. Never blocks the start, but the reason is kept in the task's errors.log.
     keepError({ root: wt, log: path.join(ctx.backlogDir, slug, 'logs') }, 'start: checkpoint', (e as Error).message);
   }
@@ -579,8 +593,13 @@ export async function undoLast(ctx: RunContext, slug: string, opts: { stop?: boo
   }
   if (!gitOk(wt, ['cat-file', '-e', `${cp.snapshot}^{commit}`], ctx.env)) return fail(1, `The saved state ${cp.snapshot.slice(0, 7)} is gone from git`);
   const undone = snapshotWorktree(wt, `sdlc state of ${slug} before undo`, ctx.env);
-  if (undone) git(wt, ['update-ref', `refs/sdlc-checkpoints/${slug}-undone`, undone], ctx.env);
-  else return fail(1, 'Could not save the current state first, so nothing was changed');
+  try {
+    if (!undone) throw new Error('Could not snapshot the worktree');
+    keepCheckpoint(ctx, wt, slug, undone, true);
+  } catch (e) {
+    keepError({ root: wt, log: path.join(ctx.backlogDir, slug, 'logs') }, 'undo checkpoint', String(e));
+    return fail(1, `Could not save the current state before undo: ${String(e)}`);
+  }
   for (const args of [['reset', '--hard', '-q', cp.head], ['clean', '-fdq'], ['checkout', '-q', cp.snapshot, '--', '.'], ['reset', '-q']]) {
     const r = git(wt, args, ctx.env);
     if (r.status !== 0) return fail(1, `git ${args[0]} failed: ${(r.stderr || '').trim().split('\n').pop()}. The state before the undo is ${undone}`);
@@ -686,13 +705,26 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
   }
   if (!opts.yes) return { code: 6, out: [...out, 'Nothing deleted. Run again with --yes to discard it.'], err: [] };
   if (opts.stop && isRunning(rec) && !await stopRun(ctx, slug, rec!)) return fail(1, `could not stop ${slug} (pid ${rec!.pid})`);
+  // The run's ignored logs are outside Git snapshots. Keep them with the run documents before removing the worktree.
+  try {
+    const records = [path.join(wt, ctx.backlogDir, slug), ...['json', 'wrapper.log', 'checkpoint', 'discarded'].map(ext => regFile(ctx, slug, ext))]
+      .filter(file => fs.lstatSync(file, { throwIfNoEntry: false }));
+    if (records.length) {
+      const history = path.join(ctx.reg, 'discarded', slug);
+      fs.mkdirSync(history, { recursive: true });
+      const archive = fs.mkdtempSync(path.join(history, 'run-'));
+      for (const file of records) fs.cpSync(file, path.join(archive, path.basename(file)), { recursive: true, verbatimSymlinks: true });
+      out.push(`Kept run records in ${archive}`);
+    }
+  } catch (e) {
+    keepError({ root: ctx.reg, log: '' }, `archive ${slug} before discard`, String(e));
+    return fail(1, `Could not archive ${slug} before discard: ${String(e)}`);
+  }
   if (exists(wt) && !gitOk(ctx.root, ['worktree', 'remove', '--force', wt], ctx.env)) fs.rmSync(wt, { recursive: true, force: true });
   git(ctx.root, ['worktree', 'prune'], ctx.env);
   if (tip) git(ctx.root, ['branch', '-D', branch], ctx.env);
   for (const ext of ['json', 'interrupt', 'wrapper.log', 'setup-pending']) fs.rmSync(regFile(ctx, slug, ext), { force: true });
   if (!opts.keepOptions) dropRunOptions(ctx.reg, slug);
-  const copies = dropCopies(ctx, slug);
-  if (copies) out.push(copies);
   if (!tip) return { code: 0, out: [...out, `Discarded ${slug}.`], err: [] };
   fs.mkdirSync(ctx.reg, { recursive: true });
   fs.writeFileSync(regFile(ctx, slug, 'discarded'), `git branch ${branch} ${tip}\n`);
