@@ -23,14 +23,16 @@ agy 1.5.25, opencode 2.2.7; no model was run).
 4. **Refusal instead of adjustment.** The 2026-11-27 plan asked for an unsupported effort to be omitted; nothing did.
 
 ## Rules
-1. One function decides a stage's effort; validation, status and launch use its answer.
+1. One function decides a stage's effort; validation, status and launch use its answer. The built-in stage efforts are
+   Claude's: another agent gets an effort only when somebody set one.
 2. A model's own list is authoritative. An effort in it is kept. Otherwise, and for `supportsEffort: false` or an empty
    list, no effort is passed and the agent uses the model's default. The run output says so, naming the stage, the model,
    the effort left out and the efforts the model has. This holds for every source of the setting.
 3. No metadata means unknown: the effort is passed as set.
 4. Accepted names: claude takes low, medium, high, xhigh, max. Agents with their own model ids also take minimal,
    thinking, ultra, and any name the chosen model lists. A name that is none of these is an error.
-5. A stand-in list (discovery failed) refuses no model and adjusts no effort; the run warns with the reason.
+5. A stand-in list (discovery failed) refuses no model and adjusts no effort; the run warns with the reason. An `agy`
+   id that names its effort takes none in any case.
 6. A model is passed to its CLI under the id the CLI lists.
 
 The 2026-11-27 plan preferred the model's declared default over omitting. OpenCode's "default" is only the first variant
@@ -45,7 +47,8 @@ listed, so omitting is used: the CLI then picks.
 | Case | Expected |
 |---|---|
 | Every effort every listed model offers, per agent (fixtures) | accepted, and in the launch arguments |
-| Effort the model lacks: from project, environment, `--effort`, built-in default | omitted at launch; the run says so |
+| Effort the model lacks: from project, environment, `--effort` | omitted at launch; the run says so |
+| Nothing set, agent other than claude | no effort argument |
 | Model without effort support; declarative `supportsEffort: false` | no effort argument |
 | Unknown metadata | passed as set |
 | agy and codex discovery failing | no model refused; warning with the reason |

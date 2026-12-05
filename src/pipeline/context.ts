@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Config, Layout } from '../config/settings.js';
 import type { Keys } from '../testcheck/keys.js';
 import type { AgentSpawn } from './agent.js';
+import type { StageModel } from './models.js';
 import type { Git } from './git.js';
 import type { Status } from './status.js';
 import type { CiStepResult } from './ci.js';
@@ -70,6 +71,7 @@ export interface Ctx {
   envModels: Record<string, string>;
   /** --model and --effort of the run, for every stage. */
   force?: { model?: string; effort?: string };
+  resolvedModels?: Map<AgentStage, StageModel>;
   registryFile: string;
   limits: Limits;
   git: Git;

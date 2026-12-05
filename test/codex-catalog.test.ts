@@ -142,10 +142,9 @@ describe('CodexModelCatalogAdapter', () => {
   });
 
   it('gracefully handles missing codex binary in queryCodexAppServerModels', async () => {
-    const models = await queryCodexAppServerModels({
+    await expect(queryCodexAppServerModels({
       binaryPath: '/nonexistent/path/to/codex-binary',
       timeoutMs: 500,
-    });
-    expect(models).toBeNull();
+    })).rejects.toThrow(/ENOENT/);
   });
 });

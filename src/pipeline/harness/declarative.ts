@@ -42,17 +42,14 @@ export class DeclarativeHarness implements AgentHarnessPlugin {
     return { installed: true, path: bin };
   }
 
+  cachedModel(id: string): HarnessModel | undefined {
+    if (!Array.isArray(this.manifest.models)) return undefined;
+    const entry = this.manifest.models.find(model => model.id === id);
+    return entry && { ...entry, harness: this.id };
+  }
+
   async listModels(_env: NodeJS.ProcessEnv = process.env): Promise<HarnessModel[]> {
-    if (Array.isArray(this.manifest.models)) {
-      return this.manifest.models.map(m => ({
-        id: m.id,
-        name: m.name,
-        harness: this.id,
-        supportsEffort: Boolean(m.supportsEffort),
-        defaultEffort: m.defaultEffort as HarnessModel['defaultEffort'],
-      }));
-    }
-    return [];
+    return Array.isArray(this.manifest.models) ? this.manifest.models.map(entry => ({ ...entry, harness: this.id })) : [];
   }
 
   compileStageArgs(opts: StageCompileOptions): HarnessInvocation {

@@ -170,7 +170,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const reg = new DefaultHarnessRegistry();
   const harnessModels = async (refresh = false) => {
     if (refresh) for (const h of reg.list()) h.invalidateModels?.();
-    const out: Record<string, { id: string; name: string; displayName?: string; supportsEffort: boolean; supportedEfforts?: string[]; defaultEffort?: string; providerId?: string; providerName?: string }[]> = {};
+    const out: Record<string, { id: string; name: string; displayName?: string; supportsEffort?: boolean; supportedEfforts?: string[]; defaultEffort?: string; providerId?: string; providerName?: string }[]> = {};
     for (const h of reg.list()) out[h.id] = (await h.listModels(env)).map(m => ({
       id: m.id, name: m.name, displayName: m.displayName, supportsEffort: m.supportsEffort, supportedEfforts: m.supportedEfforts,
       defaultEffort: m.defaultEffort, providerId: m.providerId, providerName: m.providerName,

@@ -21,7 +21,7 @@ export const HARNESS_IDS = ['claude', 'agy', 'codex', 'opencode'] as const;
 export type HarnessName = typeof HARNESS_IDS[number];
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 /** Efforts only some other harnesses' models take (OpenCode lists them as model variants); the claude CLI does not. */
-export const MODEL_EFFORTS = ['minimal', 'thinking'] as const;
+export const MODEL_EFFORTS = ['minimal', 'thinking', 'ultra'] as const;
 export const ALL_EFFORTS = [...EFFORT_LEVELS, ...MODEL_EFFORTS] as const;
 
 /** The run-wide agent, model and effort of a command line (--agent, --model, --effort) or of the environment (SDLC_FORCE_*). */
