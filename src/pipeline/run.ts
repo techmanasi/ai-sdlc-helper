@@ -32,6 +32,7 @@ import {
   testRepairStage,
 } from './stages.js';
 import { writeStopped } from './checkpoints.js';
+import { commitFinalCostLog } from './cost-log.js';
 import { endStageRound, type RoundOutcome } from './round-record.js';
 
 export interface PipelineOptions {
@@ -109,6 +110,7 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
   const env: NodeJS.ProcessEnv = { ...callerEnv };
   delete env.FROM;
   let ctx: Ctx | null = null;
+  let pastRedTests = false;
   let code = 0;
   let reason: string | undefined;
   let resumeFrom: string | undefined;
@@ -130,7 +132,7 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
       ctx.status.models[stage] = { ...m, harness: agent.harness, harnessModel };
     }
     ctx.status.write();
-    await stages(ctx);
+    await stages(ctx, () => { pastRedTests = true; });
   } catch (e) {
     if (e instanceof Exit) {
       code = e.code; reason = e.reason; resumeFrom = e.resumeFrom;
@@ -180,6 +182,7 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
       // The round the run ended in closes before the end row, so the timeline has its record when it reads the end.
       endStageRound(ctx, code !== 0 && reason ? { ...roundOutcome, error: reason } : roundOutcome);
       appendRound(at(ctx, ctx.log), { kind: 'end', at: stamp(), state: finalState(code), stage: ctx.status.stage });
+      if (pastRedTests) await commitFinalCostLog(ctx);
       if (code !== 0) {
         try {
           const hint = stageRecoveryHint({
@@ -304,7 +307,7 @@ async function setup(opts: PipelineOptions, from: From, env: NodeJS.ProcessEnv, 
   return ctx;
 }
 
-async function stages(ctx: Ctx): Promise<void> {
+async function stages(ctx: Ctx, onPastRedTests: () => void): Promise<void> {
   const { fromN } = ctx;
   // Before every stage the branch is synced with GitHub (the first sync also checks the branch out); the first one runs at once.
   let synced = false;
@@ -357,6 +360,7 @@ async function stages(ctx: Ctx): Promise<void> {
   else resumeAtTests(ctx);
   if (!ctx.origRedSha) ctx.origRedSha = ctx.redSha;
   await tick();
+  onPastRedTests();
 
   if (fromN <= 5) {
     const redJson = path.join(ctx.root, ctx.log, 'red.json');
