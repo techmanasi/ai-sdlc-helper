@@ -14,6 +14,7 @@ import { appendRound } from './observe.js';
 import { moveSkipped, nextRunBranchOrStop, openMovedPr, recordMove, type MoveReason } from './branch-move.js';
 import { abortAll, leasePush, resolveConflictsStage, resolveRebaseStops, resolverFor, trialMerge, type FileResolution } from './resolve-conflicts.js';
 import { resumeCommand } from './hints.js';
+import { lintPass } from './gates.js';
 import { redPattern, repairPattern } from './stages.js';
 
 /** SDLC_PUSH_CHECK=0 (or no, off) skips the whole check: the run keeps its branch and pushes as before. */
@@ -265,6 +266,20 @@ export async function branchFromOriginBase(ctx: Ctx, to: string, upstream: strin
   return stop(ctx, `ERROR: the push check could not make ${to} from origin/${baseName} with this run's commits: ${reason}. Nothing was pushed; ${where} (refs/sdlc-backup/${from}/local is ${local.slice(0, 7)}). The details are in ${ctx.log}/errors.log${resolverRan ? ` and ${ctx.log}/resolve-conflicts-context.md` : ''}. Rebase ${from} onto origin/${baseName} by hand (or fix what the details name), then resume: ${resumeCommand(ctx.slug, resume)}`, 1, resume);
 }
 
+/**
+ * The linter, on a branch just rebased onto the base, before its first push: nothing has checked the result of the
+ * rebase (or of a conflict resolved in it) yet. A failure keeps the branch local and the run goes on, so a later
+ * stage can fix it and push. True for a project without a lint command.
+ */
+export async function lintsAfterRebase(ctx: Ctx): Promise<boolean> {
+  if (!ctx.config.lint) return true;
+  ctx.out(`   linting ${ctx.branch} before it is pushed ('${ctx.config.lint}')`);
+  if (await lintPass(ctx)) return true;
+  keepError(ctx, 'push check: lint before push', `'${ctx.config.lint}' failed on ${ctx.branch} after the rebase; its output is in ${ctx.log}/lint.log`);
+  ctx.out(`WARNING: the linter fails on ${ctx.branch} after the rebase (see ${ctx.log}/lint.log): it is not pushed and its pull request is not opened yet; the run goes on`);
+  return false;
+}
+
 /** The stash entries, newest first, by commit. */
 export const stashes = (git: Git): string[] => (git.tryRun('stash', 'list', '--format=%H') || '').split('\n').map(l => l.trim()).filter(Boolean);
 
@@ -394,7 +409,7 @@ export async function ensurePushable(ctx: Ctx, opts: { resume: From; fresh: bool
     const files = [...new Set(made.resolved.map(r => r.file))];
     report(ctx, f, 'new-branch-from-base',
       `${unknown.why}: the run goes on on ${to}, made from origin/${baseName} (${short(upstream)}) with this run's own commits${files.length ? ` (conflicts resolved in ${files.join(', ')})` : ''}`);
-    await openMovedPr(ctx);
+    await openMovedPr(ctx, () => lintsAfterRebase(ctx));
     return;
   }
 
