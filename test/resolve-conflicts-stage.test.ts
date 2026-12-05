@@ -223,4 +223,26 @@ printf 'FILE: src/existing.mjs :: kept both comments\\nVERDICT: SAFE\\n' > "$FAK
     const skipped = await pipeline(f, { SDLC_RESOLVE_CONFLICTS: '0' }, { from: 'resolve-conflicts' });
     expect(skipped.stdout).toContain('Resolve conflicts: skipped (SDLC_RESOLVE_CONFLICTS=0)');
   });
+
+  test('GIT_EDITOR and GIT_SEQUENCE_EDITOR set to false do not break rebase or rebase --continue, and stay unchanged for agents and project commands', async () => {
+    const f = fixture({
+      other: `printf 'export const one = () => 1; // merged work, and the task\\n' > src/existing.mjs
+printf 'FILE: src/existing.mjs :: kept both comments\\nVERDICT: SAFE\\n' > "$FAKE_LOG/resolve-conflicts-report.md"`,
+    });
+    const testEnvFile = path.join(f.fake, 'test-cmd-env.json');
+    // Have the project's test suite record the GIT_EDITOR / GIT_SEQUENCE_EDITOR it receives.
+    write(f.dir, 'src/existing.test.mjs',
+      `import fs from 'node:fs';\nimport { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { one } from './existing.mjs';\n`
+      + `test('one is 1', () => { fs.writeFileSync(${JSON.stringify(testEnvFile)}, JSON.stringify({ GIT_EDITOR: process.env.GIT_EDITOR, GIT_SEQUENCE_EDITOR: process.env.GIT_SEQUENCE_EDITOR })); assert.equal(one(), 1); });\n`);
+    git(f.dir, 'commit', '-q', '-am', 'test: record env seen by project tests');
+    const { remote } = conflicted(f);
+    const r = await pipeline(f, { GIT_EDITOR: 'false', GIT_SEQUENCE_EDITOR: 'false' }, { from: 'resolve-conflicts' });
+    expect(r.status).toBe(0);
+    expect(git(remote, 'rev-parse', BRANCH)).toBe(git(f.dir, 'rev-parse', 'HEAD'));
+    expect(git(remote, 'show', `${BRANCH}:src/existing.mjs`)).toContain('merged work, and the task');
+    const agentEnv = read(f.fake, 'env-other.txt').split('\n');
+    expect(agentEnv).toContain('GIT_EDITOR=false');
+    expect(agentEnv).toContain('GIT_SEQUENCE_EDITOR=false');
+    expect(JSON.parse(fs.readFileSync(testEnvFile, 'utf8'))).toEqual({ GIT_EDITOR: 'false', GIT_SEQUENCE_EDITOR: 'false' });
+  });
 });
