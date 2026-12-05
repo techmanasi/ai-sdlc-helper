@@ -7,6 +7,11 @@ import { execFileSync } from '../trace.js';
 /** A git command that failed: its arguments and what git said. */
 export class GitError extends Error {}
 
+const NON_INTERACTIVE_GIT_ENV: NodeJS.ProcessEnv = {
+  GIT_EDITOR: 'true',
+  GIT_SEQUENCE_EDITOR: 'true',
+};
+
 /** Git in one checkout, with the run's environment. */
 export const redPattern = (slug: string) => `^\\[red-tests\\] test(${slug}): add failing tests`;
 export const repairPattern = (slug: string) => `^\\[test-repair\\] test(${slug}): repair invalid tests`;
@@ -16,24 +21,31 @@ export const finalisePattern = (slug: string) => `^\\[finalise\\] feat(${slug}):
 export class Git {
   constructor(readonly root: string, readonly env: NodeJS.ProcessEnv = process.env) {}
 
-  /** Runs git; throws GitError (with git's message) when it fails. */
-  run(...args: string[]): string {
+  private exec(args: string[], timeout?: number): string {
     try {
-      return execFileSync('git', args, { cwd: this.root, env: this.env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+      return execFileSync('git', args, {
+        cwd: this.root,
+        // Never open an editor: GIT_EDITOR and GIT_SEQUENCE_EDITOR override core.editor.
+        env: { ...this.env, ...NON_INTERACTIVE_GIT_ENV },
+        encoding: 'utf8',
+        ...(timeout === undefined ? {} : { timeout }),
+        maxBuffer: 256 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
     } catch (e) {
       const err = e as { stderr?: string; stdout?: string; message: string };
       throw new GitError(`git ${args.join(' ')} failed: ${String(err.stderr || err.stdout || err.message).trim()}`);
     }
   }
 
+  /** Runs git; throws GitError (with git's message) when it fails. */
+  run(...args: string[]): string {
+    return this.exec(args);
+  }
+
   /** Like run, but gives up after <timeoutMs> (a fetch from a remote that does not answer). */
   runTimeout(timeoutMs: number, ...args: string[]): string {
-    try {
-      return execFileSync('git', args, { cwd: this.root, env: this.env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (e) {
-      const err = e as { stderr?: string; stdout?: string; message: string };
-      throw new GitError(`git ${args.join(' ')} failed: ${String(err.stderr || err.stdout || err.message).trim()}`);
-    }
+    return this.exec(args, timeoutMs);
   }
 
   /** Runs git; null when it fails. */

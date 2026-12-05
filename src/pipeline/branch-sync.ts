@@ -505,7 +505,7 @@ export async function syncBranch(ctx: Ctx, opts: { caller: string; resume: From 
     return stop(ctx, `ERROR: ${branch} and origin's branch have diverged and ${reason}. Nothing was lost: ${branch} is back at ${short(before)}${stash ? ' with your uncommitted changes' : ''}, GitHub's copy is ${short(remote)}, and refs/sdlc-backup/${branch}/local and /remote name both. Details: ${ctx.log}/errors.log. Rebase by hand (git pull --rebase origin ${branch}), then resume: ${resumeCommand(ctx.slug, resume)}`, 1, resume);
   };
   if (ctx.offline) { setRecordBranch(ctx, branch); return; }
-  const pulled = netGit(ctx).tryRun('-c', 'core.editor=true', 'pull', '--rebase', 'origin', branch);
+  const pulled = netGit(ctx).tryRun('pull', '--rebase', 'origin', branch);
   if (pulled === null && inRebase(git)) {
     const resolved: FileResolution[] = [];
     let r;

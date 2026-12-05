@@ -211,7 +211,7 @@ export async function branchFromOriginBase(ctx: Ctx, to: string, upstream: strin
   } else try {
     const before = stashes(git);
     let started = '';
-    try { git.run('-c', 'core.editor=true', 'rebase', '--autostash', '-q', upstream); } catch (e) { started = (e as Error).message; }
+    try { git.run('rebase', '--autostash', '-q', upstream); } catch (e) { started = (e as Error).message; }
     const r = await resolveRebaseStops({ git, upstream, oldBase, docDirs: [ctx.config.backlogDir], resolveCode: resolverFor(ctx), resolved, out: l => ctx.out(l) });
     const unmerged = r.kind === 'done' ? git.lines('diff', '--name-only', '--diff-filter=U') : [];
     leftStash = r.kind === 'done' ? (stashes(git).find(x => !before.includes(x)) || '') : '';
@@ -347,7 +347,7 @@ export async function ensurePushable(ctx: Ctx, opts: { resume: From; fresh: bool
         break;
       }
       backup(git, branch, f.local, f.remote);
-      const clean = git.tryRun('-c', 'core.editor=true', 'rebase', '-q', f.remote as string) !== null && !inRebase(git);
+      const clean = git.tryRun('rebase', '-q', f.remote as string) !== null && !inRebase(git);
       if (!clean) {
         abortAll(git, (where, text) => keepError(ctx, `push check: ${where}`, text));
         if (git.head() !== f.local) git.run('reset', '-q', '--hard', f.local);
