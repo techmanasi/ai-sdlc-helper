@@ -60,11 +60,14 @@ function responseData(payload: unknown): unknown {
 /**
  * The id OpenCode's CLI routes "<provider>/<model>" by. A provider that namespaces its own ids (OpenRouter lists
  * "openai/gpt-6.2-sol-pro") keeps that name as the display name; routing it without the provider prefix would send the
- * model to a provider named after the namespace ("openai"), which no route serves.
+ * model to a provider named after the namespace ("openai"), which no route serves. A namespace may be the provider's
+ * own name (NVIDIA lists "nvidia/nemotron-…", routed "nvidia/nvidia/nemotron-…"); only OpenCode's own providers are
+ * taken to give an id that is already routed.
  */
 function canonicalModelId(item: OpencodeModelItem): string | undefined {
   if (!item.modelID || !item.providerID) return undefined;
-  return item.modelID.startsWith(`${item.providerID}/`) ? item.modelID : `${item.providerID}/${item.modelID}`;
+  const routed = /^opencode(-|$)/.test(item.providerID) && item.modelID.startsWith(`${item.providerID}/`);
+  return routed ? item.modelID : `${item.providerID}/${item.modelID}`;
 }
 
 function supportedEfforts(item: OpencodeModelItem): string[] {
