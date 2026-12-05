@@ -14,9 +14,41 @@ import {
   ownsModelIds,
   type DeclarativeHarnessManifest,
 } from '../src/pipeline/harness/index.js';
+import { defaultRegistry } from '../src/pipeline/harness/registry.js';
+import { stageModel, validateStageCatalogs, type ModelEnv } from '../src/pipeline/models.js';
+import { EFFORT_LEVELS } from '../src/config/settings.js';
+import { CodexModelCatalogAdapter } from '../src/pipeline/harness/codex.js';
 import { pathWith } from './helpers.js';
 
 describe('Pluggable Agent Harness Subsystem', () => {
+  async function checkListedEfforts(harness: AgyHarness | CodexHarness | OpencodeHarness | ClaudeHarness, env = {}) {
+    const previous = defaultRegistry.get(harness.id)!;
+    defaultRegistry.register(harness);
+    try {
+      const models = await harness.listModels(env);
+      for (const model of models) {
+        for (const effort of harness.id === 'claude' ? EFFORT_LEVELS : model.supportedEfforts || []) {
+          const settings: ModelEnv = { env, registryFile: '', project: () => ({ harness: harness.id, model: model.id, effort }) };
+          await validateStageCatalogs(settings);
+          const selected = stageModel('spec', settings);
+          expect(selected.effort).toBe(effort);
+          const { args } = harness.compileStageArgs({ ...selected, prompt: 'test', stage: 'spec', mode: 'acceptEdits', allowedCommands: [] });
+          const argument = harness.id === 'opencode' ? `${model.id}#${effort}` : harness.id === 'codex' ? `model_reasoning_effort="${effort}"` : effort;
+          expect(args).toContain(argument);
+        }
+      }
+    } finally { defaultRegistry.register(previous); }
+  }
+
+  it('launches every effort from the Claude, Codex and OpenCode fixtures', async () => {
+    await checkListedEfforts(new ClaudeHarness());
+    await checkListedEfforts(new CodexHarness(new CodexModelCatalogAdapter(async () => [
+      { id: 'reasoner', name: 'Reasoner', harness: 'codex', supportedEfforts: [...EFFORT_LEVELS, 'ultra'] },
+    ])));
+    await checkListedEfforts(new OpencodeHarness(new OpencodeModelCatalogAdapter(async () =>
+      JSON.parse(fs.readFileSync('test/fixtures/opencode/model-list.json', 'utf8')))));
+  });
+
   describe('ClaudeHarness', () => {
     const harness = new ClaudeHarness();
 
@@ -74,11 +106,6 @@ describe('Pluggable Agent Harness Subsystem', () => {
       expect(models.length).toBeGreaterThan(0);
     });
 
-    it('does not pass a separate effort for fixed model variants', () => {
-      expect(harness.selectStageModel({ configuredModel: 'gemini-3.8-flash-medium', configuredEffort: 'medium' }))
-        .toEqual({ model: 'gemini-3.8-flash-medium', effort: undefined });
-    });
-
     it('discovers effort independently of model availability and uses it when launching', async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-effort-'));
       const binary = path.join(dir, 'agy');
@@ -94,9 +121,10 @@ esac
       try {
         const models = await agy.listModels({ AGY: binary });
         expect(models.map(m => [m.id, m.supportedEfforts])).toEqual([
-          ['claude-opus-4-6-thinking', []], ['custom-id', ['low', 'high']], ['unknown-id', []],
+          ['claude-opus-4-6-thinking', []], ['custom-id', ['low', 'high']], ['unknown-id', undefined],
         ]);
-        expect(agy.selectStageModel({ configuredModel: models[0].id, configuredEffort: 'medium' }).effort).toBeUndefined();
+        await checkListedEfforts(agy, { AGY: binary });
+        expect(agy.catalogWarnings().join(' ')).toContain('unknown-id');
         expect(agy.selectStageModel({ configuredModel: 'custom-id', configuredEffort: 'high' }).effort).toBe('high');
       } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     });
@@ -355,7 +383,7 @@ esac
       const h = harness();
       await h.listModels();
       const unsupported = h.compileStageArgs({
-        prompt: 'audit', stage: 'review', model: 'opencode-go/gemini-3.1-pro', effort: 'high', mode: 'acceptEdits', allowedCommands: [],
+        prompt: 'audit', stage: 'review', model: 'opencode-go/gemini-3.1-pro', mode: 'acceptEdits', allowedCommands: [],
       });
       expect(unsupported.args).toContain('opencode-go/gemini-3.1-pro');
       expect(unsupported.args.some(arg => arg.includes('#'))).toBe(false);

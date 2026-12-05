@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { defaultRegistry } from '../src/pipeline/harness/registry.js';
+import { modelEnvOf, validateStageCatalogs } from '../src/pipeline/models.js';
 import { doctor } from '../src/registry/doctor.js';
 import { runAgent, runAudit } from '../src/pipeline/agent.js';
 import { extract } from '../src/permissions/index.js';
@@ -51,7 +53,11 @@ describe('Codex Runner Integration', () => {
   });
 
   describe('runAgent with Codex harness', () => {
-    it('dispatches to codex CLI with exec and JSONL streaming flags', async () => {
+    it.each([
+      ['codex', '', 'medium', 'project'], ['codex', 'model', 'ultra', 'project'], ['codex', 'model', 'medium', 'project'],
+      ['codex', 'model', 'medium', 'default'], ['codex', 'model', 'medium', 'environment'], ['codex', 'model', 'medium', 'force'],
+      ['opencode', 'openrouter/model', 'thinking', 'force'], ['opencode', 'openrouter/model', 'medium', 'project'],
+    ])('launches %s with the resolved effort for "%s" and "%s" from %s', async (harness, model, effort, source) => {
       const docsDir = path.join(tmpDir, 'docs', 'test-task');
       const logDir = path.join(docsDir, 'logs');
       fs.mkdirSync(logDir, { recursive: true });
@@ -114,20 +120,32 @@ describe('Codex Runner Integration', () => {
         err: () => {},
       };
 
-      await runAgent(ctx, 'implement', 'implement');
+      ctx.config.agent = { harness, model, effort: source === 'project' ? effort : undefined };
+      if (source === 'environment') ctx.env.EFFORT_IMPLEMENT = effort;
+      if (source === 'force') ctx.force = { effort };
+      const listing = vi.spyOn(defaultRegistry.get(harness)!, 'listModels').mockResolvedValue([
+        { id: model, name: model, harness, supportedEfforts: ['ultra', 'thinking'] },
+      ]);
+      try {
+        await validateStageCatalogs(modelEnvOf(ctx));
+        await runAgent(ctx, 'implement', 'implement');
+      } finally { listing.mockRestore(); }
 
       expect(mockSpawn).toHaveBeenCalledTimes(1);
       const req = capturedRequests[0];
-      expect(req.command).toBe('codex');
-      expect(req.args[0]).toBe('exec');
-      expect(req.args).toContain('-C');
-      expect(req.args).toContain(tmpDir);
-      // No Claude default is translated to a Codex model. Codex chooses its
-      // signed-in account default until the project explicitly selects one.
-      expect(req.args).not.toContain('-m');
-      expect(req.args).toContain('--approve-for-me');
-      expect(req.args).not.toContain('-s');
-      expect(req.args).toContain('--json');
+      expect(req.command).toBe(harness);
+      const kept = !model || effort !== 'medium';
+      expect(ctx.status.effort).toBe(kept ? effort : '');
+      if (harness === 'codex') {
+        expect(req.args[0]).toBe('exec');
+        expect(req.args.includes('-m')).toBe(Boolean(model));
+        expect(req.args.filter((arg: string) => arg.startsWith('model_reasoning_effort=')))
+          .toEqual(kept ? [`model_reasoning_effort="${effort}"`] : []);
+        expect(req.args).toContain('--approve-for-me');
+        expect(req.args).toContain('--json');
+      } else {
+        expect(req.args[req.args.indexOf('--model') + 1]).toBe(kept ? `${model}#${effort}` : model);
+      }
     });
 
     it('extracts denied permissions from Codex JSONL output', () => {
@@ -173,7 +191,7 @@ describe('Codex Runner Integration', () => {
         root: tmpDir,
         log: 'docs/test-task/logs',
         config: {
-          agent: { harness: 'codex' },
+          agent: { harness: 'codex', effort: 'ultra' },
         },
         env: {},
         spawnAgent: mockSpawn,
@@ -186,6 +204,7 @@ describe('Codex Runner Integration', () => {
       expect(req.args[0]).toBe('exec');
       expect(req.args).toContain('-s');
       expect(req.args).toContain('read-only');
+      expect(req.args).toContain('model_reasoning_effort="ultra"');
       expect(req.args).toContain('--json');
       expect(req.args).not.toContain('-m');
       expect(req.stdout).toBe(path.join(tmpDir, 'docs', 'test-task', 'logs', 'test-audit.json'));

@@ -101,8 +101,8 @@ export function opencodeModelsFromPayload(payload: unknown): HarnessModel[] {
       harness: 'opencode',
       providerId: item.providerID,
       providerName: item.providerName || item.providerID,
-      supportedEfforts: efforts,
-      supportsEffort: efforts.length > 0,
+      supportedEfforts: item.variants ? efforts : undefined,
+      supportsEffort: item.variants ? efforts.length > 0 : undefined,
       defaultEffort: efforts[0],
       description: item.family || (item.capabilities?.tools ? 'Tool-capable OpenCode model' : undefined),
     });

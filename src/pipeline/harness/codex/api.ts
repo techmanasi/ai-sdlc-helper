@@ -19,10 +19,10 @@ export async function queryOpenAiApiModels(
 
   const baseUrl = env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
 
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
 
+  try {
     const res = await fetchFn(`${baseUrl}/models`, {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -30,10 +30,9 @@ export async function queryOpenAiApiModels(
       },
       signal: controller.signal,
     });
-    clearTimeout(timeout);
 
     if (!res.ok) {
-      return null;
+      throw new Error(`HTTP ${res.status}`);
     }
 
     const body = (await res.json()) as { data?: Array<{ id: string }> };
@@ -55,10 +54,9 @@ export async function queryOpenAiApiModels(
       id,
       name: `OpenAI ${id}`,
       harness: 'codex',
-      supportsEffort: /^o[134]/i.test(id),
       defaultEffort: /^o[134]/i.test(id) ? 'medium' : undefined,
     }));
-  } catch {
-    return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
