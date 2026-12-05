@@ -156,6 +156,57 @@ describe('model and provider resolution', () => {
     });
   });
 
+  const variants: HarnessModel[] = [
+    { id: 'nvidia/thinker', name: 'Thinker', harness: 'opencode', supportsEffort: true, supportedEfforts: ['thinking'], providerId: 'nvidia' },
+  ];
+
+  test('an effort that is only carried along is dropped for a model without it, and the run says so', async () => {
+    await withFake(variants, async () => {
+      // The run picked the model; 'high' was chosen for the project's model.
+      const modelEnv: ModelEnv = { ...catalogEnv('some/other'), env: { ...catalogEnv('x').env, MODEL_SPEC: 'nvidia/thinker' } };
+      const said: string[] = [];
+      await validateStageCatalogs(modelEnv, undefined, l => said.push(l));
+      expect(said).toContain("stage spec: nvidia/thinker has no effort 'high'; it runs with the model's own default");
+    });
+  });
+
+  test('an effort chosen for that model is still refused, and a run from an earlier stage says why it is named', async () => {
+    await withFake(variants, async () => {
+      const modelEnv: ModelEnv = { ...catalogEnv('nvidia/thinker'), env: { ...catalogEnv('x').env, EFFORT_SPEC: 'low' } };
+      const failure = await validateStageCatalogs(modelEnv).catch((e: Error) => e.message);
+      expect(failure).toBe("ERROR: model 'nvidia/thinker' (stage spec) does not support effort 'low' (supported: thinking)");
+    });
+  });
+
+  test("a model's own effort name is accepted for a harness with its own ids, and not for claude", async () => {
+    await withFake(variants, async () => {
+      const modelEnv = catalogEnv('nvidia/thinker', 'thinking');
+      await validateStageCatalogs(modelEnv);
+      expect(stageModels(modelEnv).spec).toEqual({ model: 'nvidia/thinker', effort: 'thinking' });
+    });
+    expect(errorOf(() => stageModel('plan', menv({ EFFORT_PLAN: 'thinking' })))).toBe("ERROR: invalid effort 'thinking' for stage plan (use low, medium, high, xhigh or max)");
+  });
+
+  test("a later stage's refusal names the stage the run starts from", async () => {
+    await withFake(variants, async () => {
+      const modelEnv: ModelEnv = { ...menv({ EFFORT_REVIEW: 'low' }), project: st => st === 'review' ? { harness: 'catalog-fake' as HarnessName, model: 'nvidia/thinker' } : { harness: 'claude' } };
+      const failure = await validateStageCatalogs(modelEnv, 'implement').catch((e: Error) => e.message);
+      expect(failure).toContain("(stage review) does not support effort 'low' (supported: thinking) [a run from implement checks the later stages too]");
+    });
+  });
+
+  test('a list that stands in for a failed discovery refuses no model, and the run warns with the reason', async () => {
+    const modelEnv: ModelEnv = {
+      ...menv({ PATH: '', AGY: '/missing/agy' }),
+      project: st => st === 'implement' ? { harness: 'agy', model: 'gemini-4-hydrogen-medium' } : { harness: 'claude' },
+    };
+    defaultRegistry.get('agy')!.invalidateModels?.();
+    const said: string[] = [];
+    await validateStageCatalogs(modelEnv, 'implement', l => said.push(l));
+    expect(said.join('\n')).toMatch(/^WARNING: could not list the models of Google Antigravity CLI \('agy models' .*\): its models are not checked$/);
+    defaultRegistry.get('agy')!.invalidateModels?.();
+  });
+
   test('catalog validation refuses a display name two providers share and names their routed ids', async () => {
     const shared: HarnessModel[] = [
       { id: 'opencode/kimi-k3', displayName: 'kimi-k3', name: 'Kimi K3', harness: 'opencode', supportsEffort: false, providerId: 'opencode' },
