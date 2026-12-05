@@ -347,6 +347,23 @@ describe('local branch', () => {
     expect(read(repo, 'app.txt')).toBe('both\ntwo\nthree\n');
     expect(remoteTip('sdlc/foo')).toBe(sh(repo, 'rev-parse', 'HEAD'));
   });
+  it('L: pull --rebase and conflict resolution succeed with GIT_EDITOR and GIT_SEQUENCE_EDITOR set to false', async () => {
+    setup('pushed');
+    const env = { ...ctx.env, GIT_EDITOR: 'false', GIT_SEQUENCE_EDITOR: 'false' };
+    ctx.env = env;
+    ctx.git = new Git(repo, env);
+    onGithub('sdlc/foo', 'app.txt', 'ONE\ntwo\nthree\n');
+    localCommit('app.txt', 'uno\ntwo\nthree\n');
+    agent.run = c => {
+      write(repo, 'app.txt', 'both\ntwo\nthree\n');
+      write(repo, `${(c as Ctx).log}/resolve-conflicts-report.md`, 'FILE: app.txt :: combined\nVERDICT: SAFE\n');
+    };
+    await sync();
+    expect(read(repo, 'app.txt')).toBe('both\ntwo\nthree\n');
+    expect(remoteTip('sdlc/foo')).toBe(sh(repo, 'rev-parse', 'HEAD'));
+    expect(env.GIT_EDITOR).toBe('false');
+    expect(env.GIT_SEQUENCE_EDITOR).toBe('false');
+  });
   it('L: an unresolved rebase stops and puts the branch back', async () => {
     setup('pushed');
     onGithub('sdlc/foo', 'app.txt', 'ONE\ntwo\nthree\n');

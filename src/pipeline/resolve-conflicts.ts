@@ -305,7 +305,7 @@ async function resolveConflictsOnCleanTree(o: ResolveOptions): Promise<ResolveOu
     // A rebase that stops on a conflict "fails"; resolveRebaseStops works through each stop.
     o.onStep?.('rebase-onto-base');
     let started = '';
-    try { git.run('-c', 'core.editor=true', 'rebase', upstream); } catch (e) { started = (e as Error).message; }
+    try { git.run('rebase', upstream); } catch (e) { started = (e as Error).message; }
     const r = await resolveRebaseStops({ git, upstream, oldBase, docDirs, resolveCode: o.resolveCode, onStep: o.onStep, resolved, out });
     if (r.kind === 'stopped') return stopped(r.reason, r.offer, r.conflict);
     codeResolved = r.codeResolved;
@@ -374,7 +374,7 @@ export async function resolveRebaseStops(o: RebaseStopsOptions): Promise<RebaseS
     const moved = () => !inRebase(git) || sha(git, 'REBASE_HEAD') !== commit.sha;
     // --continue; a commit the resolution made empty (its change is already in the base) is skipped.
     const advance = (): boolean => {
-      git.tryRun('-c', 'core.editor=true', 'rebase', '--continue');
+      git.tryRun('rebase', '--continue');
       if (moved()) return true;
       if (conflicted(git).length) return false;
       git.tryRun('rebase', '--skip');
