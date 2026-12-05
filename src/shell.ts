@@ -56,6 +56,27 @@ export function which(name: string, host: Host = {}): string | null {
 /** Whether program <name> is on PATH (what `command -v <name>` answered before). */
 export const onPath = (name: string, host: Host = {}): boolean => which(name, host) !== null;
 
+const gitByPath = new Map<string, string>();
+
+/**
+ * The full path of `git` resolved once per `PATH` (and `PATHEXT` on Windows), so repeated git spawns skip PATH
+ * lookups while still following `PATH` changes (such as test stand-ins). Returns `'git'` when not found on `PATH`.
+ */
+export function resolveGit(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  const pathVal = envValue(env, 'PATH', platform) ?? '';
+  const key = platform === 'win32'
+    ? `${platform}\0${pathVal}\0${envValue(env, 'PATHEXT', platform) ?? ''}`
+    : `${platform}\0${pathVal}`;
+  const cached = gitByPath.get(key);
+  if (cached !== undefined) return cached;
+  const found = which('git', { env, platform });
+  if (found) {
+    if (gitByPath.size >= 256) gitByPath.clear();
+    gitByPath.set(key, found);
+  }
+  return found ?? 'git';
+}
+
 /**
  * A POSIX shell on Windows: <kind>.exe of the Git for Windows that holds git (its bin/ or usr/bin/ folder), else
  * <kind> on PATH; null when there is none. Git's own shell comes first because PATH may hold WSL's bash.exe, which runs

@@ -27,6 +27,7 @@ export {
 export { main, type Io } from './cli/main.js';
 export { configDir } from './configDir.js';
 export { TRACE_FILE, startTrace, stopTrace, trace, traceSettings, type TraceLine, type TraceSettings } from './trace.js';
+export { resolveGit } from './shell.js';
 export {
   readRegistry, writeRegistry, registryFile, projectDir, gitRoot, findContaining, RegistryError, readEditorSetting, writeEditorSetting,
   type ProjectEntry, type ProjectOverrides,
