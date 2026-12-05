@@ -8,7 +8,7 @@ import { suiteFiles } from '../runners/files.js';
 import { testRunDefaults } from '../config/settings.js';
 import { spawnShell } from '../shell.js';
 import { norm, type RunResult } from '../runners/types.js';
-import { at, tick, type Ctx } from './context.js';
+import { at, setAside, tick, writeRunFile, type Ctx } from './context.js';
 import { keepError } from './errors.js';
 import { checkAllowedFailures, isRedTest, type FailedTest } from './allow-failures.js';
 import { readTestList, dropTests, conflictChanged, type TestListEntry } from './test-list.js';
@@ -36,8 +36,8 @@ const testRuns = (ctx: Ctx) => {
 
 /** Writes test output to tests.log and tests.json, reporting any flaky tests. */
 function recordResults(ctx: Ctx, r: RunAll, logFile: string): void {
-  fs.writeFileSync(logFile, resultText(r.results));
-  fs.writeFileSync(at(ctx, `${ctx.log}/tests.json`), `${JSON.stringify(r.merged)}\n`);
+  writeRunFile(ctx, logFile, resultText(r.results));
+  writeRunFile(ctx, at(ctx, `${ctx.log}/tests.json`), `${JSON.stringify(r.merged)}\n`);
   const flaky = r.merged.retried?.flaky || [];
   for (const f of flaky) ctx.out(`WARNING: flaky test failed, then passed on retry; not counted as a failure: ${f.file} :: ${f.name}`);
   if (flaky.length) {
@@ -309,7 +309,7 @@ function runTestList(ctx: Ctx, groups: Map<string, TestListEntry[]>, logFile: st
  * does it proceed to run the full suite for zero-trust verification (unless opts.onlyTargets is true).
  */
 export function testsPass(ctx: Ctx, opts: { targetFiles?: string[]; testList?: boolean; full?: boolean; onlyTargets?: boolean; noAllowFailures?: boolean; root?: string } = {}): boolean {
-  if (opts.noAllowFailures) fs.rmSync(at(ctx, `${ctx.log}/tests.json`), { force: true });
+  if (opts.noAllowFailures) setAside(ctx, [`${ctx.log}/tests.json`]);
   const runRoot = opts.root || ctx.root;
   const logFile = at(ctx, `${ctx.log}/tests.log`);
   // The red gate (noAllowFailures) wants the new tests to fail: an allow entry must not turn their failure into a pass.
@@ -332,7 +332,7 @@ export function testsPass(ctx: Ctx, opts: { targetFiles?: string[]; testList?: b
 
   if (targets.length > 0) {
     const fast = runSuites(ctx.config, { root: runRoot, ...testRuns(ctx), files: targets, env: ctx.env });
-    if ('error' in fast) { keepError(ctx, 'unit tests', fast.error); fs.writeFileSync(logFile, `ERROR: ${fast.error}\n`); return false; }
+    if ('error' in fast) { keepError(ctx, 'unit tests', fast.error); writeRunFile(ctx, logFile, `ERROR: ${fast.error}\n`); return false; }
     const allFiles = ctx.config.suites.flatMap(s => suiteFiles(runRoot, s));
     const final = scoped || opts.onlyTargets || (allFiles.length > 0 && allFiles.every(f => targets.includes(f)));
     if (!fast.merged.ok || final) {
@@ -350,7 +350,7 @@ export function testsPass(ctx: Ctx, opts: { targetFiles?: string[]; testList?: b
     return true;
   }
   const r = runSuites(ctx.config, { root: runRoot, ...testRuns(ctx), env: ctx.env });
-  if ('error' in r) { keepError(ctx, 'unit tests', r.error); fs.writeFileSync(logFile, `ERROR: ${r.error}\n`); return false; }
+  if ('error' in r) { keepError(ctx, 'unit tests', r.error); writeRunFile(ctx, logFile, `ERROR: ${r.error}\n`); return false; }
   recordResults(ctx, r, logFile);
   const passed = passes(r.merged);
   if (!passed) keepError(ctx, 'unit tests', resultText(r.results));
@@ -385,6 +385,7 @@ function passesWithAllowed(ctx: Ctx, merged: RunResult, protectedTest = (file: s
 /** Runs <cmd> with bash from the root (a POSIX shell or cmd.exe on Windows), its output in <logFile>; resolves its exit code. */
 export function runToLog(ctx: Ctx, cmd: string, logFile: string): Promise<number> {
   return new Promise(resolve => {
+    setAside(ctx, [logFile]);
     const fd = fs.openSync(logFile, 'w');
     let done = false;
     const finish = (code: number) => { if (!done) { done = true; fs.closeSync(fd); resolve(code); } };
@@ -405,7 +406,7 @@ export async function integrationPass(ctx: Ctx): Promise<boolean> {
   if (ctx.env.CI && (ctx.env.SDLC_INTEGRATION_CI || integration.ci || 'skip') !== 'run') {
     const warning = 'WARNING: integration tests skipped in CI; set SDLC_INTEGRATION_CI=run (or integration.ci "run") once CI can run them.';
     ctx.out(warning);
-    fs.writeFileSync(logFile, `${warning}\n`);
+    writeRunFile(ctx, logFile, `${warning}\n`);
     return true;
   }
   return (await runToLog(ctx, integration.cmd, logFile)) === 0;
@@ -450,9 +451,12 @@ function writeResults(ctx: Ctx, root: string, out: string, files?: string[]): vo
     const opts: any = { root, maxWorkers: testRuns(ctx).maxWorkers, env: ctx.env };
     if (files && files.length > 0) opts.files = files;
     const r = runSuites(ctx.config, opts);
-    if ('error' in r) keepError(ctx, 'test results', r.error);
-    else fs.writeFileSync(out, `${JSON.stringify(r.merged)}\n`);
-  } catch (e) { keepError(ctx, 'test results', String(e)); }
+    if ('error' in r) throw new Error(r.error);
+    writeRunFile(ctx, out, `${JSON.stringify(r.merged)}\n`);
+  } catch (e) {
+    keepError(ctx, 'test results', String(e));
+    ctx.out(`WARNING: could not record test results in ${out}: ${String(e)}`);
+  }
 }
 
 /** The test results of the working tree, in <outRel>. */

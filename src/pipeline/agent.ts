@@ -5,7 +5,7 @@ import { extract, modeFor, rulesFor } from '../permissions/index.js';
 import { toolNotes } from '../config/toolNotes.js';
 import { agentFor, harnessFor, testDir, testFramework } from '../config/settings.js';
 import { withOwnCli } from './launcher.js';
-import { at, stamp, stop, stopIfAborted, tick, type AgentStage, type Ctx, type From } from './context.js';
+import { at, setAside, stamp, stop, stopIfAborted, tick, type AgentStage, type Ctx, type From } from './context.js';
 import { HANDOFF_STAGES, consumeHandoff } from './handoff.js';
 import { modelEnvOf, modelFlags, providerEnv, stageModel } from './models.js';
 import { ciFailureInput, existingRedTestsInput, manualInput, mergeFailureInput, prCommentsInput, renderPrompt } from './prompts.js';
@@ -376,6 +376,7 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
   let rc: number;
   const timeoutMs = takeRetryTimeout(ctx, stage);
   for (;;) {
+    setAside(ctx, [`${base}.json`, `${base}.err`, `${base}.log`]);
     rc = await ctx.spawnAgent({
       ...(timeoutMs ? { timeoutMs } : {}),
       command: invocation.command,
@@ -495,6 +496,7 @@ export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
   const inv = harness.compileAuditArgs({ prompt: 'Reply with the single word OK. Do not read or change any file.', model: selection.model, effort: selection.effort, cwd: ctx.root });
   const started = Date.now();
   ctx.out(`   checking that ${harness.id}${selection.model ? ` · ${selection.model}` : ''} can run before the stage starts`);
+  setAside(ctx, [`${base}.json`, `${base}.err`]);
   const rc = await ctx.spawnAgent({
     timeoutMs: 120_000,
     command: inv.command, args: inv.args, cwd: ctx.root,
@@ -573,6 +575,7 @@ export async function runAudit(
     effort: selection.effort,
     cwd: ctx.root,
   });
+  setAside(ctx, [rawFile, errFile, logFile]);
   const rc = await ctx.spawnAgent({
     command: inv.command,
     args: inv.args,
