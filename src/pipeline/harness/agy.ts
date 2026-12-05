@@ -5,6 +5,9 @@ import { which } from '../../shell.js';
 import type { AgentHarness, HarnessDetection, HarnessInvocation, HarnessModel, HarnessResult, StageCompileOptions } from './types.js';
 
 const MODEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+// A stand-in list is asked for again soon: one failed discovery must not decide for a day.
+const FALLBACK_TTL_MS = 10 * 1000;
+const LIST_TIMEOUT_MS = 20_000;
 
 const run = promisify(execFile);
 const fixedVariant = (model: string) => /-(low|medium|high|xhigh|max)$/i.test(model);
@@ -30,6 +33,12 @@ export class AgyHarness implements AgentHarness {
   /** Gemini ids go to the CLI as they are: no provider indirection. */
   readonly ownsModelIds = true;
   private modelCache: { models: HarnessModel[]; expiresAt: number } | null = null;
+  private problem: string | null = null;
+
+  catalogProblem(): string | null { return this.problem; }
+
+  /** A model of the last list, without asking the CLI. */
+  cachedModel(model: string): HarnessModel | undefined { return this.modelCache?.models.find(entry => entry.id === model); }
 
   supportsSeparateEffort(model: string): boolean {
     const info = this.modelCache?.models.find(entry => entry.id === model);
@@ -61,9 +70,17 @@ export class AgyHarness implements AgentHarness {
     if (this.modelCache && this.modelCache.expiresAt > Date.now()) return this.modelCache.models;
     const env = _env;
     const binary = env.AGY || which(this.defaultBinary, { env });
-    if (!binary) { this.modelCache = { models: fallback, expiresAt: Date.now() + MODEL_CACHE_TTL_MS }; return fallback; }
-    const result = spawnSync(binary, ['models'], { env, encoding: 'utf8', timeout: 5000, maxBuffer: 1024 * 1024 });
-    if (result.status !== 0) { this.modelCache = { models: fallback, expiresAt: Date.now() + MODEL_CACHE_TTL_MS }; return fallback; }
+    const standIn = (why: string): HarnessModel[] => {
+      this.problem = why;
+      this.modelCache = { models: fallback, expiresAt: Date.now() + FALLBACK_TTL_MS };
+      return fallback;
+    };
+    if (!binary) return standIn('agy was not found on PATH');
+    const result = spawnSync(binary, ['models'], { env, encoding: 'utf8', timeout: LIST_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
+    if (result.status !== 0) {
+      const said = result.error ? result.error.message : (result.stderr || '').trim().split('\n').pop() || '';
+      return standIn(`'agy models' ${result.status === null ? 'did not finish' : `exited ${result.status}`}${said ? `: ${said.slice(0, 300)}` : ''}`);
+    }
     const models: HarnessModel[] = [];
     for (const line of result.stdout.split(/\r?\n/)) {
       const [id, ...label] = line.trim().split(/\t+/);
@@ -74,9 +91,10 @@ export class AgyHarness implements AgentHarness {
       model.supportedEfforts = await effortLevels(binary, model.id, env);
       model.supportsEffort = model.supportedEfforts.length > 0;
     }));
-    const out = models.length ? models : fallback;
-    this.modelCache = { models: out, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
-    return out;
+    if (!models.length) return standIn("'agy models' listed no model");
+    this.problem = null;
+    this.modelCache = { models, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
+    return models;
   }
 
   compileStageArgs(opts: StageCompileOptions): HarnessInvocation {

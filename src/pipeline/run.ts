@@ -116,7 +116,11 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
   try {
     ctx = await setup(opts, from, env, out, err);
     // Resolved model and effort of every stage, for the status file (and a bad value fails here, before any agent).
-    await validateStageCatalogs(modelEnvOf(ctx), from);
+    const run = ctx;
+    await validateStageCatalogs(modelEnvOf(run), from, line => {
+      run.out(line);
+      if (line.startsWith('WARNING')) keepError(run, 'list models', line);
+    });
     ctx.status.models = stageModels(modelEnvOf(ctx), from);
     // The agent each stage runs with and the model it is handed, so the board can name them before the stage runs.
     for (const [stage, m] of Object.entries(ctx.status.models)) {

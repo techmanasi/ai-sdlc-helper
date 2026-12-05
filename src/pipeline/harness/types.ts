@@ -166,6 +166,11 @@ export interface AgentHarness {
     configuredModel?: string;
     configuredEffort?: string;
   }): { model: string; effort?: string };
+  /**
+   * Why the last model list is not the CLI's own (discovery failed and a built-in list stands in); null or absent when
+   * it is. A model is not refused on the word of a stand-in list.
+   */
+  catalogProblem?(): string | null;
 }
 
 /** Metadata for pluggable external harnesses loaded as extensions. */
