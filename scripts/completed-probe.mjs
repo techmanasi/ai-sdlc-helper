@@ -49,7 +49,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const GIT_ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const git = (cwd, ...a) => { const r = spawnSync('git', a, { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } }); if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.stderr}`); };
 
-// The fake gh: logs each call's start and end, waits GH_MS, answers `pr view <url|branch>` and `pr list` from prs.json.
+// The fake gh: logs each call's start and end, waits GH_MS, answers `pr view <url|branch>` and the list query
+// (`api graphql`, pages of `first` pull requests, newest first) from prs.json.
 const FAKE_GH = `#!/usr/bin/env node
 const fs = require('fs'); const path = require('path');
 const dir = process.env.FAKE_GH_DIR; const a = process.argv.slice(2);
@@ -66,7 +67,16 @@ setTimeout(() => {
     const p = prs.find(x => x.url === a[2] || x.branch === a[2]);
     if (p) process.stdout.write(JSON.stringify(full(p)) + '\\n');
     else { process.stderr.write('no pull requests found for branch "' + a[2] + '"\\n'); code = 1; }
-  } else if (a[0] === 'pr' && a[1] === 'list') process.stdout.write(JSON.stringify(prs.map(full)) + '\\n');
+  } else if (a[0] === 'api' && a[1] === 'graphql') {
+    // The list as GitHub's GraphQL gives it: the code reads each node the way \`gh pr view\` prints it.
+    const value = name => { const v = a.find(x => x.startsWith(name + '=')); return v ? v.slice(name.length + 1) : ''; };
+    const size = Number(value('first')) || 100;
+    const from = Number(value('after')) || 0;
+    const all = prs.slice().sort((x, y) => y.number - x.number);
+    const node = p => { const f = full(p); const { statusCheckRollup, headRefName, ...rest } = f; return { ...rest, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: statusCheckRollup.map(c => ({ __typename: 'CheckRun', ...c })) } } } }] } }; };
+    const next = from + size < all.length;
+    process.stdout.write(JSON.stringify({ data: { repository: { url: 'https://github.com/o/shop', pullRequests: { pageInfo: { hasNextPage: next, endCursor: next ? String(from + size) : null }, nodes: all.slice(from, from + size).map(node) } } } }) + '\\n');
+  }
   else { process.stderr.write('fake gh: unknown command ' + a.join(' ') + '\\n'); code = 1; }
   log('end ' + id);
   process.exit(code);
@@ -183,7 +193,8 @@ async function startChild(dir, extraEnv = {}, tag = '', serve = null) {
 
 const get = (s, p) => new Promise((res, rej) => {
   const t0 = performance.now();
-  http.get({ host: '127.0.0.1', port: s.port, path: p, headers: { 'x-sdlc-token': s.token } }, r => {
+  // A connection of its own: one kept from before can be closed by the server just as it is used again.
+  http.get({ agent: false, host: '127.0.0.1', port: s.port, path: p, headers: { 'x-sdlc-token': s.token } }, r => {
     let body = '';
     r.on('data', c => { body += c; });
     r.on('end', () => res({ status: r.statusCode || 0, ms: performance.now() - t0, body }));
@@ -192,6 +203,10 @@ const get = (s, p) => new Promise((res, rej) => {
 
 /** One timed load: the client's time, gh calls started while it was open, and the total it set off. */
 async function load(s) {
+  return checked(await timedLoad(s));
+}
+
+async function timedLoad(s) {
   const before = calls(s.dir);
   let first = null;
   if (ROWS_FIRST) {
@@ -214,6 +229,13 @@ async function load(s) {
   if (r.status !== 200) throw new Error(`completed answered ${r.status}: ${r.body.slice(0, 300)}`);
   const body = JSON.parse(r.body);
   return { ms: r.ms, during, total, rows: body.completed.length, body };
+}
+
+/** A load whose PR checks failed measures the failure, not the list: the fake gh and the code have drifted apart. */
+function checked(r) {
+  const failed = r.body.prErrors || [];
+  if (failed.length && (process.env.FAKE_GH_MODE || 'ok') === 'ok') throw new Error(`${failed.length} of ${r.rows} PR checks failed, so these figures mean nothing: ${failed[0].message.slice(0, 300)}`);
+  return r;
 }
 
 /** The server's own "completed" trace events (phase spans), when the build writes them. */
