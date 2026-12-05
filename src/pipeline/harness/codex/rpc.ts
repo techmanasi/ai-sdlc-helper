@@ -30,7 +30,7 @@ export async function queryCodexAppServerModels(
   const env = opts.env || process.env;
   const bin = opts.binaryPath || which('codex', { env }) || 'codex';
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let proc: ReturnType<typeof spawn> | null = null;
     let timer: NodeJS.Timeout | null = null;
     let settled = false;
@@ -61,11 +61,12 @@ export async function queryCodexAppServerModels(
       }
     };
 
-    const finish = (result: HarnessModel[] | null) => {
+    const finish = (result: HarnessModel[] | null, error?: Error) => {
       if (settled) return;
       settled = true;
       cleanup();
-      resolve(result);
+      if (error) reject(error);
+      else resolve(result);
     };
 
     try {
@@ -73,17 +74,17 @@ export async function queryCodexAppServerModels(
         env,
         stdio: ['pipe', 'pipe', 'ignore'],
       });
-    } catch {
-      return finish(null);
+    } catch (e) {
+      return finish(null, e as Error);
     }
 
     timer = setTimeout(() => {
-      finish(null);
+      finish(null, new Error(`timed out after ${timeoutMs} ms`));
     }, timeoutMs);
 
-    proc.on('error', () => {
-      finish(null);
-    });
+    proc.on('error', error => finish(null, error));
+    proc.on('close', code => finish(null, new Error(`exited ${code} before returning models`)));
+    proc.stdin?.on('error', error => finish(null, error));
 
     proc.stdout?.on('data', (chunk: Buffer | string) => {
       buffer += chunk.toString();
@@ -94,6 +95,7 @@ export async function queryCodexAppServerModels(
         if (!line.trim()) continue;
         try {
           const msg = JSON.parse(line);
+          if (msg.error && (msg.id === 1 || msg.id === 2)) return finish(null, new Error(msg.error.message || 'RPC error'));
           if (msg.id === 1) {
             // Handshake initialized; request model list
             proc?.stdin?.write(
@@ -105,9 +107,6 @@ export async function queryCodexAppServerModels(
               }) + '\n',
             );
           } else if (msg.id === 2) {
-            if (msg.error) {
-              return finish(null);
-            }
             const rawModels: CodexAppServerModel[] = Array.isArray(msg.result?.data)
               ? msg.result.data
               : [];
@@ -118,10 +117,10 @@ export async function queryCodexAppServerModels(
                 id: m.id || m.model,
                 name: m.displayName || m.id || m.model,
                 harness: 'codex',
-                supportsEffort: Array.isArray(m.supportedReasoningEfforts) && m.supportedReasoningEfforts.length > 0,
+                supportsEffort: m.supportedReasoningEfforts && m.supportedReasoningEfforts.length > 0,
                 supportedEfforts: Array.isArray(m.supportedReasoningEfforts)
                   ? m.supportedReasoningEfforts.map(e => e.reasoningEffort || e.effort || '').filter(Boolean)
-                  : [],
+                  : undefined,
                 defaultEffort: m.defaultReasoningEffort,
                 description: m.description,
               }));
@@ -144,8 +143,8 @@ export async function queryCodexAppServerModels(
           params: { clientInfo: { name: 'ai-sdlc-helper', version: '1.0' } },
         }) + '\n',
       );
-    } catch {
-      finish(null);
+    } catch (e) {
+      finish(null, e as Error);
     }
   });
 }

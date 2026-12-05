@@ -141,6 +141,7 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
       const msg = (e as Error).message;
       const line = e instanceof SetupError || /^ERROR/.test(msg) ? msg : `ERROR: ${msg}`;
       err(line);
+      if (ctx) keepError(ctx, 'pipeline', line);
       // What failed the run before its first stage is the diagnosis the hint needs: it is the last line of this run's output.
       reason = line;
     }

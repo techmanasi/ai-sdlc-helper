@@ -31,6 +31,13 @@ describe('editing sdlc.config.json', () => {
     expect(resolve(dir).config?.agent.harness).toBe('codex');
   });
 
+  test('saves an effort only another agent\u2019s models take, and refuses a misspelt one', () => {
+    const dir = project({ 'sdlc.config.json': config() });
+    expect(editSettings(dir, { agent: { harness: 'codex', effort: 'ultra' } }).ok).toBe(true);
+    expect(resolve(dir).config?.agent.effort).toBe('ultra');
+    expect(editSettings(dir, { agent: { effort: 'ultraa' } }).ok).toBe(false);
+  });
+
   test('a stage can be given an agent and set back to the default; an emptied map leaves no key behind', () => {
     const dir = project({ 'sdlc.config.json': config() });
     expect(editSettings(dir, { agent: { stages: { review: { harness: 'agy', model: 'gemini-3.8-pro' }, implement: { harness: 'codex', effort: 'high' } } } }).ok).toBe(true);
@@ -47,7 +54,7 @@ describe('editing sdlc.config.json', () => {
     expect(editSettings(dir, { agent: { stages: { review: { harness: 'gpt' } } } }).errors)
       .toEqual(['sdlc.config.json: agent.stages.review.harness: must be one of claude, agy, codex, opencode (got "gpt")']);
     expect(editSettings(dir, { agent: { effort: 'turbo' } }).errors)
-      .toEqual(['sdlc.config.json: agent.effort: must be one of low, medium, high, xhigh, max (got "turbo")']);
+      .toEqual(['sdlc.config.json: agent.effort: must be one of low, medium, high, xhigh, max, minimal, thinking, ultra (got "turbo")']);
     expect(editSettings(dir, { agent: { stages: { deploy: { model: 'opus' } } } }).errors)
       .toEqual([expect.stringContaining('agent.stages.deploy: unknown stage (one of spec, plan,')]);
     expect(editSettings(dir, { agentt: {} }).errors).toEqual(['sdlc.config.json: agentt: unknown setting']);
@@ -240,7 +247,7 @@ describe('--agent, --model and --effort on the command line', () => {
   const pipe = (...args: string[]) => run(['pipeline', 'no-such-item', '--cwd', tmp(), ...args]);
 
   test('a wrong value is refused before anything runs, and --flag=value works like --flag value', async () => {
-    expect((await pipe('--effort', 'turbo')).stderr).toContain('--effort must be one of low, medium, high, xhigh, max (got turbo)');
+    expect((await pipe('--effort', 'turbo')).stderr).toContain('--effort must be one of low, medium, high, xhigh, max, minimal, thinking, ultra (got turbo)');
     expect((await pipe('--effort=turbo')).stderr).toContain('(got turbo)');
     expect((await pipe('--agent=gpt')).stderr).toContain('--agent must be one of claude, agy, codex, opencode (got gpt)');
     expect((await pipe('--model')).stderr).toContain('--model needs a value');
@@ -253,7 +260,7 @@ describe('the run-wide agent, model and effort in the environment and on start',
     const dir = tmp();
     const env = (extra: NodeJS.ProcessEnv) => ({ ...process.env, ...extra });
     expect((await run(['pipeline', 'x', '--cwd', dir], env({ SDLC_FORCE_EFFORT: 'turbo' }))).stderr)
-      .toContain('SDLC_FORCE_EFFORT must be one of low, medium, high, xhigh, max (got turbo)');
+      .toContain('SDLC_FORCE_EFFORT must be one of low, medium, high, xhigh, max, minimal, thinking, ultra (got turbo)');
     expect((await run(['pipeline', 'x', '--cwd', dir], env({ SDLC_FORCE_AGENT: 'gpt' }))).stderr)
       .toContain('SDLC_FORCE_AGENT must be one of claude, agy, codex, opencode (got gpt)');
     expect((await run(['pipeline', 'x', '--cwd', dir, '--effort', 'high'], env({ SDLC_FORCE_EFFORT: 'turbo' }))).stderr)
@@ -280,7 +287,7 @@ describe('the run-wide agent, model and effort in the environment and on start',
   });
 
   test('start and restart take --agent, --model and --effort; other run commands refuse them; a bad value exits 2', async () => {
-    expect((await run(['start', 'a-b', '--effort', 'turbo'])).stderr).toContain('--effort must be one of low, medium, high, xhigh, max (got turbo)');
+    expect((await run(['start', 'a-b', '--effort', 'turbo'])).stderr).toContain('--effort must be one of low, medium, high, xhigh, max, minimal, thinking, ultra (got turbo)');
     expect((await run(['start', 'a-b', '--agent=gpt'])).stderr).toContain('--agent must be one of claude, agy, codex, opencode (got gpt)');
     const r = await run(['stop', 'a-b', '--model', 'opus']);
     expect([r.status, r.stderr]).toEqual([2, expect.stringContaining('go with start and restart')]);
