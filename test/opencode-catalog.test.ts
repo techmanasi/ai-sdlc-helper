@@ -33,6 +33,15 @@ describe('OpencodeModelCatalogAdapter', () => {
     expect(models.find(model => model.providerId === 'ollama')).toMatchObject({ providerName: 'ollama', displayName: 'qwen3-coder' });
   });
 
+  it("keeps the provider in front of a model namespaced by the provider's own name, and finds it by that name", async () => {
+    const adapter = new OpencodeModelCatalogAdapter(async () => ({ data: [{ providerID: 'nvidia', modelID: 'nvidia/nemotron-x', variants: [{ id: 'none' }, { id: 'thinking' }] }] }));
+    const [model] = await adapter.listModels();
+    expect(model).toMatchObject({ id: 'nvidia/nvidia/nemotron-x', displayName: 'nvidia/nemotron-x', supportedEfforts: ['thinking'] });
+    // A setting saved with the namespaced name still resolves, and the CLI is given the routed id.
+    const harness = new OpencodeHarness(adapter);
+    expect(harness.compileStageArgs({ prompt: 'p', stage: 'implement', model: harness.selectStageModel({ configuredModel: 'nvidia/nemotron-x' }).model, effort: 'thinking', mode: 'acceptEdits', allowedCommands: [] }).args).toContain('nvidia/nvidia/nemotron-x#thinking');
+  });
+
   it('caches a live result and reports its source', async () => {
     const listFn = vi.fn(async () => fixture());
     const adapter = new OpencodeModelCatalogAdapter(listFn);
