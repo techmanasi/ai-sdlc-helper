@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from '../trace.js';
+import { execFileAsync, spawnSync } from '../trace.js';
 import { commitRunDoc } from '../pipeline/pr-link.js';
 import { keepError } from '../pipeline/errors.js';
 import { isRunning, readRecord } from './records.js';
@@ -134,29 +134,58 @@ function refStamp(ctx: RunContext, branch: string): string {
 
 const shown = new Map<string, { stamp: string; text: string | null }>();
 
-/**
- * A run doc's text for the views: the run's worktree's copy first, else what the run's branch holds (origin's, else the local
- * branch's), else the main checkout's copy (a merged PR brought it there). Null when none has it.
- */
-export function readRunDoc(ctx: RunContext, slug: string, file: string): string | null {
+type RunDocLookup = { found: string | null } | { branch: string; rel: string; key: string; stamp: string; hit: { stamp: string; text: string | null } | undefined };
+
+function runDocLookup(ctx: RunContext, slug: string, file: string): RunDocLookup {
   const wt = runWorktree(ctx, slug);
   if (wt) {
-    try { return fs.readFileSync(path.join(wt, ctx.backlogDir, slug, file), 'utf8'); } catch { /* not in the worktree */ }
+    try { return { found: fs.readFileSync(path.join(wt, ctx.backlogDir, slug, file), 'utf8') }; } catch { /* not in the worktree */ }
   }
   const branch = liveBranch(ctx, slug);
   const rel = [ctx.backlogDir.split(path.sep).join('/'), slug, file].join('/');
   const key = `${ctx.root}\0${branch}\0${rel}`;
   const stamp = refStamp(ctx, branch);
-  let hit = shown.get(key);
-  if (!hit || hit.stamp !== stamp) {
+  return { branch, rel, key, stamp, hit: shown.get(key) };
+}
+
+function finishRunDoc(ctx: RunContext, slug: string, file: string, text: string | null): string | null {
+  if (text !== null) return text;
+  try { return fs.readFileSync(path.join(ctx.root, ctx.backlogDir, slug, file), 'utf8'); } catch { return null; }
+}
+
+/**
+ * A run doc's text for the views: the run's worktree's copy first, else what the run's branch holds (origin's, else the local
+ * branch's), else the main checkout's copy (a merged PR brought it there). Null when none has it.
+ */
+export function readRunDoc(ctx: RunContext, slug: string, file: string): string | null {
+  const q = runDocLookup(ctx, slug, file);
+  if ('found' in q) return q.found;
+  let hit = q.hit;
+  if (!hit || hit.stamp !== q.stamp) {
     let text: string | null = null;
-    for (const ref of [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`]) {
-      const r = spawnSync('git', ['-C', ctx.root, 'show', `${ref}:${rel}`], { encoding: 'utf8', env: ctx.env, maxBuffer: 64 * 1024 * 1024 });
+    for (const ref of [`refs/remotes/origin/${q.branch}`, `refs/heads/${q.branch}`]) {
+      const r = spawnSync('git', ['-C', ctx.root, 'show', `${ref}:${q.rel}`], { encoding: 'utf8', env: ctx.env, maxBuffer: 64 * 1024 * 1024 });
       if (r.status === 0) { text = String(r.stdout); break; }
     }
-    hit = { stamp, text };
-    shown.set(key, hit);
+    hit = { stamp: q.stamp, text };
+    shown.set(q.key, hit);
   }
-  if (hit.text !== null) return hit.text;
-  try { return fs.readFileSync(path.join(ctx.root, ctx.backlogDir, slug, file), 'utf8'); } catch { return null; }
+  return finishRunDoc(ctx, slug, file, hit.text);
+}
+
+/** Non-blocking version of readRunDoc for the web server: reads git refs asynchronously when not cached. */
+export async function readRunDocAsync(ctx: RunContext, slug: string, file: string): Promise<string | null> {
+  const q = runDocLookup(ctx, slug, file);
+  if ('found' in q) return q.found;
+  let hit = q.hit;
+  if (!hit || hit.stamp !== q.stamp) {
+    let text: string | null = null;
+    for (const ref of [`refs/remotes/origin/${q.branch}`, `refs/heads/${q.branch}`]) {
+      const r = await execFileAsync('git', ['-C', ctx.root, 'show', `${ref}:${q.rel}`], { env: ctx.env, maxBuffer: 64 * 1024 * 1024 });
+      if (r.code === 0) { text = r.stdout; break; }
+    }
+    hit = { stamp: q.stamp, text };
+    shown.set(q.key, hit);
+  }
+  return finishRunDoc(ctx, slug, file, hit.text);
 }

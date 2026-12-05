@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { onPath, runShell, shellArgv, which, windowsShell } from '../src/shell.js';
+import { onPath, resolveGit, runShell, shellArgv, which, windowsShell } from '../src/shell.js';
+import { execFileAsync, spawnSync } from '../src/trace.js';
 import { managerAvailable } from '../src/config/node.js';
 import { killTree } from '../src/runs/records.js';
 import { pipelineArgv } from '../src/runs/index.js';
@@ -106,5 +107,31 @@ describe('stopping and the pipeline command on Windows', () => {
     const argv = pipelineArgv('alpha', 'review', { AI_SDLC_HELPER_PIPELINE_CMD: 'my-pipeline --x', PATH: '' }, 'win32');
     expect(argv).toEqual(['cmd.exe', '/d', '/s', '/c', '"my-pipeline --x alpha --from review"']);
     expect(pipelineArgv('alpha', undefined, { AI_SDLC_HELPER_PIPELINE_CMD: 'p' }, 'linux')).toEqual(['sh', '-c', 'p "$@"', 'sh', 'alpha']);
+  });
+});
+
+describe('caching git path per PATH value', () => {
+  test('resolves git once per PATH value and follows PATH changes for stand-ins', async () => {
+    const a = tmp('git-cache-a-');
+    const b = tmp('git-cache-b-');
+    const binA = path.join(a, 'git');
+    const binB = path.join(b, 'git');
+    fs.writeFileSync(binA, '#!/bin/sh\necho from-a\n', { mode: 0o755 });
+    fs.writeFileSync(binB, '#!/bin/sh\necho from-b\n', { mode: 0o755 });
+
+    // First lookup caches the resolved path for PATH=a; removing the file proves the same PATH hits the cache.
+    expect(resolveGit({ PATH: a }, 'linux')).toBe(binA);
+    fs.rmSync(binA);
+    expect(resolveGit({ PATH: a }, 'linux')).toBe(binA);
+
+    // Changing PATH re-resolves to the new stand-in, and spawnSync / execFileAsync run it.
+    expect(resolveGit({ PATH: b }, 'linux')).toBe(binB);
+    expect(spawnSync('git', ['--version'], { encoding: 'utf8', env: { PATH: b } }).stdout.trim()).toBe('from-b');
+    expect((await execFileAsync('git', ['--version'], { env: { PATH: b } })).stdout.trim()).toBe('from-b');
+
+    // A stand-in on another PATH runs instead of the previous cached one.
+    const c = tmp('git-cache-c-');
+    fs.writeFileSync(path.join(c, 'git'), '#!/bin/sh\necho from-c\n', { mode: 0o755 });
+    expect((await execFileAsync('git', ['--version'], { env: { PATH: `${c}:${b}` } })).stdout.trim()).toBe('from-c');
   });
 });
