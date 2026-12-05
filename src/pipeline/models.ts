@@ -6,7 +6,7 @@ import path from 'node:path';
 import { has } from '../util.js';
 import { loadRegistry, resolvePath } from '../models/index.js';
 import { ALL_EFFORTS, EFFORT_LEVELS, agentFor } from '../config/settings.js';
-import { AgyHarness } from './harness/agy.js';
+import type { HarnessModel } from './harness/types.js';
 import { defaultRegistry, ownsModelIds } from './harness/registry.js';
 import { AGENT_STAGES, SetupError, type AgentStage, type Ctx, type From } from './context.js';
 
@@ -77,6 +77,7 @@ export interface Provider {
 }
 
 export interface ModelEnv {
+  resolved?: Map<AgentStage, StageModel>;
   /** The shell environment. */
   env: NodeJS.ProcessEnv;
   /** SDLC_PROVIDER* keys from .env (see envModels). */
@@ -132,18 +133,6 @@ const harnessMismatch = (spec: string, stage: string, harness: string, owner: st
   new SetupError(`ERROR: model '${spec}' belongs to the ${owner} harness; stage ${stage} runs on ${harness} (set agent.stages.${stage}.harness, or pick a ${harness} model)`);
 
 /**
- * The effort somebody chose for the model <stage> runs: the run's --effort, EFFORT_<STAGE>, SDLC_EFFORT, or the
- * project's setting unless the run picked another model than the project's. '' when the effort in use is only carried
- * along (a built-in default, or chosen for another model): a model without that effort then runs with its own default.
- */
-function chosenEffort(stage: AgentStage, menv: ModelEnv): string {
-  const up = stage.toUpperCase().replace(/-/g, '_');
-  const proj = menv.project ? menv.project(stage) : {};
-  const otherModel = menv.force?.model || menv.env[`MODEL_${up}`];
-  return menv.force?.effort || menv.env[`EFFORT_${up}`] || (!otherModel && proj.effort) || menv.env.SDLC_EFFORT || '';
-}
-
-/**
  * The model and effort of <stage>, and its provider. Highest first: the run's --model / --effort, MODEL_<STAGE> /
  * EFFORT_<STAGE>, the project's setting, SDLC_MODEL / SDLC_EFFORT, the stage default.
  *
@@ -153,27 +142,57 @@ function chosenEffort(stage: AgentStage, menv: ModelEnv): string {
  * provider to look up, so it fails with both harnesses and the stage named.
  */
 export function stageModel(stage: AgentStage, menv: ModelEnv): StageModel {
+  return menv.resolved?.get(stage) ?? resolveStageModel(stage, menv, stageSettings(stage, menv));
+}
+
+function stageSettings(stage: AgentStage, menv: ModelEnv) {
   const up = stage.toUpperCase().replace(/-/g, '_');
-  const def = STAGE_DEFAULTS[stage];
-  const proj = menv.project ? menv.project(stage) : {};
+  const proj = menv.project?.(stage) || {};
   const harness = defaultRegistry.get(proj.harness || 'claude') || defaultRegistry.get('claude')!;
-  const model = menv.force?.model || menv.env[`MODEL_${up}`] || proj.model || menv.env.SDLC_MODEL || def.model;
-  const effort = menv.force?.effort || menv.env[`EFFORT_${up}`] || proj.effort || menv.env.SDLC_EFFORT || def.effort;
-  const levels: readonly string[] = ownsModelIds(harness) ? ALL_EFFORTS : EFFORT_LEVELS;
-  if (!levels.includes(effort)) throw new SetupError(`ERROR: invalid effort '${effort}' for stage ${stage} (use ${levels.slice(0, -1).join(', ')} or ${levels[levels.length - 1]})`);
+  const configuredModel = menv.force?.model || menv.env[`MODEL_${up}`] || proj.model || menv.env.SDLC_MODEL;
+  // The built-in efforts are Claude's, like the built-in model names: another agent uses its own default.
+  const builtIn = ownsModelIds(harness) ? '' : STAGE_DEFAULTS[stage].effort;
+  const effort = menv.force?.effort || menv.env[`EFFORT_${up}`] || proj.effort || menv.env.SDLC_EFFORT || builtIn;
+  return { harness, configuredModel, effort };
+}
+
+function resolveStageModel(
+  stage: AgentStage, menv: ModelEnv, { harness, configuredModel, effort }: ReturnType<typeof stageSettings>,
+  listed?: HarnessModel[], warn?: (line: string) => void, from?: From,
+): StageModel {
+  const model = configuredModel || STAGE_DEFAULTS[stage].model;
   const owner = defaultRegistry.ownerOf(model);
   if (owner && owner !== harness.id) throw harnessMismatch(model, stage, harness.id, owner);
-  const cached = harness.catalog?.getCachedModel?.(model);
-  const fixedAgy = harness instanceof AgyHarness && !harness.supportsSeparateEffort(model);
-  const known = cached ?? (harness instanceof AgyHarness ? harness.cachedModel(model) : undefined);
-  const lacks = !chosenEffort(stage, menv) && !!known?.supportedEfforts?.length && !known.supportedEfforts.includes(effort);
-  if (ownsModelIds(harness)) return { model, effort: fixedAgy || cached?.supportsEffort === false || lacks ? '' : effort, provider: { active: false, model, endpoint: '', key: '', effortFlag: true } };
+  const own = ownsModelIds(harness);
+  let known: HarnessModel | undefined;
+  if (own && configuredModel) {
+    if (listed?.length) {
+      const byName = listed.filter(entry => entry.displayName === model);
+      known = listed.find(entry => entry.id === model) || (byName.length === 1 ? byName[0] : undefined);
+      if (!known) {
+        if (byName.length > 1) throw new SetupError(`ERROR: model '${model}' (stage ${stage}) is offered by several ${harness.name} providers: name the provider-routed id (${byName.slice(0, 20).map(entry => entry.id).join(', ')})`);
+        const also = from && from !== stage ? ` [a run from ${from} checks the later stages too]` : '';
+        throw new SetupError(`ERROR: model '${model}' (stage ${stage}) is not supported by ${harness.name} (discovered: ${listed.slice(0, 20).map(entry => entry.id).join(', ')})${also}`);
+      }
+    } else if (!listed && !harness.catalogProblem?.()) {
+      known = harness.cachedModel?.(model) ?? harness.catalog?.getCachedModel?.(model);
+    }
+  }
+  const levels = own ? [...new Set([...ALL_EFFORTS, ...(known?.supportedEfforts || [])])] : [...EFFORT_LEVELS];
+  if (effort && !levels.includes(effort)) throw new SetupError(`ERROR: invalid effort '${effort}' for stage ${stage} (use ${levels.slice(0, -1).join(', ')} or ${levels[levels.length - 1]})`);
+  if (own) {
+    const none = harness.takesNoEffort?.(model) || known?.supportsEffort === false;
+    const omitted = Boolean(effort) && (none || (known?.supportedEfforts !== undefined && !known.supportedEfforts.includes(effort)));
+    if (omitted) warn?.(`stage ${stage}: ${model} has no effort '${effort}' (supported: ${(!none && known?.supportedEfforts?.join(', ')) || 'none'}); it runs with the model's own default`);
+    return { model, effort: omitted ? '' : effort, provider: { active: false, model, endpoint: '', key: '', effortFlag: true } };
+  }
   return { model, effort, provider: resolveProvider(model, stage, menv) };
 }
 
 /** The model settings of a run: its environment, the project's settings and the run's --model / --effort. */
 export const modelEnvOf = (ctx: Ctx): ModelEnv => ({
   env: ctx.env, fromFile: ctx.envModels, registryFile: ctx.registryFile,
+  resolved: ctx.resolvedModels ??= new Map(),
   project: st => agentFor(ctx.config, st), force: ctx.force,
 });
 
@@ -194,52 +213,26 @@ export function stageModels(menv: ModelEnv, from?: From): Record<string, { model
 
 /** Validate harness-owned models against the live account/CLI catalog before the first stage starts. */
 export async function validateStageCatalogs(menv: ModelEnv, from?: From, warn: (line: string) => void = () => {}): Promise<void> {
-  const checked = new Set<string>();
-  const unlisted = new Set<string>();
-  // A run from a stage checks the later ones too; say so, or the message names a stage that was not asked for.
-  const also = (stage: AgentStage): string => (from && from !== stage ? ` [a run from ${from} checks the later stages too]` : '');
+  const catalogs = new Map<string, HarnessModel[]>();
+  const resolved = menv.resolved ??= new Map();
   for (const stage of AGENT_STAGES.slice(firstAgentStage(from))) {
-    const selected = stageModel(stage, menv);
-    const configured = menv.project ? menv.project(stage) : {};
-    const harness = defaultRegistry.get(configured.harness || 'claude');
-    if (!harness || !ownsModelIds(harness)) continue;
-    const up = stage.toUpperCase().replace(/-/g, '_');
-    const explicitlySelected = menv.force?.model || menv.env[`MODEL_${up}`] || configured.model || menv.env.SDLC_MODEL;
-    // A harness with no explicit model uses its account/CLI default. There is
-    // no identifier to validate, and discovery must not replace that default.
-    if (!explicitlySelected) continue;
-    const key = `${harness.id}\u0000${selected.model}\u0000${selected.effort}`;
-    if (checked.has(key)) continue;
-    checked.add(key);
-    const models = await harness.listModels(menv.env);
-    const problem = harness.catalogProblem?.();
-    if (problem) {
-      if (!unlisted.has(harness.id)) warn(`WARNING: could not list the models of ${harness.name} (${problem}): its models are not checked`);
-      unlisted.add(harness.id);
-      continue;
-    }
-    if (models.length === 0) continue;
-    // A config names a model by the provider-routed id, or by its display name (the provider's own id, as the picker
-    // showed it). A display name several providers share cannot pick one: name the routed id instead.
-    const byId = models.find(entry => entry.id === selected.model);
-    const byName = models.filter(entry => entry.displayName === selected.model);
-    const model = byId || (byName.length === 1 ? byName[0] : undefined);
-    if (!model) {
-      if (byName.length > 1) {
-        throw new SetupError(`ERROR: model '${selected.model}' (stage ${stage}) is offered by several ${harness.name} providers: name the provider-routed id (${byName.slice(0, 20).map(entry => entry.id).join(', ')})`);
+    const settings = stageSettings(stage, menv);
+    const { harness, configuredModel } = settings;
+    let listed: HarnessModel[] | undefined;
+    if (configuredModel && ownsModelIds(harness)) {
+      listed = catalogs.get(harness.id);
+      if (!listed) {
+        listed = await harness.listModels(menv.env);
+        for (const warning of harness.catalogWarnings?.() || []) warn(`WARNING: ${warning}`);
+        const problem = harness.catalogProblem?.();
+        if (problem) {
+          warn(`WARNING: could not list the models of ${harness.name} (${problem}): its models are not checked`);
+          listed = [];
+        }
+        catalogs.set(harness.id, listed);
       }
-      const allowed = models.slice(0, 20).map(entry => entry.id).join(', ');
-      throw new SetupError(`ERROR: model '${selected.model}' (stage ${stage}) is not supported by ${harness.name}${allowed ? ` (discovered: ${allowed})` : ''}${also(stage)}`);
     }
-    // Fixed-effort models have no separate effort argument to validate.
-    const allowed = model.supportedEfforts;
-    if (selected.effort && allowed?.length && !allowed.includes(selected.effort)) {
-      if (!chosenEffort(stage, menv)) {
-        warn(`stage ${stage}: ${selected.model} has no effort '${selected.effort}'; it runs with the model's own default`);
-        continue;
-      }
-      throw new SetupError(`ERROR: model '${selected.model}' (stage ${stage}) does not support effort '${selected.effort}' (supported: ${allowed.join(', ')})${also(stage)}`);
-    }
+    resolved.set(stage, resolveStageModel(stage, menv, settings, listed, warn, from));
   }
 }
 

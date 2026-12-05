@@ -31,6 +31,8 @@ export const STATIC_CODEX_MODELS: HarnessModel[] = [
 interface CatalogCache {
   models: HarnessModel[];
   expiresAt: number;
+  problem?: string;
+  warning?: string;
   source: 'app-server' | 'api' | 'fallback';
 }
 
@@ -60,6 +62,9 @@ export class CodexModelCatalogAdapter implements ModelCatalogAdapter {
       return this.cache.models;
     }
 
+    let rpcProblem = 'listed no models';
+    let apiProblem = env.OPENAI_API_KEY || env.OPENAI_ACCESS_TOKEN || env.ACCESS_TOKEN ? 'listed no models' : 'no credentials configured';
+
     // Method 1: Query local codex app-server JSON-RPC interface
     try {
       const rpcModels = await this.queryRpc({ env });
@@ -71,8 +76,8 @@ export class CodexModelCatalogAdapter implements ModelCatalogAdapter {
         };
         return rpcModels;
       }
-    } catch {
-      /* fallback to method 2 */
+    } catch (e) {
+      rpcProblem = e instanceof Error ? e.message : String(e);
     }
 
     // Method 2: Query Models Endpoint directly via API key if configured
@@ -83,11 +88,12 @@ export class CodexModelCatalogAdapter implements ModelCatalogAdapter {
           models: apiModels,
           expiresAt: now + this.defaultTtlMs,
           source: 'api',
+          warning: `codex app-server: ${rpcProblem}; using OpenAI API models`,
         };
         return apiModels;
       }
-    } catch {
-      /* fallback to defaults */
+    } catch (e) {
+      apiProblem = e instanceof Error ? e.message : String(e);
     }
 
     // Fallback: Default safe models
@@ -95,6 +101,7 @@ export class CodexModelCatalogAdapter implements ModelCatalogAdapter {
       models: STATIC_CODEX_MODELS,
       expiresAt: now + this.fallbackTtlMs,
       source: 'fallback',
+      problem: `codex app-server: ${rpcProblem}; OpenAI API: ${apiProblem}`,
     };
     return STATIC_CODEX_MODELS;
   }
@@ -107,7 +114,7 @@ export class CodexModelCatalogAdapter implements ModelCatalogAdapter {
   async validateModel(modelId: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
     if (!modelId) return false;
     const models = await this.listModels(env);
-    return models.some((m) => m.id === modelId);
+    return this.getCacheSource() === 'fallback' || models.some((m) => m.id === modelId);
   }
 
   /**
@@ -118,8 +125,12 @@ export class CodexModelCatalogAdapter implements ModelCatalogAdapter {
     this.cache = null;
   }
 
+  catalogWarnings(): string[] { return this.cache?.warning ? [this.cache.warning] : []; }
+
+  catalogProblem(): string | null { return this.cache?.problem ?? null; }
+
   getCachedModel(modelId: string): HarnessModel | undefined {
-    return this.cache?.models.find(model => model.id === modelId);
+    return this.catalogProblem() ? undefined : this.cache?.models.find(model => model.id === modelId);
   }
 
   getCacheSource(): 'app-server' | 'api' | 'fallback' | null {

@@ -1,4 +1,3 @@
-import { EFFORT_LEVELS } from '../../config/settings.js';
 import { which } from '../../shell.js';
 import { defaultOpencodeCatalog, OpencodeModelCatalogAdapter, opencodeModelsFromPayload, queryOpencodeApi } from './opencode/catalog.js';
 import { mcpServers } from './types.js';
@@ -35,7 +34,7 @@ export class OpencodeHarness implements AgentHarness {
     const configured = opts.configuredModel || '';
     const found = configured ? this.catalog.getCachedModel(configured) : undefined;
     const model = found?.id || configured;
-    return { model, effort: found?.supportsEffort === false ? undefined : opts.configuredEffort };
+    return { model, effort: opts.configuredEffort };
   }
 
   async detect(env: NodeJS.ProcessEnv = process.env): Promise<HarnessDetection> {
@@ -52,6 +51,8 @@ export class OpencodeHarness implements AgentHarness {
     };
   }
 
+  catalogProblem(): string | null { return this.catalog.lastError; }
+
   invalidateModels(): void { this.catalog.invalidateCache(); }
 
   async listModels(env: NodeJS.ProcessEnv = process.env): Promise<HarnessModel[]> {
@@ -61,10 +62,6 @@ export class OpencodeHarness implements AgentHarness {
   private modelWithEffort(model?: string, effort?: string): string | undefined {
     if (!model) return undefined;
     if (!effort) return model;
-    const discovered = this.catalog.getCachedModel(model);
-    if (discovered?.supportedEfforts && !discovered.supportedEfforts.includes(effort)) return model;
-    if (discovered?.supportsEffort === false) return model;
-    if (!discovered && !(EFFORT_LEVELS as readonly string[]).includes(effort)) return model;
     return `${model}#${effort}`;
   }
 
