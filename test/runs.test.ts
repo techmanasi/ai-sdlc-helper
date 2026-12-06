@@ -511,6 +511,10 @@ describe('discard and restart', () => {
     const [archive] = fs.readdirSync(history);
     expect(fs.readFileSync(path.join(history, archive, 'alpha/logs/tests.log'), 'utf8')).toBe('test output from the discarded run');
     expect(JSON.parse(fs.readFileSync(path.join(history, archive, 'alpha.json'), 'utf8')).state).toBe('exited');
+    // The copies of this item (not alpha-b's) are also bundled into the archive.
+    const listed = fs.readFileSync(path.join(history, archive, 'copies.txt'), 'utf8').trim().split('\n').sort();
+    expect(listed).toEqual(['refs/sdlc-checkpoints/alpha', 'refs/sdlc-steps/alpha/implement/1-a']);
+    expect(git(repo, 'bundle', 'list-heads', path.join(history, archive, 'copies.bundle')).split('\n').map(l => l.split(' ')[1]).sort()).toEqual(listed);
   });
 
   test('discard deletes only the branch the run is on now: a moved run whose record still names the first branch keeps that one', async () => {
