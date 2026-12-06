@@ -182,7 +182,8 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
       // The round the run ended in closes before the end row, so the timeline has its record when it reads the end.
       endStageRound(ctx, code !== 0 && reason ? { ...roundOutcome, error: reason } : roundOutcome);
       appendRound(at(ctx, ctx.log), { kind: 'end', at: stamp(), state: finalState(code), stage: ctx.status.stage });
-      if (pastRedTests) await commitFinalCostLog(ctx);
+      // A run started at Resolve conflicts leaves the branch to that stage, which commits the cost log with its own push.
+      if (pastRedTests && ctx.from !== 'resolve-conflicts' && !ctx.stoppedInResolve) await commitFinalCostLog(ctx);
       if (code !== 0) {
         try {
           const hint = stageRecoveryHint({
