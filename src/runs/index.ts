@@ -22,6 +22,7 @@ import { dropRunOptions, runOptionsFile } from './options.js';
 import { closeRunLogs } from './close-logs.js';
 import { identity } from './proc.js';
 import { keepError } from '../pipeline/errors.js';
+import { copiesOf } from '../pipeline/copies.js';
 import { Git, redPattern } from '../pipeline/git.js';
 import { writeUserNote } from '../pipeline/handoff.js';
 import type { From } from '../pipeline/context.js';
@@ -709,12 +710,20 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
   try {
     const records = [path.join(wt, ctx.backlogDir, slug), ...['json', 'wrapper.log', 'checkpoint', 'discarded'].map(ext => regFile(ctx, slug, ext))]
       .filter(file => fs.lstatSync(file, { throwIfNoEntry: false }));
-    if (records.length) {
+    const copies = copiesOf(ctx.root, ctx.env, slug);
+    if (records.length || copies.length) {
       const history = path.join(ctx.reg, 'discarded', slug);
       fs.mkdirSync(history, { recursive: true });
       const archive = fs.mkdtempSync(path.join(history, 'run-'));
       for (const file of records) fs.cpSync(file, path.join(archive, path.basename(file)), { recursive: true, verbatimSymlinks: true });
-      out.push(`Kept run records in ${archive}`);
+      // The copies stay under their refs too; the bundle is a file next to the records that holds them without the repo.
+      if (copies.length) {
+        const bundle = path.join(archive, 'copies.bundle');
+        const made = spawnSync('git', ['-C', ctx.root, 'bundle', 'create', bundle, ...copies], { env: ctx.env, encoding: 'utf8' });
+        if (made.status !== 0) throw new Error(`git bundle failed: ${String(made.stderr || '').trim()}`);
+        fs.writeFileSync(path.join(archive, 'copies.txt'), copies.join('\n') + '\n');
+      }
+      out.push(`Kept run records${copies.length ? ` and ${copies.length} copies (copies.bundle)` : ''} in ${archive}`);
     }
   } catch (e) {
     keepError({ root: ctx.reg, log: '' }, `archive ${slug} before discard`, String(e));
