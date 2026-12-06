@@ -943,6 +943,15 @@ export interface InlineResolve { resume: From; caller: string }
  * check is skipped: it would be the whole suite, and CI checks the pushed result.
  */
 export async function resolveConflictsStage(ctx: Ctx, opts: { inline?: InlineResolve; mode?: ResolveMode } = {}): Promise<ResolveStageResult> {
+  // Left set when the stage stops the run: the answer to its question applies to the branch as it is, so the end of the
+  // run adds no commit to it.
+  ctx.stoppedInResolve = true;
+  const result = await resolveConflictsRound(ctx, opts);
+  ctx.stoppedInResolve = false;
+  return result;
+}
+
+async function resolveConflictsRound(ctx: Ctx, opts: { inline?: InlineResolve; mode?: ResolveMode }): Promise<ResolveStageResult> {
   const inline = opts.inline;
   if (resolveSkipped(ctx.env)) {
     if (!inline && !ctx.status.stage) ctx.status.stage = ctx.priorStage || '';
