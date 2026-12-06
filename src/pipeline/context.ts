@@ -72,6 +72,8 @@ export interface Ctx {
   envModels: Record<string, string>;
   /** --model and --effort of the run, for every stage. */
   force?: { model?: string; effort?: string };
+  /** True while Resolve conflicts runs, and after it stopped the run. */
+  stoppedInResolve?: boolean;
   resolvedModels?: Map<AgentStage, StageModel>;
   registryFile: string;
   limits: Limits;
