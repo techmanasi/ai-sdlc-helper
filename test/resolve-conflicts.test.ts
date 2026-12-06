@@ -316,6 +316,27 @@ describe('resolveConflicts: code conflicts', () => {
     expect(w.remoteSha()).toBe(remoteBefore);
     expect(leasePushes(w.git)).toEqual([]);
   });
+
+  test('rebase and rebase --continue succeed even when GIT_EDITOR and GIT_SEQUENCE_EDITOR are a failing command', async () => {
+    const w = conflicting();
+    const remoteBefore = w.remoteSha();
+    const env = { ...ENV, GIT_EDITOR: 'false', GIT_SEQUENCE_EDITOR: 'false' };
+    const git = new RecordingGit(w.run, env);
+    const r = await resolveConflicts(w.opts({
+      git,
+      resolveCode: async c => {
+        fs.writeFileSync(path.join(w.run, c.files[0]), APP.replace('b = 2', 'b = 200 // merged work\nexport const bTask = 20; // the task'));
+        return { safe: true, files: [{ file: 'src/app.ts', why: 'kept both' }] };
+      },
+      verify: async () => true,
+    }));
+    expect(r).toMatchObject({ kind: 'pushed', pushes: 1 });
+    expect(g(w.remote, 'show', `${BRANCH}:src/app.ts`)).toContain('bTask = 20');
+    expect(leasePushes(git)[0]).toContain(`--force-with-lease=${BRANCH}:${remoteBefore}`);
+    // The caller's env object is never mutated.
+    expect(env.GIT_EDITOR).toBe('false');
+    expect(env.GIT_SEQUENCE_EDITOR).toBe('false');
+  });
 });
 
 describe('resolveConflicts: the lease', () => {

@@ -32,6 +32,7 @@ import {
   testRepairStage,
 } from './stages.js';
 import { writeStopped } from './checkpoints.js';
+import { commitFinalCostLog } from './cost-log.js';
 import { endStageRound, type RoundOutcome } from './round-record.js';
 
 export interface PipelineOptions {
@@ -109,6 +110,7 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
   const env: NodeJS.ProcessEnv = { ...callerEnv };
   delete env.FROM;
   let ctx: Ctx | null = null;
+  let pastRedTests = false;
   let code = 0;
   let reason: string | undefined;
   let resumeFrom: string | undefined;
@@ -116,7 +118,11 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
   try {
     ctx = await setup(opts, from, env, out, err);
     // Resolved model and effort of every stage, for the status file (and a bad value fails here, before any agent).
-    await validateStageCatalogs(modelEnvOf(ctx), from);
+    const run = ctx;
+    await validateStageCatalogs(modelEnvOf(run), from, line => {
+      run.out(line);
+      if (line.startsWith('WARNING')) keepError(run, 'list models', line);
+    });
     ctx.status.models = stageModels(modelEnvOf(ctx), from);
     // The agent each stage runs with and the model it is handed, so the board can name them before the stage runs.
     for (const [stage, m] of Object.entries(ctx.status.models)) {
@@ -126,7 +132,7 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
       ctx.status.models[stage] = { ...m, harness: agent.harness, harnessModel };
     }
     ctx.status.write();
-    await stages(ctx);
+    await stages(ctx, () => { pastRedTests = true; });
   } catch (e) {
     if (e instanceof Exit) {
       code = e.code; reason = e.reason; resumeFrom = e.resumeFrom;
@@ -137,6 +143,7 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
       const msg = (e as Error).message;
       const line = e instanceof SetupError || /^ERROR/.test(msg) ? msg : `ERROR: ${msg}`;
       err(line);
+      if (ctx) keepError(ctx, 'pipeline', line);
       // What failed the run before its first stage is the diagnosis the hint needs: it is the last line of this run's output.
       reason = line;
     }
@@ -175,6 +182,8 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
       // The round the run ended in closes before the end row, so the timeline has its record when it reads the end.
       endStageRound(ctx, code !== 0 && reason ? { ...roundOutcome, error: reason } : roundOutcome);
       appendRound(at(ctx, ctx.log), { kind: 'end', at: stamp(), state: finalState(code), stage: ctx.status.stage });
+      // A run started at Resolve conflicts leaves the branch to that stage, which commits the cost log with its own push.
+      if (pastRedTests && ctx.from !== 'resolve-conflicts' && !ctx.stoppedInResolve) await commitFinalCostLog(ctx);
       if (code !== 0) {
         try {
           const hint = stageRecoveryHint({
@@ -299,7 +308,7 @@ async function setup(opts: PipelineOptions, from: From, env: NodeJS.ProcessEnv, 
   return ctx;
 }
 
-async function stages(ctx: Ctx): Promise<void> {
+async function stages(ctx: Ctx, onPastRedTests: () => void): Promise<void> {
   const { fromN } = ctx;
   // Before every stage the branch is synced with GitHub (the first sync also checks the branch out); the first one runs at once.
   let synced = false;
@@ -352,6 +361,7 @@ async function stages(ctx: Ctx): Promise<void> {
   else resumeAtTests(ctx);
   if (!ctx.origRedSha) ctx.origRedSha = ctx.redSha;
   await tick();
+  onPastRedTests();
 
   if (fromN <= 5) {
     const redJson = path.join(ctx.root, ctx.log, 'red.json');

@@ -1,70 +1,61 @@
-# Plan: Consistent model effort support across harnesses
+# Plan: consistent model effort support across agents
 
-## Goal
+Rewritten 2026-12-06 after checking the 2026-11-27 plan against `main` (c9e8441) and each installed agent.
 
-Prevent an effort setting unsupported by the selected model from reaching any agent CLI. Apply the same model capability rules to Claude, agy, Codex, OpenCode, and declarative harnesses, for defaults, project and personal configuration, stage overrides, environment settings, and run-wide overrides.
+## What was checked
+Every model and effort each agent lists, through the pipeline's own validation (claude 2.1.336, codex-cli 0.170.0,
+agy 1.5.25, opencode 2.2.7; no model was run).
 
-The reported case is agy model deepseek-v4.1-flash-free. Its catalog accepts low, high, and max, while the effective stage effort is medium. Resolve this incompatibility before invoking the stage and avoid offering unsupported choices in the UI.
+| Agent | Listed | Found on `main` |
+|---|---|---|
+| claude | 3 built-in aliases without an API key; no effort lists | not checked against a list; the built-in names say 4.6 |
+| agy | 4 models, each a fixed effort | when `agy models` fails or takes over 5 s, a built-in list of older models stands in for a day and refuses current ones |
+| codex | 8 models, efforts low to max, 6 also `ultra` | `ultra` is listed and refused (6 pairs); a built-in list stands in when discovery fails and can refuse models the same way |
+| opencode | 80 models; names also `minimal` and `thinking`; 18 without effort | `minimal` and `thinking` refused (21 pairs); 30 models refused when nobody chose an effort (built-in `medium`); 9 NVIDIA models routed under a name the CLI does not list |
+| declarative | from the manifest: `supportsEffort`, `defaultEffort`, no list | `supportsEffort: false` does not clear the effort |
 
-## Findings from the current code
+## Why
+1. **Two resolutions.** `stageModel` decides the effort that is checked; `harnessSelection` (src/pipeline/agent.ts)
+   decides again, from the settings, what the agent is started with. A built-in default is checked but never passed to
+   agy, codex or opencode; a normalised value can be passed anyway.
+2. **Two lists.** Pickers offer a model's own efforts; settings, `--effort` and `stageModel` accept a fixed list.
+3. **Stand-in lists decide.** A failed discovery is treated as the account's catalog.
+4. **Refusal instead of adjustment.** The 2026-11-27 plan asked for an unsupported effort to be omitted; nothing did.
 
-- HarnessModel already carries supportsEffort, optional supportedEfforts, and defaultEffort in src/pipeline/harness/types.ts.
-- Catalogs provide capability information with uneven completeness. OpenCode reads its variants, Codex reads reasoning-effort support from RPC/API data, Claude supplies a catalog, and agy currently infers fixed effort from model ID suffixes in main.
-- stageModel in src/pipeline/models.ts clears effort for some fixed agy variants and models explicitly marked supportsEffort false. It does not normalize an effort absent from a nonempty supportedEfforts list.
-- validateStageCatalogs rejects a requested effort only when supportedEfforts is nonempty. The reported error suggests runtime model selection or catalog capability seen by validation differs from the capability/error produced by the CLI, or effort is transformed after validation.
-- harnessSelection in src/pipeline/agent.ts resolves model and effort again at execution. Individual harnesses can adjust selection, while argument compilers use different effort conventions. OpenCode encodes effort in the model identifier. Codex uses model_reasoning_effort. Claude and agy use --effort.
-- web/ui/src/Run.tsx uses per-model effort choices when present, but falls back to the global effort list when the selected model has no list. Its run-wide override picker must also track the selected model. web/ui/src/Projects.tsx provides project/personal defaults and per-stage settings, any of which can retain stale effort after a model change.
-- src/pipeline/run.ts invokes catalog validation before requested stages. Launch independently resolves settings, so both paths need a common effective-selection policy.
+## Rules
+1. One function decides a stage's effort; validation, status and launch use its answer. The built-in stage efforts are
+   Claude's: another agent gets an effort only when somebody set one.
+2. A model's own list is authoritative. An effort in it is kept. Otherwise, and for `supportsEffort: false` or an empty
+   list, no effort is passed and the agent uses the model's default. The run output says so, naming the stage, the model,
+   the effort left out and the efforts the model has. This holds for every source of the setting.
+3. No metadata means unknown: the effort is passed as set.
+4. Accepted names: claude takes low, medium, high, xhigh, max. Agents with their own model ids also take minimal,
+   thinking, ultra, and any name the chosen model lists. A name that is none of these is an error.
+5. A stand-in list (discovery failed) refuses no model and adjusts no effort; the run warns with the reason. An `agy`
+   id that names its effort takes none in any case.
+6. A model is passed to its CLI under the id the CLI lists.
 
-## Design
+The 2026-11-27 plan preferred the model's declared default over omitting. OpenCode's "default" is only the first variant
+listed, so omitting is used: the CLI then picks.
 
-1. Define one shared capability interpretation for a selected catalog model:
-   - A nonempty supportedEfforts list is authoritative. Preserve a configured value in that list.
-   - If the configured effort is absent from an authoritative list, use the model default when it is listed, otherwise omit separate effort and use the harness/model default.
-   - supportsEffort false clears separate effort.
-   - An explicit empty supportedEfforts list means no separate effort.
-   - Missing capability metadata means unknown. Preserve current behavior for that model and harness instead of assuming all levels are valid.
-   - Keep harness-specific mappings, such as OpenCode model#effort encoding, after shared compatibility resolution.
-
-2. Apply the shared policy in pipeline startup validation, stageModel, and final harness selection. Validation and launch must use the same model/effort pair. Keep errors for invalid effort names and unsupported model IDs.
-
-3. Load catalog data for the effective selected model before capability-dependent validation. Cover stage settings, MODEL_<STAGE>/EFFORT_<STAGE>, SDLC_MODEL/SDLC_EFFORT, project settings, and SDLC_FORCE_MODEL/SDLC_FORCE_EFFORT while preserving current setting precedence.
-
-4. Constrain every user-facing effort picker to known supported levels. Clear or normalize stale efforts when the model or harness changes. Cover project/personal defaults, per-stage rows, run-stage controls, and run-wide overrides. For unknown capabilities, retain general effort choices.
-
-5. Review built-in and declarative harnesses. Ensure no harness reintroduces incompatible effort after shared normalization and each compiler gets the intended value. Preserve model choice and provider routing.
-
-## Implementation outline
-
-1. Add focused capability-resolution helpers beside the existing shared harness/model types.
-2. Integrate capability resolution and catalog loading with effective-stage resolution. Make validation and launch use the same resolved model/effort pair.
-3. Update model/effort pickers in Projects.tsx and Run.tsx to resolve inherited model identity and constrain choices.
-4. Add regression tests for all built-in harnesses and a declarative harness. Cover supported, unsupported, fixed-effort, unknown-metadata, model-default, and model-switch behavior.
-5. Add an integration regression for agy deepseek-v4.1-flash-free with stale medium. Assert the compiled invocation omits incompatible effort and lets the stage proceed.
-6. Run targeted tests, lint, typecheck, and build, then broader checks required by repository guidance.
+## Work
+- Efforts and launch (rules 1 to 5): src/pipeline/models.ts, src/pipeline/agent.ts, src/pipeline/harness/*.ts,
+  src/config/settings.ts, with tests per agent including a declarative one.
+- Model ids and agy discovery (rules 5 and 6 for opencode and agy): done in #276.
 
 ## Test matrix
+| Case | Expected |
+|---|---|
+| Every effort every listed model offers, per agent (fixtures) | accepted, and in the launch arguments |
+| Effort the model lacks: from project, environment, `--effort` | omitted at launch; the run says so |
+| Nothing set, agent other than claude | no effort argument |
+| Model without effort support; declarative `supportsEffort: false` | no effort argument |
+| Unknown metadata | passed as set |
+| agy and codex discovery failing | no model refused; warning with the reason |
+| Misspelt effort | error naming the accepted names |
 
-| Area | Scenario | Expected result |
-| --- | --- | --- |
-| Shared capability resolution | Requested effort is supported | Preserve requested effort |
-| Shared capability resolution | Requested effort is missing from a nonempty supported list | Use listed model default, otherwise omit effort |
-| Shared capability resolution | Model explicitly has no effort support | Omit separate effort |
-| Shared capability resolution | Catalog has no effort metadata | Preserve current harness behavior |
-| Pipeline precedence | Values supplied by stage config, env, project default, global env, and run override | Preserve current source precedence, then apply model capability |
-| Validation and launch | Same effective model and effort | Both use the same normalized pair |
-| agy | deepseek-v4.1-flash-free reports low/high/max with stale medium | Invocation does not pass medium and proceeds with supported selection |
-| Claude | Adjustable model and no-effort model | Keep supported effort; omit unsupported effort |
-| Codex | Model advertises restricted effort list | Omit unsupported effort before compiler emits config |
-| OpenCode | Model advertises variants and encodes effort in model ID | Encode only supported variant |
-| Declarative harness | Manifest exposes effort flag and catalog capabilities | Compile supported effort, omit unsupported effort |
-| Project settings | Change default or stage model with stale effort | Clear effort or select supported default |
-| Run UI | Change stage or run-wide model | Choices and selected value follow that model |
-| Unknown catalog | Discovery unavailable or metadata missing | Existing picker and launch behavior remain usable |
-| Documentation review | User-facing explanation of fallback behavior | Review manually, without documentation-text tests |
-
-## Review items
-
-- Confirm behavior for incompatible stored effort. This plan selects the model-declared default when supported, otherwise omits effort.
-- Decide whether normalization also needs a visible run status or UI notice.
-- Review documentation changes manually. Tests must exercise implementation behavior rather than inspect docs.
+## Open
+- claude: whether `--effort` is right for every alias (haiku is listed as without effort) is not verified; its built-in
+  names are out of date.
+- Run page: after switching a stage's agent without picking a model, the effort picker reads the previous agent's model.
+- A new effort name a CLI introduces is accepted once the model lists it, but not in `sdlc.config.json` until added.

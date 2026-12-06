@@ -18,7 +18,7 @@ export class CodexHarness implements AgentHarness {
 
   selectStageModel(opts: { configuredModel?: string; configuredEffort?: string }): { model: string; effort?: string } {
     const model = opts.configuredModel || '';
-    return { model, effort: this.catalog.getCachedModel?.(model)?.supportsEffort === false ? undefined : opts.configuredEffort };
+    return { model, effort: opts.configuredEffort };
   }
 
   async detect(env: NodeJS.ProcessEnv = process.env): Promise<HarnessDetection> {
@@ -28,6 +28,10 @@ export class CodexHarness implements AgentHarness {
     }
     return { installed: true, path: bin };
   }
+
+  catalogWarnings(): string[] { return this.catalog.catalogWarnings?.() || []; }
+
+  catalogProblem(): string | null { return this.catalog.catalogProblem?.() ?? null; }
 
   invalidateModels(): void { this.catalog.invalidateCache(); }
 
@@ -66,7 +70,7 @@ export class CodexHarness implements AgentHarness {
     }
 
     if (opts.effort) {
-      args.push('-c', `model_reasoning_effort="${opts.effort}"`);
+      args.push('-c', `model_reasoning_effort=${JSON.stringify(opts.effort)}`);
     }
 
     if (opts.mode === 'acceptEdits') {
@@ -89,7 +93,7 @@ export class CodexHarness implements AgentHarness {
     const args: string[] = ['exec'];
     if (opts.cwd) args.push('-C', opts.cwd);
     if (opts.model) args.push('-m', opts.model);
-    if (opts.effort) args.push('-c', `model_reasoning_effort="${opts.effort}"`);
+    if (opts.effort) args.push('-c', `model_reasoning_effort=${JSON.stringify(opts.effort)}`);
     args.push('-s', 'read-only', '--json', opts.prompt);
     return { command: this.defaultBinary, args, env: {} };
   }

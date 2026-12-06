@@ -13,6 +13,8 @@ import { registryDir } from '../src/runs/records.js';
 import { runOptionsFile, saveRunOptions } from '../src/runs/options.js';
 import { autoAcceptLine, autoAcceptQuestions, formatCheckFailures, isAutoAccept } from '../src/pipeline/stages.js';
 import type { AgentRequest } from '../src/pipeline/agent.js';
+import { DeclarativeHarness } from '../src/pipeline/harness/declarative.js';
+import { CodexHarness, CodexModelCatalogAdapter } from '../src/pipeline/harness/codex.js';
 import { defaultRegistry } from '../src/pipeline/harness/registry.js';
 import type { AgentHarness, HarnessModel } from '../src/pipeline/harness/types.js';
 import type { HarnessName } from '../src/config/settings.js';
@@ -97,22 +99,8 @@ describe('model and provider resolution', () => {
     expect(errorOf(() => stageModel('spec', claude))).toBe("ERROR: model 'opencode/gemini-4-carbon' belongs to the opencode harness; stage spec runs on claude (set agent.stages.spec.harness, or pick a claude model)");
   });
 
-  test('fixed Antigravity variants clear the default effort and resuming starts validation at the requested stage', () => {
-    const agy = { ...menv({}), project: () => ({ harness: 'agy', model: 'gemini-3.8-flash-medium' }) };
-    expect(stageModel('spec', agy).effort).toBe('');
+  test('resuming starts validation at the requested stage', () => {
     expect(Object.keys(stageModels(menv({}), 'implement'))[0]).toBe('implement');
-  });
-
-  test.each([
-    ['project', { effort: 'medium' }, {}],
-    ['environment', {}, { SDLC_EFFORT: 'low' }],
-  ] as const)('catalog validation ignores %s effort for a fixed-effort model override', async (_source, settings, env) => {
-    const modelEnv: ModelEnv = {
-      ...menv({ PATH: '', AGY: '/missing/agy', MODEL_SPEC: 'gemini-3.8-flash-high', ...env }),
-      project: stage => stage === 'spec' ? { harness: 'agy', model: 'gemini-3.8-flash-medium', ...settings } : {},
-    };
-    await validateStageCatalogs(modelEnv);
-    expect(stageModels(modelEnv).spec).toEqual({ model: 'gemini-3.8-flash-high', effort: '' });
   });
 
   // A harness whose catalog is a fixture: no CLI or account is needed to know which models it runs.
@@ -151,9 +139,118 @@ describe('model and provider resolution', () => {
 
   test('catalog validation checks the effort of the model a display name resolves to', async () => {
     await withFake(routed, async () => {
-      const failure = await validateStageCatalogs(catalogEnv('openai/gpt-6.2-sol-pro', 'max')).catch((e: Error) => e.message);
-      expect(failure).toBe("ERROR: model 'openai/gpt-6.2-sol-pro' (stage spec) does not support effort 'max' (supported: low, medium, high)");
+      const env = catalogEnv('openai/gpt-6.2-sol-pro', 'max');
+      const warn = vi.fn();
+      await validateStageCatalogs(env, undefined, warn);
+      expect(stageModel('spec', env).effort).toBe('');
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("'max' (supported: low, medium, high)"));
     });
+  });
+
+  const variants: HarnessModel[] = [
+    { id: 'nvidia/thinker', name: 'Thinker', harness: 'opencode', supportsEffort: true, supportedEfforts: ['thinking', 'deep-focus'], providerId: 'nvidia' },
+  ];
+
+  test.each(['project', 'environment', 'force'])('omits an unsupported %s effort and warns once for each stage', async source => {
+    await withFake(variants, async () => {
+      const effort = 'medium';
+      const modelEnv: ModelEnv = {
+        ...menv(source === 'environment' ? { SDLC_EFFORT: effort } : {}),
+        force: source === 'force' ? { effort } : {},
+        project: () => ({ harness: 'catalog-fake', model: 'nvidia/thinker', effort: source === 'project' ? effort : undefined }),
+      };
+      const said: string[] = [];
+      await validateStageCatalogs(modelEnv, undefined, line => said.push(line));
+      for (const stage of ['spec', 'plan'] as const) {
+        expect(stageModel(stage, modelEnv).effort).toBe('');
+        expect(said.filter(line => line.startsWith(`stage ${stage}:`))).toEqual([
+          `stage ${stage}: nvidia/thinker has no effort 'medium' (supported: thinking, deep-focus); it runs with the model's own default`,
+        ]);
+      }
+    });
+  });
+
+  test('with nothing set, an agent with its own ids gets no effort and nothing is said; claude keeps its default', async () => {
+    await withFake(variants, async () => {
+      const modelEnv = catalogEnv('nvidia/thinker', '');
+      const said: string[] = [];
+      await validateStageCatalogs(modelEnv, undefined, line => said.push(line));
+      expect(stageModel('spec', modelEnv).effort).toBe('');
+      expect(said).toEqual([]);
+    });
+    expect(stageModel('spec', menv({})).effort).not.toBe('');
+  });
+
+  test("a model's own effort name is accepted for a harness with its own ids, and not for claude", async () => {
+    await withFake(variants, async () => {
+      const modelEnv = catalogEnv('nvidia/thinker', 'deep-focus');
+      await validateStageCatalogs(modelEnv);
+      expect(stageModels(modelEnv).spec).toEqual({ model: 'nvidia/thinker', effort: 'deep-focus' });
+    });
+    expect(errorOf(() => stageModel('plan', menv({ EFFORT_PLAN: 'thinking' })))).toBe("ERROR: invalid effort 'thinking' for stage plan (use low, medium, high, xhigh or max)");
+  });
+
+  test('a misspelt effort names both standard and model-specific choices', async () => {
+    await withFake(variants, async () => {
+      await expect(validateStageCatalogs(catalogEnv('nvidia/thinker', 'typo'))).rejects.toThrow(/invalid effort 'typo'.*ultra.*deep-focus/);
+    });
+  });
+
+  test('an empty effort list omits even a standard effort', async () => {
+    await withFake([{ ...variants[0], supportedEfforts: [] }], async () => {
+      const env = catalogEnv('nvidia/thinker', 'high');
+      const warn = vi.fn();
+      await validateStageCatalogs(env, undefined, warn);
+      expect(stageModel('spec', env).effort).toBe('');
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("'high' (supported: none)"));
+    });
+  });
+
+  test('declarative models distinguish fixed effort from unspecified support', async () => {
+    const harness = new DeclarativeHarness({
+      schemaVersion: '1', id: 'manifest', name: 'Manifest', binary: 'manifest', detection: {}, outputMapping: {},
+      models: [{ id: 'fixed', name: 'Fixed', supportsEffort: false }, { id: 'unknown', name: 'Unknown' }],
+      flags: { prompt: '-p', effortFlag: '--effort' },
+    });
+    defaultRegistry.register(harness);
+    try {
+      for (const model of ['fixed', 'unknown']) {
+        const env = { ...menv({}), project: () => ({ harness: harness.id, model, effort: 'ultra' }) };
+        await validateStageCatalogs(env);
+        const args = harness.compileAuditArgs({ prompt: 'audit', ...stageModel('spec', env) }).args;
+        expect(args.includes('--effort')).toBe(model === 'unknown');
+        expect(args.includes('ultra')).toBe(model === 'unknown');
+      }
+    } finally { defaultRegistry.unregister(harness.id); }
+  });
+
+  test('Codex fallback warns once, accepts unlisted models and preserves effort on stand-ins', async () => {
+    const original = defaultRegistry.get('codex')!;
+    defaultRegistry.register(new CodexHarness(new CodexModelCatalogAdapter(async () => { throw new Error('offline'); }, async () => null)));
+    try {
+      const env: ModelEnv = { ...menv({}), project: stage => ({ harness: 'codex', model: stage === 'spec' ? 'future-model' : 'gpt-4o', effort: 'ultra' }) };
+      const warn = vi.fn();
+      await validateStageCatalogs(env, undefined, warn);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('offline'));
+      expect(stageModel('plan', env).effort).toBe('ultra');
+    } finally { defaultRegistry.register(original); }
+  });
+
+  test('a list that stands in for a failed discovery refuses no model, and the run warns with the reason', async () => {
+    const modelEnv: ModelEnv = {
+      ...menv({ PATH: '', AGY: '/missing/agy' }),
+      project: st => st === 'implement' ? { harness: 'agy', model: 'gemini-4-hydrogen', effort: 'medium' } : { harness: 'claude' },
+    };
+    defaultRegistry.get('agy')!.invalidateModels?.();
+    const said: string[] = [];
+    await validateStageCatalogs(modelEnv, 'implement', l => said.push(l));
+    expect(stageModel('implement', modelEnv).effort).toBe('medium');
+    // An id that names its effort takes none, listed or not.
+    const fixed: ModelEnv = { ...modelEnv, resolved: undefined, project: () => ({ harness: 'agy', model: 'gemini-4-hydrogen-medium', effort: 'high' }) };
+    expect(stageModel('implement', fixed).effort).toBe('');
+    expect(said.join('\n')).toMatch(/^WARNING: could not list the models of Google Antigravity CLI \('agy models' .*\): its models are not checked$/);
+    defaultRegistry.get('agy')!.invalidateModels?.();
   });
 
   test('catalog validation refuses a display name two providers share and names their routed ids', async () => {

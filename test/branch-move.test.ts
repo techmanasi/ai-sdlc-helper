@@ -351,6 +351,21 @@ describe('ensurePushable', () => {
     expect(checks()).toMatchObject([{ finding: 'diverged', action: 'rebase-push' }]);
   });
 
+  it('diverged clean rebase succeeds with GIT_EDITOR and GIT_SEQUENCE_EDITOR set to false', async () => {
+    const ctx = setup('sdlc/');
+    const env = { ...ctx.env, GIT_EDITOR: 'false', GIT_SEQUENCE_EDITOR: 'false' };
+    ctx.env = env;
+    ctx.git = new Git(repo, env);
+    commitFile(repo, 'mine.txt', 'mine', 'mine');
+    const theirs = theyPush('theirs.txt', 'theirs');
+    await ensurePushable(ctx, { resume: 'red-tests', fresh: false });
+    expect(ctx.branch).toBe('sdlc/foo');
+    expect(remoteSha()).toBe(sh(repo, 'rev-parse', 'HEAD'));
+    expect(sh(repo, 'merge-base', '--is-ancestor', theirs, 'HEAD')).toBe('');
+    expect(env.GIT_EDITOR).toBe('false');
+    expect(env.GIT_SEQUENCE_EDITOR).toBe('false');
+  });
+
   it('diverged, and the rebase stops on a conflict: aborted, a new branch from the base with the run\'s commit, origin\'s branch untouched', async () => {
     const ctx = setup('sdlc/');
     const mine = commitFile(repo, 'c.txt', 'mine\n', 'mine');

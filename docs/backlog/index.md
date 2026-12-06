@@ -38,9 +38,10 @@ Markers: [ ] pending, [x] completed, [!] blocked, [~] parked (skipped).
 - [ ] `repair-stale-stage-discards` - Bug: Runs discarded before the stage-discard fix still show the earlier stage as stopped
 - [ ] `orchestrator-agent` - Feature: optional agent that drives a run and decides pauses, with limits and a decision log
 - [ ] `lock-icon-unlocked-on-retry` - Bug: the lock icon shows unlocked when a retry or discard restarts from Spec, Plan or Red tests
-- [ ] `cost-record-last-stretch` - Bug: commit the final cost record so the last stretch of agent work is not missing
+- [x] `cost-record-last-stretch` - Bug: commit the final cost record so the last stretch of agent work is not missing
 - [ ] `delete-copies-button` - Feature: a web UI button that deletes the kept copies of a run's files, after showing the count and asking to confirm
 - [ ] `claude-code-plugin` - Feature: the Claude Code plugin the plan promises (slash commands, control pane, guard hooks)
 - [ ] `signin-token-constant-time` - Bug: compare the sign-in link's token in constant time
 - [ ] `release-smoke-test-ui` - Improvement: the release smoke test starts `ui` from the packed tarball
 - [ ] `windows-support` - Improvement: test on Windows, or state that it is unsupported
+- [ ] `all-model-effort-support` - Bug: decide a stage's model effort once, the same way for every agent; done only when every agent is checked

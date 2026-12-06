@@ -20,6 +20,9 @@ import { findContaining, readRegistry, type ProjectOverrides } from '../registry
 export const HARNESS_IDS = ['claude', 'agy', 'codex', 'opencode'] as const;
 export type HarnessName = typeof HARNESS_IDS[number];
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+/** Efforts only some other harnesses' models take (OpenCode lists them as model variants); the claude CLI does not. */
+export const MODEL_EFFORTS = ['minimal', 'thinking', 'ultra'] as const;
+export const ALL_EFFORTS = [...EFFORT_LEVELS, ...MODEL_EFFORTS] as const;
 
 /** The run-wide agent, model and effort of a command line (--agent, --model, --effort) or of the environment (SDLC_FORCE_*). */
 export interface Force { agent?: string; model?: string; effort?: string }
@@ -35,7 +38,7 @@ export function forceOf(flag: (name: string) => string | undefined, env: NodeJS.
     if (!v) continue;
     force[k] = v;
     const name = fromFlag ? `--${k}` : FORCE_ENV[k];
-    const allowed: readonly string[] | null = k === 'agent' ? HARNESS_IDS : k === 'effort' ? EFFORT_LEVELS : null;
+    const allowed: readonly string[] | null = k === 'agent' ? HARNESS_IDS : k === 'effort' ? ALL_EFFORTS : null;
     if (allowed && !allowed.includes(v) && !problem) problem = `${name} must be one of ${allowed.join(', ')} (got ${v})`;
   }
   return { force, problem };
@@ -173,8 +176,8 @@ export const SCHEMA: Json = {
   worktree: { base: 'string', link: 'string[]' },
   git: { branchPrefix: 'string', base: 'string', conflictSuffixStart: 'integer' },
   agent: {
-    harness: [...HARNESS_IDS], model: 'string', effort: [...EFFORT_LEVELS],
-    stages: { '*': { harness: [...HARNESS_IDS], model: 'string', effort: [...EFFORT_LEVELS] } },
+    harness: [...HARNESS_IDS], model: 'string', effort: [...ALL_EFFORTS],
+    stages: { '*': { harness: [...HARNESS_IDS], model: 'string', effort: [...ALL_EFFORTS] } },
     allowCommands: 'string[]', notesDir: 'string', codeSearch: 'string', codeSearchOrder: 'string[]', codeIndexers: { '*': INDEXER_SCHEMA } },
   finalise: { envExample: 'boolean', maxFileBytes: 'integer' },
   review: { maxLoops: 'reviewLimit', mode: ['single', 'multi'], reviewers: 'integer', syncEachRound: 'boolean' },

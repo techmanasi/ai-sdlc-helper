@@ -5,22 +5,24 @@ import { which } from '../../shell.js';
 import type { AgentHarness, HarnessDetection, HarnessInvocation, HarnessModel, HarnessResult, StageCompileOptions } from './types.js';
 
 const MODEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+// A stand-in list is asked for again soon: one failed discovery must not decide for a day.
+const FALLBACK_TTL_MS = 10 * 1000;
+const LIST_TIMEOUT_MS = 20_000;
 
 const run = promisify(execFile);
 const fixedVariant = (model: string) => /-(low|medium|high|xhigh|max)$/i.test(model);
 
 /** agy models lists ids and display names. The read-only /effort command reports capabilities. */
-async function effortLevels(binary: string, model: string, env: NodeJS.ProcessEnv): Promise<string[]> {
+async function effortLevels(binary: string, model: string, env: NodeJS.ProcessEnv): Promise<string[] | undefined> {
   if (fixedVariant(model)) return [];
-  try {
-    const { stdout } = await run(binary, ['--model', model, '-p', '/effort', '--output-format', 'json'], { env, timeout: 5000 });
-    const report = JSON.parse(stdout);
-    const data = report.command?.data;
-    if (report.command?.name === 'effort' && data?.adjustable === true && Array.isArray(data.available)) {
-      return data.available.filter((level: unknown) => typeof level === 'string');
-    }
-  } catch { /* Older CLIs may list the model without reporting its effort levels. */ }
-  return [];
+  const { stdout } = await run(binary, ['--model', model, '-p', '/effort', '--output-format', 'json'], { env, timeout: 5000 });
+  const report = JSON.parse(stdout);
+  const data = report.command?.data;
+  if (report.command?.name === 'effort' && data?.adjustable === true && Array.isArray(data.available)) {
+    return data.available.filter((level: unknown) => typeof level === 'string');
+  }
+  if (data?.adjustable === false) return [];
+  throw new Error('agy /effort returned no effort metadata');
 }
 
 export class AgyHarness implements AgentHarness {
@@ -30,15 +32,20 @@ export class AgyHarness implements AgentHarness {
   /** Gemini ids go to the CLI as they are: no provider indirection. */
   readonly ownsModelIds = true;
   private modelCache: { models: HarnessModel[]; expiresAt: number } | null = null;
+  private effortProblems: string[] = [];
+  catalogWarnings(): string[] { return this.effortProblems; }
+  private problem: string | null = null;
 
-  supportsSeparateEffort(model: string): boolean {
-    const info = this.modelCache?.models.find(entry => entry.id === model);
-    return !fixedVariant(model) && info?.supportsEffort !== false;
-  }
+  cachedModel(id: string): HarnessModel | undefined { return this.modelCache?.models.find(model => model.id === id); }
+
+  catalogProblem(): string | null { return this.problem; }
+
+  /** An id that names its effort takes none, whether or not the models could be listed. */
+  takesNoEffort(model: string): boolean { return fixedVariant(model); }
 
   selectStageModel(opts: { configuredModel?: string; configuredEffort?: string }): { model: string; effort?: string } {
     const model = opts.configuredModel || '';
-    return { model, effort: this.supportsSeparateEffort(model) ? opts.configuredEffort : undefined };
+    return { model, effort: opts.configuredEffort };
   }
 
   async detect(env: NodeJS.ProcessEnv = process.env): Promise<HarnessDetection> {
@@ -59,24 +66,38 @@ export class AgyHarness implements AgentHarness {
       { id: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)', harness: this.id, supportsEffort: false, supportedEfforts: [], description: 'Open-weight foundation model via Antigravity runtime' },
     ];
     if (this.modelCache && this.modelCache.expiresAt > Date.now()) return this.modelCache.models;
+    this.effortProblems = [];
     const env = _env;
     const binary = env.AGY || which(this.defaultBinary, { env });
-    if (!binary) { this.modelCache = { models: fallback, expiresAt: Date.now() + MODEL_CACHE_TTL_MS }; return fallback; }
-    const result = spawnSync(binary, ['models'], { env, encoding: 'utf8', timeout: 5000, maxBuffer: 1024 * 1024 });
-    if (result.status !== 0) { this.modelCache = { models: fallback, expiresAt: Date.now() + MODEL_CACHE_TTL_MS }; return fallback; }
+    const standIn = (why: string): HarnessModel[] => {
+      this.problem = why;
+      this.modelCache = { models: fallback, expiresAt: Date.now() + FALLBACK_TTL_MS };
+      return fallback;
+    };
+    if (!binary) return standIn('agy was not found on PATH');
+    const result = spawnSync(binary, ['models'], { env, encoding: 'utf8', timeout: LIST_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
+    if (result.status !== 0) {
+      const said = result.error ? result.error.message : (result.stderr || '').trim().split('\n').pop() || '';
+      return standIn(`'agy models' ${result.status === null ? 'did not finish' : `exited ${result.status}`}${said ? `: ${said.slice(0, 300)}` : ''}`);
+    }
     const models: HarnessModel[] = [];
     for (const line of result.stdout.split(/\r?\n/)) {
       const [id, ...label] = line.trim().split(/\t+/);
       if (!id || !label.length) continue;
-      models.push({ id, name: label.join(' '), harness: this.id, supportsEffort: false });
+      models.push({ id, name: label.join(' '), harness: this.id });
     }
     await Promise.all(models.map(async model => {
-      model.supportedEfforts = await effortLevels(binary, model.id, env);
-      model.supportsEffort = model.supportedEfforts.length > 0;
+      try {
+        model.supportedEfforts = await effortLevels(binary, model.id, env);
+      } catch (e) {
+        this.effortProblems.push(`could not discover effort for ${model.id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      model.supportsEffort = model.supportedEfforts && model.supportedEfforts.length > 0;
     }));
-    const out = models.length ? models : fallback;
-    this.modelCache = { models: out, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
-    return out;
+    if (!models.length) return standIn("'agy models' listed no model");
+    this.problem = null;
+    this.modelCache = { models, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
+    return models;
   }
 
   compileStageArgs(opts: StageCompileOptions): HarnessInvocation {

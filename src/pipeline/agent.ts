@@ -5,7 +5,7 @@ import { extract, modeFor, rulesFor } from '../permissions/index.js';
 import { toolNotes } from '../config/toolNotes.js';
 import { agentFor, harnessFor, testDir, testFramework } from '../config/settings.js';
 import { withOwnCli } from './launcher.js';
-import { at, stamp, stop, stopIfAborted, tick, type AgentStage, type Ctx, type From } from './context.js';
+import { at, setAside, stamp, stop, stopIfAborted, tick, type AgentStage, type Ctx, type From } from './context.js';
 import { HANDOFF_STAGES, consumeHandoff } from './handoff.js';
 import { modelEnvOf, modelFlags, providerEnv, stageModel } from './models.js';
 import { ciFailureInput, existingRedTestsInput, manualInput, mergeFailureInput, prCommentsInput, renderPrompt } from './prompts.js';
@@ -249,7 +249,8 @@ export function stageFlags(ctx: Ctx, stage: AgentStage): { args: string[]; env: 
   const sm = stageModel(stage, modelEnvOf(ctx));
   ctx.status.model = sm.model;
   ctx.status.effort = sm.effort;
-  ctx.out(sm.provider.effortFlag && sm.effort ? `   model=${sm.model} effort=${sm.effort}` : `   model=${sm.model} (provider without effort)`);
+  const detail = !sm.provider.effortFlag ? '(provider without effort)' : sm.effort ? `effort=${sm.effort}` : '(model default effort)';
+  ctx.out(`   model=${sm.model} ${detail}`);
   return { args: modelFlags(sm), env: providerEnv(sm.provider), model: sm.provider.model, effort: sm.effort, hasEffort: sm.provider.effortFlag && Boolean(sm.effort) };
 }
 
@@ -287,14 +288,15 @@ function harnessSelection(
   const selected = agentFor(ctx.config, stage);
   const up = stage.toUpperCase().replace(/-/g, '_');
   const configuredModel = ctx.force?.model || ctx.env[`MODEL_${up}`] || (selected.harness === harness.id ? selected.model : undefined) || ctx.env.SDLC_MODEL;
-  const configuredEffort = ctx.force?.effort || ctx.env[`EFFORT_${up}`] || selected.effort || ctx.env.SDLC_EFFORT;
-  return harness.selectStageModel?.({
+  const effort = flags.hasEffort ? flags.effort || undefined : undefined;
+  const selection = harness.selectStageModel?.({
     defaultModel: flags.model,
     defaultEffort: flags.effort,
     hasEffort: flags.hasEffort,
     configuredModel,
-    configuredEffort,
-  }) || { model: configuredModel || '', effort: configuredEffort };
+    configuredEffort: effort,
+  });
+  return { model: selection?.model ?? configuredModel ?? '', effort };
 }
 
 /** The variable a "Raise timeout" retry sets: `<stage>:<ms>`, a longer limit for that stage's next agent only. */
@@ -374,6 +376,8 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
   let rc: number;
   const timeoutMs = takeRetryTimeout(ctx, stage);
   for (;;) {
+    // Copied, not moved: the files stay where they are until the agent writes over them.
+    setAside(ctx, [`${base}.json`, `${base}.err`, `${base}.log`], true);
     rc = await ctx.spawnAgent({
       ...(timeoutMs ? { timeoutMs } : {}),
       command: invocation.command,
@@ -493,6 +497,7 @@ export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
   const inv = harness.compileAuditArgs({ prompt: 'Reply with the single word OK. Do not read or change any file.', model: selection.model, effort: selection.effort, cwd: ctx.root });
   const started = Date.now();
   ctx.out(`   checking that ${harness.id}${selection.model ? ` · ${selection.model}` : ''} can run before the stage starts`);
+  setAside(ctx, [`${base}.json`, `${base}.err`]);
   const rc = await ctx.spawnAgent({
     timeoutMs: 120_000,
     command: inv.command, args: inv.args, cwd: ctx.root,
@@ -561,7 +566,9 @@ export async function runAudit(
   const logFile = at(ctx, `${ctx.log}/${name}.log`);
   const harnessId = harnessFor(ctx.config, stage);
   const harness = defaultRegistry.get(harnessId) || defaultRegistry.get('claude')!;
-  const selection = harnessSelection(ctx, stage, { model: flags.model || '', effort: flags.effort || '', hasEffort: Boolean(flags.effort) }, harness);
+  const sm = flags.effort === undefined && harness.id !== 'claude' ? stageModel(stage, modelEnvOf(ctx)) : undefined;
+  const effort = flags.effort ?? sm?.effort ?? '';
+  const selection = harnessSelection(ctx, stage, { model: flags.model || '', effort, hasEffort: Boolean(effort) }, harness);
   noteStageRoundAgent(ctx, stage, harness.id, selection.model || flags.model || '');
   const inv = harness.compileAuditArgs({
     prompt,
@@ -569,6 +576,7 @@ export async function runAudit(
     effort: selection.effort,
     cwd: ctx.root,
   });
+  setAside(ctx, [rawFile, errFile, logFile]);
   const rc = await ctx.spawnAgent({
     command: inv.command,
     args: inv.args,

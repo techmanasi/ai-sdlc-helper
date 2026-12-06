@@ -24,7 +24,7 @@ export interface HarnessModel {
   /** Owning harness identifier */
   harness: HarnessId;
   /** Whether reasoning effort can be configured for this model */
-  supportsEffort: boolean;
+  supportsEffort?: boolean;
   /** The effort/variant identifiers accepted by this model, when discovered. */
   supportedEfforts?: string[];
   /** Default reasoning effort, if supported */
@@ -106,6 +106,8 @@ export interface ModelCatalogAdapter {
   validateModel(modelId: string, env?: NodeJS.ProcessEnv): Promise<boolean>;
   /** Invalidate any cached catalog (e.g. after a model-incompatibility error) */
   invalidateCache(): void;
+  catalogProblem?(): string | null;
+  catalogWarnings?(): string[];
   /** Return a model already loaded into this adapter without triggering discovery. */
   getCachedModel?(modelId: string): HarnessModel | undefined;
 }
@@ -166,6 +168,15 @@ export interface AgentHarness {
     configuredModel?: string;
     configuredEffort?: string;
   }): { model: string; effort?: string };
+  /**
+   * Why the last model list is not the CLI's own (discovery failed and a built-in list stands in); null or absent when
+   * it is. A model is not refused on the word of a stand-in list.
+   */
+  catalogProblem?(): string | null;
+  catalogWarnings?(): string[];
+  cachedModel?(id: string): HarnessModel | undefined;
+  /** True when the model's id alone says it takes no effort. */
+  takesNoEffort?(model: string): boolean;
 }
 
 /** Metadata for pluggable external harnesses loaded as extensions. */
