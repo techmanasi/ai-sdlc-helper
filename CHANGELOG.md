@@ -11,6 +11,9 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
 ## [Unreleased]
 
 ### Behaviour changes to know before upgrading
+- **A discarded task starts fresh.** The next Start or Restart makes a new branch from the base and takes nothing
+  from earlier attempts, committed or not. Older branches are left as they are. A branch you put back with the command
+  Discard saved is still continued.
 - **Review fix-loop red gate and run-wide loop limit:** Review `missing-test` findings now accept new passing tests that fail before Implement (skipping Implement when nothing fails), while `blocker` findings require a failing test on the current tree; `review.maxLoops` now counts across the whole run (persisted across resumes and reset on Spec, Plan, Discard or Restart).
 - **A usage limit now stops the run.** The message names the reset time and the agent is not run again. To wait it
   out as before, set `SDLC_LIMIT_RETRY` to the seconds between tries (default 0, off); `SDLC_LIMIT_MAX_WAIT` caps the
