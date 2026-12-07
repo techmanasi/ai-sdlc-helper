@@ -250,7 +250,7 @@ export function stageFlags(ctx: Ctx, stage: AgentStage): { args: string[]; env: 
   ctx.status.model = sm.model;
   ctx.status.effort = sm.effort;
   const detail = !sm.provider.effortFlag ? '(provider without effort)' : sm.effort ? `effort=${sm.effort}` : '(model default effort)';
-  ctx.out(`   model=${sm.model} ${detail}`);
+  ctx.out(`   model=${sm.model || `(${harnessFor(ctx.config, stage)}'s own default)`} ${detail}`);
   return { args: modelFlags(sm), env: providerEnv(sm.provider), model: sm.provider.model, effort: sm.effort, hasEffort: sm.provider.effortFlag && Boolean(sm.effort) };
 }
 
