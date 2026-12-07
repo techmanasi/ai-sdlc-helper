@@ -3,7 +3,7 @@
 // `provider/model` id overflows the card. The panel is fixed-positioned because the rail scrolls and would clip
 // an absolutely positioned popup.
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
-import { filterModels } from './stageAgent';
+import { filterModels, listNote } from './stageAgent';
 import { configValue, nextIndex } from './modelFilter';
 import { REFRESH_IDLE, runRefresh, type RefreshState } from './modelRefresh';
 
@@ -30,6 +30,8 @@ interface ModelSelectProps {
   onChange: (value: string) => void;
   /** Refetches the settings with fresh model lists; when given, the open list offers "Refresh models". */
   onRefresh?: () => Promise<void>;
+  /** Why the harness's own models could not be listed. */
+  problem?: string;
 }
 
 interface Panel {
@@ -45,7 +47,7 @@ const MIN_HEIGHT = 120;
 const GAP = 4;
 const EDGE = 8;
 
-export function ModelSelect({ name, models, value, defaultLabel, harness, taken, multipleProvider, onChange, onRefresh }: ModelSelectProps) {
+export function ModelSelect({ name, models, value, defaultLabel, harness, taken, multipleProvider, onChange, onRefresh, problem }: ModelSelectProps) {
   const [refresh, setRefresh] = useState<RefreshState>(REFRESH_IDLE);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -150,10 +152,12 @@ export function ModelSelect({ name, models, value, defaultLabel, harness, taken,
   const refreshModels = () => { void runRefresh(onRefresh, setRefresh).then(() => search.current?.focus()); };
 
   const label = value || defaultLabel;
+  const note = listNote(harness, problem, models.length);
   return (
     <span class="picker">
       <button ref={trigger} type="button" class="sel pick-btn" aria-label={`${name} model`} aria-haspopup="listbox"
-        aria-expanded={open} title={label} onClick={() => (open ? close() : show())}>
+        aria-expanded={open} title={note ? `${label}\n${note}` : label} onClick={() => (open ? close() : show())}>
+        {note && <span class="s-paused" aria-hidden="true">!</span>}
         <span class="pick-text">{label}</span>
         <span class="pick-caret" aria-hidden="true">▾</span>
       </button>
@@ -166,6 +170,7 @@ export function ModelSelect({ name, models, value, defaultLabel, harness, taken,
             <option value="">All providers</option>
             {providers.map(([id, label]) => <option value={id}>{label}</option>)}
           </select>}
+          {note && <p class="small s-paused" role="status" style={{ margin: '4px 0' }}>{note}</p>}
           <div class="pick-list" id={listId} role="listbox" aria-label={`${name} models`} style={{ maxHeight: `${panel.height - 44}px` }}>
             <button type="button" id={`${listId}-opt-0`} role="option" aria-selected={!value} disabled={false}
               class={`pick-item${active === 0 ? ' pick-active' : ''}${!value ? ' pick-selected' : ''}`}

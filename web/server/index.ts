@@ -206,12 +206,19 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
   const harnessModels = async (refresh = false) => {
     if (refresh) for (const h of reg.list()) h.invalidateModels?.();
-    const out: Record<string, { id: string; name: string; displayName?: string; supportsEffort?: boolean; supportedEfforts?: string[]; defaultEffort?: string; providerId?: string; providerName?: string }[]> = {};
-    for (const h of reg.list()) out[h.id] = (await h.listModels(env)).map(m => ({
-      id: m.id, name: m.name, displayName: m.displayName, supportsEffort: m.supportsEffort, supportedEfforts: m.supportedEfforts,
-      defaultEffort: m.defaultEffort, providerId: m.providerId, providerName: m.providerName,
-    }));
-    return out;
+    const models: Record<string, { id: string; name: string; displayName?: string; supportsEffort?: boolean; supportedEfforts?: string[]; defaultEffort?: string; providerId?: string; providerName?: string }[]> = {};
+    // Why an agent's list could not be read: its picker says so, as what it shows then is a built-in list or nothing.
+    const modelProblems: Record<string, string> = {};
+    const listed = await Promise.all(reg.list().map(async h => ({ h, found: await h.listModels(env) })));
+    for (const { h, found } of listed) {
+      models[h.id] = found.map(m => ({
+        id: m.id, name: m.name, displayName: m.displayName, supportsEffort: m.supportsEffort, supportedEfforts: m.supportedEfforts,
+        defaultEffort: m.defaultEffort, providerId: m.providerId, providerName: m.providerName,
+      }));
+      const problem = h.catalogProblem?.();
+      if (problem) modelProblems[h.id] = problem;
+    }
+    return { models, modelProblems };
   };
 
   /** The runs of <p> that are running or paused: a settings change reaches only the runs started after it. */
@@ -578,7 +585,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         fileAgent, personalAgent: personalAgent || {}, sources: agentSources(mergeAgent(fileAgent, personalAgent), personalAgent),
         files: { project: path.join(p.path, 'sdlc.config.json'), personal: registryFile(env) },
         harnesses: [...HARNESS_IDS], stages: [...AGENT_STAGES], efforts: [...EFFORT_LEVELS], stageDefaults: STAGE_DEFAULTS,
-        models: await harnessModels(url.searchParams.get('refresh') === '1'),
+        ...(await harnessModels(url.searchParams.get('refresh') === '1')),
         // Harnesses that run one model through several providers: their picker offers a provider filter.
         multipleProviderHarnesses: reg.list().filter(h => h.multipleProvider).map(h => h.id),
         activeRuns: activeRuns(p),

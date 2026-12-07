@@ -23,6 +23,8 @@ export interface SettingsView {
   multipleProviderHarnesses?: string[];
   stageDefaults: Record<string, { model: string; effort: string }>;
   models: Record<string, ModelInfo[]>;
+  /** Why an agent's models could not be listed (absent on an older server). */
+  modelProblems?: Record<string, string>;
   activeRuns: string[];
   /** The agent settings of sdlc.config.json alone, the personal ones alone, and where each effective setting comes from. */
   fileAgent: { harness?: string; model?: string; effort?: string; stages?: Record<string, StageSetting> };
