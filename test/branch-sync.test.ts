@@ -321,6 +321,52 @@ describe('local branch', () => {
     expect(remoteTip('sdlc/foo')).toBe(tip);
     expect(sh(repo, 'for-each-ref', 'refs/sdlc-backup')).not.toBe('');
   });
+  it('release regression: patch-equivalent parents cannot replace a remote merge resolution', async () => {
+    setup('pushed');
+    const branch = ctx.branch;
+    const base = remoteTip(branch);
+    sh(other, 'fetch', 'origin');
+    for (const dir of [repo, other]) {
+      sh(dir, 'checkout', '-B', 'side', base);
+      write(dir, 'app.txt', 'side\n');
+      sh(dir, 'commit', '-am', 'side change');
+      sh(dir, 'checkout', '-B', branch, base);
+      write(dir, 'app.txt', 'branch\n');
+      sh(dir, 'commit', '-am', 'branch change');
+      expect(spawnSync('git', ['merge', 'side'], { cwd: dir }).status).toBe(1);
+      write(dir, 'app.txt', dir === other ? 'hand-written remote resolution\n' : 'branch\n');
+      sh(dir, 'commit', '-am', 'resolve conflict');
+    }
+    sh(other, 'push', 'origin', branch);
+    const remote = remoteTip(branch);
+    const local = ctx.git.head();
+    sh(repo, 'fetch', 'origin');
+    expect(sh(repo, 'cherry', local, remote).split('\n')).toEqual([expect.stringMatching(/^-/), expect.stringMatching(/^-/)]);
+    const outcome = await sync().catch(e => e);
+    expect(remoteTip(branch)).toBe(remote);
+    expect(ctx.git.head()).toBe(local);
+    expect(outcome).toBeInstanceOf(Exit);
+    expect(lines.join('\n')).toMatch(/merge.*resume/i);
+  });
+
+  it('release regression: resume preserves a partially resolved manual merge', async () => {
+    setup('pushed');
+    sh(repo, 'checkout', '-b', 'manual-side');
+    localCommit('app.txt', 'side\n');
+    sh(repo, 'checkout', ctx.branch);
+    localCommit('app.txt', 'branch\n');
+    expect(spawnSync('git', ['merge', 'manual-side'], { cwd: repo }).status).toBe(1);
+    const mergeHead = sh(repo, 'rev-parse', 'MERGE_HEAD');
+    const index = sh(repo, 'ls-files', '-u');
+    write(repo, 'app.txt', 'my unfinished resolution\n');
+    const outcome = await sync().catch(e => e);
+    expect(read(repo, 'app.txt')).toBe('my unfinished resolution\n');
+    expect(sh(repo, 'rev-parse', 'MERGE_HEAD')).toBe(mergeHead);
+    expect(sh(repo, 'ls-files', '-u')).toBe(index);
+    expect(outcome).toBeInstanceOf(Exit);
+    expect(lines.join('\n')).toMatch(/merge.*resume/i);
+  });
+
   it('L: diverged: backup, rebase (no merge commit), lease push', async () => {
     setup('pushed');
     onGithub('sdlc/foo', 'theirs.txt', 'theirs\n');

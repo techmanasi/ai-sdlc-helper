@@ -27,19 +27,15 @@ function record(ctx: Ctx, action: string, detail?: string): void {
 
 const refExists = (ctx: Ctx, ref: string): boolean => ctx.git.tryRun('rev-parse', '--verify', '-q', ref) !== null;
 
-/** Decision 7: a rebase, merge or cherry-pick left in progress is aborted first, and said so. */
+/** Decision 7: a rebase or cherry-pick left in progress is aborted first, and said so. */
 function abortStuck(ctx: Ctx): void {
   const git = ctx.git;
   const busy: string[] = [];
   if (inRebase(git)) busy.push('rebase');
-  if (refExists(ctx, 'MERGE_HEAD')) busy.push('merge');
   if (refExists(ctx, 'CHERRY_PICK_HEAD')) busy.push('cherry-pick');
   if (!busy.length) return;
   const onError = (where: string, text: string): void => keep(ctx, where, text);
   abortAll(git, onError);
-  if (refExists(ctx, 'MERGE_HEAD')) {
-    try { git.run('merge', '--abort'); } catch (e) { onError('merge --abort', cleanMessage(e)); }
-  }
   const text = `a ${busy.join(' and a ')} was in progress and was aborted first`;
   keep(ctx, 'abort', text);
   log(ctx, text);
@@ -322,6 +318,9 @@ async function moveFromBase(ctx: Ctx, resume: From, reason: MoveReason, why: str
 export async function syncBranch(ctx: Ctx, opts: { caller: string; resume: From }): Promise<void> {
   const git = ctx.git;
   const { resume } = opts;
+  if (refExists(ctx, 'MERGE_HEAD')) {
+    stop(ctx, `ERROR: A merge is in progress in ${ctx.root}. Finish the merge there, then resume: ${resumeCommand(ctx.slug, resume)}`, 1, resume);
+  }
   abortStuck(ctx);
   reattach(ctx, resume);
 
@@ -472,6 +471,11 @@ export async function syncBranch(ctx: Ctx, opts: { caller: string; resume: From 
   }
 
   // Diverged. K: the same patches (a rebase on one side only): a backup and a lease push.
+  // git cherry omits merges, including changes made while resolving their conflicts.
+  const merge = git.run('rev-list', '--merges', '-1', `${before}..${remote}`).trim();
+  if (merge) {
+    stop(ctx, `ERROR: origin/${branch} contains merge ${short(merge)}. Reconcile the branches manually to preserve its resolution, then resume: ${resumeCommand(ctx.slug, resume)}`, 1, resume);
+  }
   const cherry = git.lines('cherry', before, remote).map(l => l.trim()).filter(Boolean);
   const finding = (reason: string, text: string): PushFinding => ({ kind: reason === 'same-commits' ? 'same-commits' : 'diverged', reason, text, local: before, remote, base: baseRef });
   if (cherry.length && cherry.every(l => l.startsWith('-'))) {

@@ -236,11 +236,10 @@ export function conflictingFiles(git: Git, ours: string, theirs: string): string
  * rebase, conflicts resolved commit by commit, the check, and a push with the lease. Every stop leaves the local branch
  * where it was and the remote untouched (a rebased attempt is kept under refs/sdlc-attempt/<branch>).
  */
-async function resolveConflictsOnCleanTree(o: ResolveOptions): Promise<ResolveOutcome> {
-  const { git, branch, out } = o;
+export async function resolveConflicts(o: ResolveOptions): Promise<ResolveOutcome> {
+  const { git, branch } = o;
   const remote = o.remote || 'origin';
   const base = o.base || 'main';
-  const docDirs = o.docDirs || [];
   const resolved: FileResolution[] = [];
 
   if (git.tryRun('remote', 'get-url', remote) === null) return { kind: 'skipped', reason: `no ${remote} remote: nothing to bring up to date` };
@@ -248,7 +247,7 @@ async function resolveConflictsOnCleanTree(o: ResolveOptions): Promise<ResolveOu
   const merged = o.mergedReason?.();
   if (merged) return { kind: 'skipped', reason: merged };
   const remoteRef = `refs/remotes/${remote}/${branch}`;
-  let remoteSha = sha(git, remoteRef);
+  const remoteSha = sha(git, remoteRef);
   if (!remoteSha) return { kind: 'skipped', reason: `${branch} is not on ${remote} (Finalise did not push it): nothing to bring up to date` };
   const upstream = sha(git, `refs/remotes/${remote}/${base}`);
   if (!upstream) return { kind: 'skipped', reason: `${remote}/${base} does not exist` };
@@ -260,6 +259,16 @@ async function resolveConflictsOnCleanTree(o: ResolveOptions): Promise<ResolveOu
   }
   o.onStart?.();
 
+  return withBriefLinkSetAside(o, () => resolveOnCleanTree(o, upstream, remoteSha, adopted));
+}
+
+async function resolveOnCleanTree(o: ResolveOptions, upstream: string, remoteSha: string, adopted: boolean): Promise<ResolveOutcome> {
+  const { git, branch, out } = o;
+  const remote = o.remote || 'origin';
+  const base = o.base || 'main';
+  const remoteRef = `refs/remotes/${remote}/${branch}`;
+  const docDirs = o.docDirs || [];
+  const resolved: FileResolution[] = [];
   if (git.run('rev-parse', '--abbrev-ref', 'HEAD').trim() !== branch) git.run('checkout', '-q', branch);
   if (git.run('status', '--porcelain', '--untracked-files=no').trim()) {
     return { kind: 'stopped', reason: `${branch} has uncommitted changes: commit or discard them first`, offer: false, resolved };
@@ -443,35 +452,38 @@ function fetchOk(o: Pick<ResolveOptions, 'git' | 'onError'>, remote: string, whe
   }
 }
 
-/** Finalise stamps `pr: <url>` into the brief and leaves it uncommitted: that is the pipeline's own change, not the user's. */
-const isBriefOnly = (git: Git): string[] | null => {
-  const dirty = git.run('status', '--porcelain', '--untracked-files=no').split('\n').filter(Boolean);
-  const files = dirty.map((l) => l.slice(3).trim());
-  return dirty.length && dirty.every((l) => l[0] === ' ' && l[1] === 'M') && files.every((f) => path.basename(f) === 'brief.md') ? files : null;
-};
-
-/**
- * resolveConflictsOnCleanTree, after setting aside the pipeline's own uncommitted brief header (the PR link) and putting it back
- * on every exit. Any other uncommitted change still stops the stage.
- */
-export async function resolveConflicts(o: ResolveOptions): Promise<ResolveOutcome> {
-  const files = o.git.tryRun('rev-parse', '--git-dir') === null ? null : isBriefOnly(o.git);
-  if (!files) return resolveConflictsOnCleanTree(o);
-  const saved = files.map((f) => ({ f, text: fs.readFileSync(path.join(o.git.root, f), 'utf8') }));
-  o.git.run('checkout', '--', ...files);
-  try {
-    return await resolveConflictsOnCleanTree(o);
-  } finally {
-    for (const { f, text } of saved) {
-      const file = path.join(o.git.root, f);
-      const header = /^---\n[\s\S]*?\n---\n/.exec(text)?.[0];
-      // Put the header back on whatever the brief is now; a brief that was rewritten meanwhile keeps its own text.
-      if (header && fs.existsSync(file)) {
-        const now = fs.readFileSync(file, 'utf8');
-        if (!now.startsWith('---\n')) fs.writeFileSync(file, `${header}\n${now.replace(/^\n+/, '')}`);
-      }
-    }
+// A PR-only header may stay uncommitted while the branch is rebased. Keep a recoverable
+// copy until Git has reapplied it, even if the process stops or the upstream brief changes.
+async function withBriefLinkSetAside(o: ResolveOptions, resolve: () => Promise<ResolveOutcome>): Promise<ResolveOutcome> {
+  const { git } = o;
+  const dirty = git.run('status', '--porcelain', '-z', '--untracked-files=no').split('\0').filter(Boolean);
+  if (!dirty.length) return resolve();
+  const files: string[] = [];
+  for (const row of dirty) {
+    const file = row.slice(3);
+    if (!row.startsWith(' M ') || path.basename(file) !== 'brief.md') break;
+    const text = fs.readFileSync(path.join(git.root, file), 'utf8');
+    const header = /^---\npr: https?:\/\/\S+\n---\n\n/.exec(text);
+    if (!header || text.slice(header[0].length) !== git.run('show', `:${file}`)) break;
+    files.push(file);
   }
+  if (files.length !== dirty.length || git.run('rev-parse', '--abbrev-ref', 'HEAD').trim() !== o.branch || git.run('diff', '--summary').trim()) {
+    return { kind: 'stopped', reason: `${o.branch} has uncommitted changes: commit or stash them first`, offer: false, resolved: [] };
+  }
+  // refs/stash is shared by all worktrees. Pin this worktree's snapshot by its own object ID.
+  const copy = git.run('stash', 'create', `SDLC: preserve brief PR link for ${o.branch}`).trim();
+  if (!copy) return resolve();
+  git.run('update-ref', `refs/sdlc-backup/${o.branch}/brief/${copy}`, copy);
+  o.out(`   saved the brief PR link in stash commit ${copy}`);
+  git.run('--literal-pathspecs', 'checkout', '--', ...files);
+  return resolve().finally(() => {
+    try { git.run('stash', 'apply', copy); } catch (e) {
+      const message = `Could not restore the brief PR link from stash ${copy}. Inspect git status and reconcile the saved brief before resuming. ${(e as Error).message}`;
+      o.onError?.('restore brief', message);
+      o.out(message);
+      throw new Error(message);
+    }
+  });
 }
 
 /** What the check printed when it failed: the log it is in, the counts, and the tests that failed. */
