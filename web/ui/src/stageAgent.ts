@@ -18,6 +18,11 @@ export function recordedDefaults(record: { model: string; effort: string; harnes
   return { model: record.harness ? record.harnessModel || '' : record.model, effort: record.effort };
 }
 
+/** The agent CLIs whose sign-in the project's checks could not confirm (gh is not an agent). */
+export function unconfirmedSignIns(checks: ReadonlyArray<{ name: string; ok: boolean }>): string[] {
+  return checks.filter(c => !c.ok).map(c => /^(claude|codex|agy) sign-in$|^(opencode) models$/.exec(c.name)).flatMap(m => (m ? [m[1] || m[2]] : []));
+}
+
 /** The label of a selector's "no choice" row: the value a stage would take, when there is one. */
 export function defaultChoiceLabel(value: string | undefined, fallback = 'default'): string {
   return value ? `default (${value})` : fallback;

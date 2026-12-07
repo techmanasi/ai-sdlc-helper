@@ -46,6 +46,8 @@ const SIGN_IN_TIMEOUT_MS = 10_000;
 const AGENT_SIGN_IN: Record<string, { args: string[]; fix: string }> = {
   claude: { args: ['auth', 'status'], fix: 'run claude auth login' },
   codex: { args: ['login', 'status'], fix: 'run codex login' },
+  // agy has no status command: listing its models needs a signed-in account.
+  agy: { args: ['models'], fix: 'run agy and sign in' },
 };
 
 /** The backlog folder: from the resolved settings, else a usable backlogDir in sdlc.config.json, else Docs/backlog. */
