@@ -18,7 +18,8 @@ import {
   alive, isRunning, killTree, mainTree, projectRoot, now, readRecord, recordFile, recordedSlugs, registryDir, runState, startOf, writeRecord, type RunRecord,
 } from './records.js';
 import { startSupervisor, type SetupStep } from './supervisor.js';
-import { dropRunOptions, runOptionsFile } from './options.js';
+import { dropRunOptions, readRunOptions, runOptionsFile, saveRunOptions } from './options.js';
+import { mergeChoices, type RunChoices } from './choices.js';
 import { closeRunLogs } from './close-logs.js';
 import { identity } from './proc.js';
 import { keepError } from '../pipeline/errors.js';
@@ -338,6 +339,8 @@ export interface StartOptions {
   from?: string;
   /** The run's own agent, model and effort, for every stage. */
   force?: Force;
+  /** What this launch itself chooses (agent, model, effort variables); kept with the run. */
+  choices?: RunChoices;
   /** The user's instruction for the agent of stage <to>: written to the run's logs/handoff.json before the pipeline starts. */
   note?: { to: string; text: string };
 }
@@ -459,13 +462,23 @@ export function start(ctx: RunContext, slug: string, opts: StartOptions = {}): O
       branch, base, root: ctx.root, ...(opts.from ? { from: opts.from } : {}),
     };
     if (!created) takeCheckpoint(ctx, slug, wt, opts.from, rec);
+    let choices: RunChoices;
+    try {
+      const saved = readRunOptions(ctx.reg, slug).choices || {};
+      choices = mergeChoices(saved, { ...opts.choices, ...forceEnv(opts.force) });
+      if (JSON.stringify(choices) !== JSON.stringify(saved)) saveRunOptions(ctx.reg, slug, { choices });
+    } catch (e) {
+      return refuse(1, (e as Error).message);
+    }
+    const chosen = Object.entries(choices).map(([k, v]) => `${k}=${v}`).join(' ');
+    if (chosen) fs.appendFileSync(log, `this run's own choices: ${chosen}\n`);
     let pid: number;
     try {
       pid = startSupervisor({
         slug, recordFile: recordFile(ctx.reg, slug), interruptFile: regFile(ctx, slug, 'interrupt'), logFile: log,
         outFile: path.join(logs, 'run.out'), cwd: wt, argv: pipelineArgv(slug, opts.from, ctx.env), setup, setupMarker: marker,
         record: { ...record, pid: 0 }, prefix: ctx.branchPrefix,
-      }, { ...pipelineEnv(ctx, slug), ...forceEnv(opts.force) });
+      }, { ...pipelineEnv(ctx, slug), ...choices });
     } catch (e) {
       return refuse(1, `could not start the pipeline: ${(e as Error).message}`);
     }
@@ -752,7 +765,7 @@ export async function restart(ctx: RunContext, slug: string, opts: StartOptions 
   // A restart is the same run again: its saved choices (auto-accept) stay.
   const d = await discard(ctx, slug, { yes: opts.yes, stop: true, keepOptions: true });
   if (d.code !== 0 && d.code !== 1) return d; // 1: nothing to discard, which is fine
-  const s = start(ctx, slug, { from: opts.from, force: opts.force, note: opts.note });
+  const s = start(ctx, slug, { from: opts.from, force: opts.force, choices: opts.choices, note: opts.note });
   return { code: s.code, out: [...(d.code === 0 ? d.out : []), ...s.out], err: s.err };
 }
 

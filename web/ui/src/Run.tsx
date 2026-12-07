@@ -16,6 +16,7 @@ import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
 import { PrCi } from './PrCi';
 import { defaultChoiceLabel, pickProblem, recordedDefaults } from './stageAgent';
+import { withCleared, withSavedRows } from './runChoices';
 import { Cli, copy, CopyButton, Dropdown, ErrorBox, GearIcon, GLYPH, Markdown, Panel, Spinner, stateClass, useApp } from './ui';
 import { defaultPick, needsResumeConfirm, resumeCommand, resumeOptions } from './resume';
 import { errorDetailsOf, isResumeCommand, recoveryOptions, stopCard, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
@@ -361,14 +362,18 @@ export function Run({ slug }: { slug: string }) {
     poll: () => load(),
     banner: on => setError(on ? 'Lost the connection to the server; retrying…' : ''),
   });
-  const { error: limitError, env: envObj, summary: reviewLimitSummary, canLaunch } = reviewLimitOptions(env);
+  const { error: limitError, env: chosenEnv, summary: reviewLimitSummary, canLaunch } = reviewLimitOptions(env);
+  const envObj = withCleared(chosenEnv, v?.choices);
+  // The run's kept choices show in the pickers, also when they were made on New item, in a terminal or another browser.
+  const kept = JSON.stringify(v?.choices || {});
+  useEffect(() => { setEnv(rows => withSavedRows(rows, JSON.parse(kept))); }, [project, slug, kept]);
   useEffect(() => {
     if (!limitError) saveEnv(project, slug, env);
   }, [project, slug, env, limitError]);
 
   const limitRow = env.find(([k]) => k.trim() === REVIEW_LIMIT_ENV);
   const limitDraft = limitRow ? limitRow[1] : '';
-  const envArgs = Object.entries(envObj).map(([k, val]) => `${k}=${val}`);
+  const envArgs = Object.entries(chosenEnv).map(([k, val]) => `${k}=${val}`);
   const setEnvVar = (k: string, val: string) => setEnv(rows => setEnvValue(rows, k, val));
 
   /** Applies a confirmed run-level override; an agent change also drops a model the new agent does not offer. */
