@@ -117,6 +117,7 @@ describe('stageRecoveryHint diagnostics engine', () => {
       stage: 'Spec',
       state: 'paused',
       exitCode: 2,
+      permissions: [{ tool: 'bash', detail: 'curl http://example.com' }],
       questions: [
         { n: 1, title: 'Session TTL', answer: '', suggested: '24h' },
         { n: 2, title: 'OAuth Provider', answer: 'GitHub', suggested: 'GitHub' },
@@ -132,19 +133,23 @@ describe('stageRecoveryHint diagnostics engine', () => {
     expect(recovery.escapeHatch?.command).toContain('--from plan');
   });
 
-  it('diagnoses Spec pause when permissions are pending', () => {
+  it.each([
+    ['Spec', 'spec'], ['Plan', 'plan'], ['Red tests', 'red-tests'], ['Implement', 'implement'],
+    ['Test repair', 'test-repair'], ['Review', 'review'], ['Resolve conflicts', 'resolve-conflicts'], ['Finalise', 'finalise'],
+  ])('diagnoses a %s pause when permissions are pending', (stage, from) => {
     const recovery = stageRecoveryHint({
       slug: 'add-user-auth',
-      stage: 'Spec',
+      stage,
       state: 'paused',
       exitCode: 2,
       questions: [],
       permissions: [{ tool: 'bash', detail: 'curl http://example.com' }],
     });
 
-    expect(recovery.stage).toBe('Spec');
+    expect(recovery.stage).toBe(stage);
     expect(recovery.diagnosis).toContain('1 tool authorization(s)');
     expect(recovery.autoAction?.command).toBe('ai-sdlc-helper permit add-user-auth allow all');
+    expect(recovery.escapeHatch?.command).toBe(`ai-sdlc-helper pipeline add-user-auth --from ${from}`);
     expect(recovery.manualAction?.file).toBe('permissions.json');
   });
 

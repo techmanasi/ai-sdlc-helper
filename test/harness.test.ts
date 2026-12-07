@@ -136,7 +136,7 @@ esac
         model: 'gemini-3.8-flash-high',
         effort: 'high',
         mode: 'acceptEdits',
-        allowedCommands: ['npm test'],
+        allowedCommands: ['npm test', 'Bash(ai-sdlc-helper run)'],
       });
 
       expect(inv.command).toBe('agy');
@@ -145,7 +145,7 @@ esac
       expect(inv.args).toContain('--mode');
       expect(inv.args).toContain('accept-edits');
       expect(inv.args).toContain('--settings');
-      expect(inv.args).toContain(JSON.stringify({ permissions: { allow: ['command(npm test)'] } }));
+      expect(inv.args).toContain(JSON.stringify({ permissions: { allow: ['command(npm test)', 'command(ai-sdlc-helper run)'] } }));
     });
 
     it('compiles stage arguments with --dangerously-skip-permissions for bypass mode', () => {
