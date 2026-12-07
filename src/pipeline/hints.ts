@@ -1,3 +1,4 @@
+import { agentSetupProblem } from './agent-help.js';
 import { resumecheck } from '../testcheck/checks.js';
 import type { Ctx } from './context.js';
 
@@ -189,6 +190,19 @@ export function stageRecoveryHint(ctx: RecoveryContext): StageRecovery {
       autoAction: { label: 'Resume at Implement', command: resumeCommand(ctx.slug, 'implement') },
       manualAction: { instruction: 'Restart the run (discards its branch and worktree) to redo this stage.' },
       escapeHatch: { label: 'Resume at Review', command: resumeCommand(ctx.slug, 'review') },
+    };
+  }
+
+  // A missing or signed-out agent CLI: the fix is on this machine, not in the brief or the code.
+  const setup = agentSetupProblem(latest);
+  if (setup && !isPaused) {
+    const stage = ctx.stage || 'Setup';
+    return {
+      stage,
+      diagnosis: `${setup.problem}.`,
+      kind: 'account',
+      autoAction: { label: `Retry ${stage} stage`, command: resumeCommand(ctx.slug, ctx.resumeFrom || toFromStage(stage, ctx.hasTestIssues)) },
+      manualAction: { instruction: `${setup.fix[0].toUpperCase()}${setup.fix.slice(1)} Check with: ai-sdlc-helper doctor` },
     };
   }
 

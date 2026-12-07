@@ -9,7 +9,7 @@ import { wrappers } from './dialogDom';
 import { CodeSearchModal } from './CodeSearchModal';
 import { doctorSetupAction, configuredChecks } from './codeSearchSetup';
 import { ModelSelect } from './ModelSelect';
-import { builtInFor } from './stageAgent';
+import { builtInFor, unconfirmedSignIns } from './stageAgent';
 import { configValue } from './modelFilter';
 import { draftProblem, editorPatch, type EditorDraft } from './editorDialog';
 import { Cli, CopyButton, ErrorBox, useApp } from './ui';
@@ -27,9 +27,10 @@ function Doctor({ name, onSetup, register }: {
   if (error) return <ErrorBox error={error} />;
   if (!checks) return <p class="small muted">Checking…</p>;
   const failed = checks.filter(c => !c.ok && c.required).length;
+  const signedOut = unconfirmedSignIns(checks);
   return (
     <div class="col" style={{ gap: '0' }}>
-      <span class={`small ${failed ? 's-failed' : 's-done'}`} style={{ paddingBottom: '6px' }}>{failed ? `✘ ${failed} required check${failed > 1 ? 's' : ''} failing` : '✔ ready'}</span>
+      <span class={`small ${failed ? 's-failed' : signedOut.length ? 's-paused' : 's-done'}`} style={{ paddingBottom: '6px' }}>{failed ? `✘ ${failed} required check${failed > 1 ? 's' : ''} failing` : signedOut.length ? `! sign-in not confirmed: ${signedOut.join(', ')}` : '✔ ready'}</span>
       {checks.map(c => (
         <div style={{ display: 'grid', gridTemplateColumns: '22px minmax(0,1fr)', gap: '2px 8px', padding: '7px 0', borderTop: '1px solid var(--ln)', fontSize: '13px' }}>
           <span class={c.ok ? 's-done' : c.required ? 's-failed' : 's-paused'}>{c.ok ? '✔' : c.required ? '✘' : '!'}</span>

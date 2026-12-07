@@ -1,6 +1,7 @@
 // Stage agents: headless `claude -p` with the stage's prompt, model, tools and permission mode; the transcript is kept
 // and whatever the agent was refused is recorded for the developer to allow or deny.
 import fs from 'node:fs';
+import { explainAgentFailure } from './agent-help.js';
 import { extract, modeFor, rulesFor } from '../permissions/index.js';
 import { toolNotes } from '../config/toolNotes.js';
 import { agentFor, harnessFor, testDir, testFramework } from '../config/settings.js';
@@ -156,7 +157,8 @@ export function extractAgentFailure(base: string, rc: number): AgentFailureInfo 
       const jsonText = fs.readFileSync(jsonFile, 'utf8');
       try {
         const d = JSON.parse(jsonText);
-        const msg = d.error?.message || d.message || d.api_error || d.error || d.status;
+        // Claude reports a refusal (not logged in, ...) as its result, with is_error set.
+        const msg = d.error?.message || d.message || d.api_error || d.error || (d.is_error ? d.result : null) || d.status;
         if (msg && typeof msg === 'string') {
           structuredSummary ||= msg;
           if (!details.includes(msg)) details.push(msg);
@@ -454,6 +456,7 @@ export async function runAgent(ctx: Ctx, name: string, stage: AgentStage, prompt
   } catch { pending = 0; }
   // Read the failure before recording the round: the row carries the same summary and details the output below prints.
   const failure = rc !== 0 ? extractAgentFailure(base, rc) : undefined;
+  if (failure) failure.summary = explainAgentFailure(harness.id, failure.summary, failure.details, { custom: Boolean(flags.env.ANTHROPIC_BASE_URL) });
   observeRound(ctx, name, stage, base, rc, before, roundStart, failure);
   if (pending > 0) {
     stop(ctx, `   !! agent '${name}' was refused ${pending} action(s): allow or deny them in the pane (or: ai-sdlc-helper permit ${ctx.slug} allow|always|deny all), then resume at ${stage}`, 2, undefined, 'permission');
@@ -509,6 +512,7 @@ export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
   const limit = usageLimit(`${base}.json`, `${base}.err`);
   // No attempt row: the check is not an attempt. The stop reason, with the agent's own message, is the round's error.
   const failure = limit || rc !== 0 ? extractAgentFailure(base, rc || 1) : undefined;
+  if (failure && !limit) failure.summary = explainAgentFailure(harness.id, failure.summary, failure.details, { custom: Boolean(flags.env.ANTHROPIC_BASE_URL) });
   // With limit waiting on, the stage's own agent waits for the reset, so the check does not stop the run.
   if (limit && limitWait(ctx.env).retry > 0) { ctx.out(`   agent check: ${who} hit the usage limit (${limitText(limit, failure)}); the stage's agent waits for the reset`); return; }
   if (limit) stop(ctx, `agent check: ${who} hit the usage limit before the stage started: ${limitText(limit, failure)}`, 1, undefined, 'limit');
