@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "slug": "fix-loop-red-gate-kind",
+  "generatedAt": "2026-12-08T01:15:09",
+  "priced": true,
+  "runs": [
+    {
+      "n": 0,
+      "started": "2026-12-07T21:13:21.378Z",
+      "from": "",
+      "ended": null,
+      "state": "stopped",
+      "wallSec": 0.008,
+      "stages": [],
+      "usage": {
+        "rounds": 0,
+        "durationSec": 0,
+        "turns": 0,
+        "tokens": 0,
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
+    },
+    {
+      "n": 1,
+      "started": "2026-12-08T01:13:21",
+      "from": "spec",
+      "ended": null,
+      "state": null,
+      "wallSec": 108,
+      "stages": [
+        {
+          "stage": "Spec",
+          "passes": 1,
+          "wallSec": 104,
+          "models": [
+            "gemini-4-hydrogen-medium"
+          ],
+          "usage": {
+            "rounds": 1,
+            "durationSec": 90.247891,
+            "turns": 1,
+            "tokens": 110669,
+            "input": 97832,
+            "output": 12837,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 1
+          }
+        }
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 90.247891,
+        "turns": 1,
+        "tokens": 110669,
+        "input": 97832,
+        "output": 12837,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 1
+      }
+    }
+  ],
+  "stages": [
+    {
+      "stage": "Spec",
+      "passes": 1,
+      "wallSec": 104,
+      "models": [
+        "gemini-4-hydrogen-medium"
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 90.247891,
+        "turns": 1,
+        "tokens": 110669,
+        "input": 97832,
+        "output": 12837,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 1
+      }
+    }
+  ],
+  "usage": {
+    "rounds": 1,
+    "durationSec": 90.247891,
+    "turns": 1,
+    "tokens": 110669,
+    "input": 97832,
+    "output": 12837,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "costUsd": null,
+    "estimatedUsd": 0,
+    "unpriced": 1
+  },
+  "wallSec": 108.008
+}
