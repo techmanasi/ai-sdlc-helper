@@ -1,3 +1,7 @@
+---
+pr: https://github.com/techmanasi/ai-sdlc-helper/pull/304
+---
+
 # codex-permissions
 
 Type: improvement
