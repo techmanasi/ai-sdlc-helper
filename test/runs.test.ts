@@ -665,12 +665,18 @@ describe('discard and restart', () => {
     git(wt, 'checkout', '-q', '-b', 'sdlc/alpha_2');
     expect((await cli(['discard', 'alpha', '--yes'])).status).toBe(0);
     const old = git(repo, 'rev-parse', 'sdlc/alpha');
+    const origin = path.join(tmp, 'origin.git');
+    git(repo, 'clone', '-q', '--bare', repo, origin);
+    git(repo, 'remote', 'add', 'origin', origin);
+    git(repo, 'fetch', '-q', 'origin');
 
     expect((await cli(['start', 'alpha'])).status).toBe(0);
     await finished('alpha');
     expect(record('alpha').branch).not.toBe('sdlc/alpha');
     expect(fs.existsSync(path.join(record('alpha').worktree, 'stray.txt'))).toBe(false);
     expect(git(repo, 'rev-parse', 'sdlc/alpha')).toBe(old);
+    // the new branch follows nothing yet, or the pipeline would take it for one deleted from GitHub
+    expect(git(repo, 'for-each-ref', '--format=%(upstream)', `refs/heads/${record('alpha').branch}`)).toBe('');
   });
 
   test('a branch put back after discard, with the saved command, is continued', async () => {

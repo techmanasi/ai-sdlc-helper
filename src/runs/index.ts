@@ -449,7 +449,8 @@ export function start(ctx: RunContext, slug: string, opts: StartOptions = {}): O
         }
       }
       const add = branchExists(ctx, branch) ? git(ctx.root, ['worktree', 'add', wt, branch], ctx.env)
-        : git(ctx.root, ['worktree', 'add', wt, '-b', branch, ...(track ? ['--track'] : []), startPoint], ctx.env);
+        // --no-track: git would otherwise link a branch made from origin/<base> to it, which reads later as "pushed before".
+        : git(ctx.root, ['worktree', 'add', wt, '-b', branch, track ? '--track' : '--no-track', startPoint], ctx.env);
       fs.appendFileSync(log, add.stdout + add.stderr);
       if (add.status !== 0) return refuse(1, `git worktree add ${wt} failed: ${add.stderr.trim().split('\n').pop()}`);
       created = true;
