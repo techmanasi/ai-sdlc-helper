@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { commitTriage, triage, type RunClaude } from '../triage.js';
+import { commitTriage, triage, triageAgent, type RunClaude } from '../triage.js';
 import { exists } from '../util.js';
 import type { ParsedArgs } from './args.js';
 import type { Io } from './main.js';
@@ -47,7 +47,10 @@ export async function triageCommand(a: ParsedArgs, io: Io & { runClaude?: RunCla
 
   const headless = a.flag('--print') || !io.ask;
   if (!headless) io.out('Starting Claude with the triage prompt. Answer its questions; when it has written the items, end the session (/exit) to come back here.');
-  const r = await triage({ root, report, headless, model: a.value('--model'), env, run: io.runClaude });
+  const agent = triageAgent(root, env, a.value('--model'));
+  if (agent.problem) { io.err(`ERROR: ${agent.problem}`); return 2; }
+  if (agent.note) io.out(agent.note);
+  const r = await triage({ root, report, headless, model: agent.model, effort: agent.effort, env, run: io.runClaude });
   if (headless && r.output.trim()) io.out(r.output.trim());
   const { added, orphans, outside } = r.result;
 

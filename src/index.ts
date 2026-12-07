@@ -86,7 +86,7 @@ export { FROM_STAGES, AGENT_STAGES, type From, type AgentStage } from './pipelin
 export type { StatusLine, WaitSignal } from './pipeline/status.js';
 export { writeWaitSignal } from './pipeline/status.js';
 export {
-  triage, triagePrompt, indexItems, commitTriage, triageTools, TRIAGE_DIR, newRunId, triageRunDir, createTriageWorktree, removeTriageWorktree,
+  triage, triageAgent, triageModelArgs, triagePrompt, indexItems, commitTriage, triageTools, TRIAGE_DIR, newRunId, triageRunDir, createTriageWorktree, removeTriageWorktree,
   triageSplitPrompt, triageItemPrompt, triageAnsweredMessage, triageContinueMessage, parseTriageItems, buildTriageDraft,
   pendingTriageQuestions, answerTriageQuestions, parseStreamLine,
   type RunClaude, type TriageResult, type TriageItem, type TriageDraft, type TriageQuestion, type TriageState, type DraftStatus, type TriageStreamPart,

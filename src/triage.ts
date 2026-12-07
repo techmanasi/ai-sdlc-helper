@@ -6,7 +6,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { spawnSync } from './trace.js';
-import { allowedTools, resolve } from './config/settings.js';
+import { EFFORT_LEVELS, allowedTools, resolve } from './config/settings.js';
+import { claudeModelProblem } from './config/claude-models.js';
 import { renderSkill } from './config/skills.js';
 import { backlogDirOf } from './registry/doctor.js';
 import { pickBase, type RunContext } from './runs/index.js';
@@ -271,9 +272,36 @@ export interface TriageOptions {
   report: string;
   headless: boolean;
   model?: string;
+  effort?: string;
   env?: NodeJS.ProcessEnv;
   run?: RunClaude;
 }
+
+/**
+ * The claude flags of a triage of the project at <root>: <asked> (--model), else the project's Claude model and effort.
+ * Triage needs Claude Code sessions, so a project on another agent is triaged by claude's own default, and <note> says
+ * so. <problem>: why <asked> cannot be used.
+ */
+export function triageAgent(root: string, env: NodeJS.ProcessEnv, asked?: string): { model?: string; effort?: string; note?: string; problem?: string } {
+  const agent = resolve(root, { env }).config?.agent;
+  const bad = asked && !asked.includes('/') ? claudeModelProblem(asked, env) : null;
+  if (bad) return { problem: `model ${bad}` };
+  if (agent && agent.harness !== 'claude') {
+    return { ...(asked ? { model: asked } : {}), note: `Triage runs on claude (it needs Claude Code sessions), not on this project's agent, ${agent.harness}.` };
+  }
+  // A "<provider>/<model>" needs the provider's endpoint and key, which only a pipeline run sets up.
+  const own = agent?.model && !agent.model.includes('/') && !claudeModelProblem(agent.model, env) ? agent.model : undefined;
+  const model = asked || own;
+  const effort = (EFFORT_LEVELS as readonly string[]).includes(agent?.effort || '') ? agent!.effort! : undefined;
+  return {
+    ...(model ? { model } : {}), ...(effort ? { effort } : {}),
+    ...(!asked && agent?.model && !own ? { note: `Triage cannot use the project's model ${agent.model}; it runs on claude's default.` } : {}),
+  };
+}
+
+/** The flags of triageAgent's choice. */
+export const triageModelArgs = ({ model, effort }: { model?: string; effort?: string }): string[] =>
+  [...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])];
 
 /** Runs the triage agent and reports what it added to the backlog. */
 export async function triage(opts: TriageOptions): Promise<{ code: number; output: string; result: TriageResult; backlogDir: string }> {
@@ -282,7 +310,7 @@ export async function triage(opts: TriageOptions): Promise<{ code: number; outpu
   const backlogDir = backlogDirOf(config, opts.root);
   const before = snapshotBacklog(opts.root, backlogDir);
   const prompt = triagePrompt(opts.root, opts.report, { headless: opts.headless, env });
-  const model = opts.model ? ['--model', opts.model] : [];
+  const model = triageModelArgs(opts);
   const args = opts.headless
     ? ['-p', prompt, ...model, '--permission-mode', 'acceptEdits', '--allowedTools', ...triageTools(opts.root, env)]
     : [...model, prompt];

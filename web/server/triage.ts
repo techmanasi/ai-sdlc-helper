@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
-  alive, answerTriageQuestions, buildTriageDraft, createTriageWorktree, killTree, newRunId, parseStreamLine, parseTriageItems,
+  alive, answerTriageQuestions, buildTriageDraft, createTriageWorktree, killTree, newRunId, triageAgent, triageModelArgs, parseStreamLine, parseTriageItems,
   pendingTriageQuestions, registryDir, removeTriageWorktree, renderSkill, triageAnsweredMessage, triageContinueMessage,
   triageItemPrompt, triageRunDir, triageSplitPrompt, triageTools, type DraftStatus, type RunContext, type TriageItem, type TriageState,
 } from 'ai-sdlc-helper';
@@ -29,6 +29,7 @@ interface RunJson {
   state: TriageState;
   quick: boolean;
   model?: string;
+  effort?: string;
   worktree: string;
   branch: string;
   backlogDir: string;
@@ -204,7 +205,7 @@ export function triageRoutes(host: TriageHost) {
   function runSession(e: Live, current: Current, prompt: string, resumeId?: string): Promise<void> {
     const { run } = e;
     const args = [
-      '-p', prompt, ...(resumeId ? ['--resume', resumeId] : []), ...(run.model ? ['--model', run.model] : []),
+      '-p', prompt, ...(resumeId ? ['--resume', resumeId] : []), ...triageModelArgs(run),
       '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', ...triageTools(run.worktree, host.env),
     ];
     run.state = 'running';
@@ -397,11 +398,14 @@ export function triageRoutes(host: TriageHost) {
     const ctx = host.contextFor(p);
     if (pointerOf(ctx.root)) throw new HttpError(409, `a triage run is already active for ${p.name}`);
 
+    const agent = triageAgent(p.path, host.env, body.model);
+    if (agent.problem) throw new HttpError(400, agent.problem);
+
     const runId = newRunId();
     let made: { worktree: string; branch: string };
     try { made = createTriageWorktree(ctx, runId); } catch (err) { throw new HttpError(400, (err as Error).message); }
     const run: RunJson = {
-      runId, state: 'running', quick: body.quick === true, ...(body.model ? { model: body.model } : {}),
+      runId, state: 'running', quick: body.quick === true, ...(agent.model ? { model: agent.model } : {}), ...(agent.effort ? { effort: agent.effort } : {}),
       worktree: made.worktree, branch: made.branch, backlogDir: ctx.backlogDir, pid: 0, current: { phase: 'split' },
       sessions: { items: {} }, items: [], kept: [], drafts: {}, created: now(), updated: now(),
     };
@@ -424,6 +428,7 @@ export function triageRoutes(host: TriageHost) {
     openStream(res, e);
     e.listeners.add(res);
     emit(e, 'started', { runId });
+    if (agent.note) emit(e, 'text', { text: agent.note });
     void startSplit(e);
   }
 
