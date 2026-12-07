@@ -14,6 +14,11 @@ export function withSavedRows(rows: Row[], saved: Record<string, string> | undef
   return JSON.stringify([...next].sort()) === JSON.stringify([...rows].sort()) ? rows : next;
 }
 
+/** <rows> after Discard: the run's agent, model and effort go with it, or the next Start would send them again. */
+export function withoutChoices(rows: Row[]): Row[] {
+  return rows.filter(([k]) => !CHOICE.test(k.trim()));
+}
+
 /** <env> to send: a saved choice the pickers no longer hold is sent empty, so the server drops it. */
 export function withCleared(env: Record<string, string>, saved: Record<string, string> | undefined): Record<string, string> {
   const cleared = Object.keys(saved || {}).filter(k => !(k in env)).map(k => [k, ''] as const);
