@@ -202,6 +202,30 @@ describe('resolveConflicts: documentation-only conflicts', () => {
     expect(leasePushes(w.git)).toEqual([]);
   });
 
+  test('release regression: skipping resolution preserves the entire edited brief', async () => {
+    const brief = 'docs/backlog/task/brief.md';
+    const w = world({ [brief]: '# task\n\nOriginal body.\n' });
+    const edited = '---\npr: https://github.com/o/r/pull/1\n---\n\n# task\n\nMy revised body.\n';
+    write(w.run, brief, edited);
+    const result = await resolveConflicts(w.opts({ remote: 'no-remote' }));
+    expect(read(w.run, brief)).toBe(edited);
+    expect(result.kind).toBe('skipped');
+  });
+
+  test('an edited brief body alongside a PR header stops resolution before checkout', async () => {
+    const brief = 'docs/backlog/task/brief.md';
+    const w = world({ [brief]: '# task\n', 'docs/notes.md': 'task version\n' });
+    w.mergeIntoMain({ 'docs/notes.md': 'base version\n' });
+    const edited = '---\npr: https://github.com/o/r/pull/1\n---\n\nMy edits.\n';
+    write(w.run, brief, edited);
+    const before = w.git.head();
+    const result = await resolveConflicts(w.opts());
+    expect(result).toMatchObject({ kind: 'stopped', reason: expect.stringContaining('commit or stash') });
+    expect(read(w.run, brief)).toBe(edited);
+    expect(w.git.head()).toBe(before);
+    expect(w.remoteSha()).toBe(before);
+  });
+
   test('the PR link Finalise stamps into the brief (uncommitted) does not stop the stage, and is back after it', async () => {
     const brief = 'docs/backlog/task/brief.md';
     const w = world({ 'docs/notes.md': '# Notes\n\nthe task line\n', [brief]: '# task\n\nBody.\n' });
@@ -213,6 +237,8 @@ describe('resolveConflicts: documentation-only conflicts', () => {
     expect(g(w.remote, 'merge-base', '--is-ancestor', mainSha, BRANCH)).toBe('');
     expect(read(w.run, brief)).toBe(`${header}# task\n\nBody.\n`);
     expect(g(w.remote, 'show', `${BRANCH}:${brief}`)).not.toContain('pr:');
+    const copy = g(w.run, 'for-each-ref', '--format=%(objectname)', `refs/sdlc-backup/${BRANCH}/brief/`);
+    expect(w.git.run('show', `${copy}:${brief}`)).toBe(`${header}# task\n\nBody.\n`);
   });
 
   test('any other uncommitted change still stops the stage before it touches anything', async () => {

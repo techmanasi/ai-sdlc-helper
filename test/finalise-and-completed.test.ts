@@ -144,6 +144,36 @@ describe('a failed gh pr create and the pull request link in the run\'s checkout
     } finally { process.env.PATH = savedPath; }
   });
 
+  test('release regression: a requested PR keeps the backlog open when gh is unavailable', () => {
+    const root = tmp('finalise-no-gh-');
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(repo);
+    makeRepo(repo);
+    gitCmd(root, 'init', '--bare', 'origin.git');
+    gitCmd(repo, 'remote', 'add', 'origin', path.join(root, 'origin.git'));
+    const docs = 'Docs/backlog/task-one';
+    const baseline = `${docs}/logs/baseline.json`;
+    fs.mkdirSync(path.dirname(path.join(repo, baseline)), { recursive: true });
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    const git = process.env.PATH!.split(path.delimiter).map(dir => path.join(dir, 'git')).find(f => fs.existsSync(f))!;
+    fs.symlinkSync(git, path.join(bin, 'git'));
+    snapshot(path.join(repo, baseline), { root: repo });
+    const backlog = 'Docs/backlog/index.md';
+    const before = gitCmd(repo, 'log', '-1', '--format=%H', '--', backlog);
+    const warnings: string[] = [];
+    const savedPath = process.env.PATH;
+    try {
+      process.env.PATH = bin;
+      const res = finalise({ git: new Git(repo, { ...process.env, PATH: savedPath }), slug: 'task-one', docs, baseline,
+        backlog, createPr: true, out: () => {}, err: l => warnings.push(l) });
+      expect(res.pr).toBeNull();
+    } finally { process.env.PATH = savedPath; }
+    expect(warnings.join('\n')).toContain('could not create');
+    expect(fs.readFileSync(path.join(repo, backlog), 'utf8')).toContain('- [ ] `task-one`');
+    expect(gitCmd(repo, 'log', '-1', '--format=%H', '--', backlog)).toBe(before);
+  });
+
   test('Finalise with createPr: gh\'s message and exit code are kept whole, and one warning line names it and where the rest is', () => {
     const root = tmp('finalise-gh-fails-');
     fs.mkdirSync(path.join(root, 'repo'));
