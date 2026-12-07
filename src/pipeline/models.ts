@@ -6,6 +6,7 @@ import path from 'node:path';
 import { has } from '../util.js';
 import { loadRegistry, resolvePath } from '../models/index.js';
 import { ALL_EFFORTS, EFFORT_LEVELS, agentFor } from '../config/settings.js';
+import { claudeModelProblem } from '../config/claude-models.js';
 import type { HarnessModel } from './harness/types.js';
 import { defaultRegistry, ownsModelIds } from './harness/registry.js';
 import { AGENT_STAGES, SetupError, type AgentStage, type Ctx, type From } from './context.js';
@@ -160,10 +161,11 @@ function resolveStageModel(
   stage: AgentStage, menv: ModelEnv, { harness, configuredModel, effort }: ReturnType<typeof stageSettings>,
   listed?: HarnessModel[], warn?: (line: string) => void, from?: From,
 ): StageModel {
-  const model = configuredModel || STAGE_DEFAULTS[stage].model;
+  const own = ownsModelIds(harness);
+  // The built-in model names are Claude's: another agent with none set picks its own, and the run records none.
+  const model = configuredModel || (own ? '' : STAGE_DEFAULTS[stage].model);
   const owner = defaultRegistry.ownerOf(model);
   if (owner && owner !== harness.id) throw harnessMismatch(model, stage, harness.id, owner);
-  const own = ownsModelIds(harness);
   let known: HarnessModel | undefined;
   if (own && configuredModel) {
     if (listed?.length) {
@@ -181,12 +183,22 @@ function resolveStageModel(
   const levels = own ? [...new Set([...ALL_EFFORTS, ...(known?.supportedEfforts || [])])] : [...EFFORT_LEVELS];
   if (effort && !levels.includes(effort)) throw new SetupError(`ERROR: invalid effort '${effort}' for stage ${stage} (use ${levels.slice(0, -1).join(', ')} or ${levels[levels.length - 1]})`);
   if (own) {
+    const unsent = Boolean(effort) && !model && harness.effortNeedsModel === true;
+    if (unsent) warn?.(`stage ${stage}: ${harness.name} takes effort '${effort}' only with a model; none is set, so it runs with its own defaults`);
     const none = harness.takesNoEffort?.(model) || known?.supportsEffort === false;
-    const omitted = Boolean(effort) && (none || (known?.supportedEfforts !== undefined && !known.supportedEfforts.includes(effort)));
-    if (omitted) warn?.(`stage ${stage}: ${model} has no effort '${effort}' (supported: ${(!none && known?.supportedEfforts?.join(', ')) || 'none'}); it runs with the model's own default`);
+    const unsupported = Boolean(effort) && !unsent && (none || (known?.supportedEfforts !== undefined && !known.supportedEfforts.includes(effort)));
+    if (unsupported) warn?.(`stage ${stage}: ${model} has no effort '${effort}' (supported: ${(!none && known?.supportedEfforts?.join(', ')) || 'none'}); it runs with the model's own default`);
+    const omitted = unsent || unsupported;
     return { model, effort: omitted ? '' : effort, provider: { active: false, model, endpoint: '', key: '', effortFlag: true } };
   }
-  return { model, effort, provider: resolveProvider(model, stage, menv) };
+  if (!model.includes('/')) {
+    const problem = claudeModelProblem(model, menv.env);
+    if (problem) throw new SetupError(`ERROR: stage ${stage}: model ${problem}`);
+  }
+  const provider = resolveProvider(model, stage, menv);
+  if (provider.effortFlag) return { model, effort, provider };
+  if (effort && effort !== STAGE_DEFAULTS[stage].effort) warn?.(`stage ${stage}: the provider of ${model} takes no effort; '${effort}' is not sent`);
+  return { model, effort: '', provider };
 }
 
 /** The model settings of a run: its environment, the project's settings and the run's --model / --effort. */
@@ -238,7 +250,7 @@ export async function validateStageCatalogs(menv: ModelEnv, from?: From, warn: (
 
 /** The claude flags for a stage's model. */
 export const modelFlags = ({ effort, provider }: StageModel): string[] =>
-  ['--model', provider.model, ...(provider.effortFlag && effort ? ['--effort', effort] : [])];
+  [...(provider.model ? ['--model', provider.model] : []), ...(provider.effortFlag && effort ? ['--effort', effort] : [])];
 
 /**
  * The environment the agent of a custom provider runs with: its endpoint and key, with ANTHROPIC_API_KEY emptied so a real

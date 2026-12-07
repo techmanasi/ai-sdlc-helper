@@ -426,8 +426,8 @@ describe('editing a project\'s setup', () => {
     expect(Object.keys(s.models)).toEqual(['claude', 'agy', 'codex', 'opencode']);
     // Only OpenCode runs one model through several providers: only its picker gets a provider filter.
     expect(s.multipleProviderHarnesses).toEqual(['opencode']);
-    expect(s.models.claude.map((m: any) => m.id)).toEqual(['opus', 'sonnet', 'haiku']);
-    expect(s.models.claude.find((m: any) => m.id === 'haiku').supportsEffort).toBe(false);
+    expect(s.models.claude.map((m: any) => m.id)).toEqual(['opus', 'sonnet', 'haiku', 'fable']);
+    expect(s.models.claude.find((m: any) => m.id === 'haiku').supportsEffort).toBe(true);
     expect(s.models.agy.map((m: any) => m.id)).toEqual(['gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-pro', 'gpt-oss-120b-medium']);
     expect(Array.isArray(s.models.opencode)).toBe(true);
     expect(s.models.codex.length).toBeGreaterThan(0);

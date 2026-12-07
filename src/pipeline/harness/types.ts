@@ -123,6 +123,8 @@ export interface AgentHarness {
    * custom provider. Defaults to true: the claude harness resolves "<provider>/<model>" itself and sets it to false.
    */
   readonly ownsModelIds?: boolean;
+  /** Whether this CLI can only be given an effort together with a model. */
+  readonly effortNeedsModel?: boolean;
 
   /**
    * Whether <model> is an identifier this harness's CLI understands, so a model left on another stage's harness can be
