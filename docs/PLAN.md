@@ -5,6 +5,14 @@ can install, independent of the project's language, database and test framework.
 `imaimai86/production-retail-and-wholesale` (branch `sdlc-as-package`, as Bash and CommonJS scripts); from phase 4 the
 work lives here, in TypeScript.
 
+## Review fix loop
+
+Review findings go back through Red tests before Implement:
+- `blocker`: Red tests writes a test that fails on the current tree for the stated reason, then Implement runs.
+- `missing-test`: Red tests writes a new test that passes on the current tree and fails before the first Implement commit (`origRedSha`).
+- When all findings are `missing-test` and nothing fails on the current tree, Implement is skipped and the run proceeds directly to the next Review round.
+- The `review.maxLoops` limit covers the whole run (persisted across resumes) and resets on Spec, Plan, Discard or Restart.
+
 ## What we ship
 
 | Piece | Install | Contains |

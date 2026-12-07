@@ -30,7 +30,7 @@ Markers: [ ] pending, [x] completed, [!] blocked, [~] parked (skipped).
 - [ ] `ui-orchestration-gaps` - Feature: make every run decision in the web UI (stage guidance, finding waivers, claim edits) and flag edits made outside it
 - [x] `pr-link-committed-not-main` - Bug: commit and push the PR link on the run's branch whenever a PR opens or is replaced, and stop writing it into the main checkout
 - [ ] `runs-survive-ui-restart` - Bug: a run started from the UI dies when the UI server stops
-- [!] `fix-loop-red-gate-kind` - Bug: the Review fix loop's red gate rejects every test for a missing-test finding, its stop gets the wrong diagnosis, and the loop limit resets on each start
+- [x] `fix-loop-red-gate-kind` - Bug: the Review fix loop's red gate rejects every test for a missing-test finding, its stop gets the wrong diagnosis, and the loop limit resets on each start
 - [ ] `ui-signin-links-and-domain` - Feature: ui prints both local sign-in links, and a domain set by SDLC_UI_DOMAIN with how to point it at the port
 - [ ] `inspect-run-docs-anytime` - Feature: Inspect brief, spec, plan and the agent's questions and answers at any point of a run
 - [x] `red-tests-unique-names` - Bug: Red tests: every new test has a unique name; no false flaky label
