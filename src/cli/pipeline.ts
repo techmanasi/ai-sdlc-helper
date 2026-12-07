@@ -14,8 +14,8 @@ export const PIPELINE_COMMANDS = ['pipeline'];
 export const PIPELINE_VALUED = ['--from', '--cwd', '--agent', '--model', '--effort'];
 export const PIPELINE_FLAGS: string[] = [];
 
-export const PIPELINE_USAGE = `  pipeline [slug] [--from spec|plan|red-tests|implement|test-repair|review|finalise] [--agent claude|agy|codex]
-           [--model <model>] [--effort low|medium|high|xhigh|max] [--cwd <checkout>]
+export const PIPELINE_USAGE = `  pipeline [slug] [--from spec|plan|red-tests|implement|test-repair|review|finalise] [--agent claude|agy|codex|opencode]
+           [--model <model>] [--effort low|medium|high|xhigh|max|minimal|thinking|ultra] [--cwd <checkout>]
                                    run the SDLC pipeline for a backlog item (default: the first pending one) in the
                                    checkout (default: the current folder); FROM=<stage> in the environment works too.
                                    --agent, --model and --effort (or SDLC_FORCE_AGENT, SDLC_FORCE_MODEL, SDLC_FORCE_EFFORT) apply
