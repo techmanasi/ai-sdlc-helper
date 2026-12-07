@@ -659,6 +659,31 @@ describe('discard and restart', () => {
     expect(runView(ctx, 'pause-one', { changes: false, checkPr: false }).state).toBe('paused');
   });
 
+  test('a start after discard takes nothing from an older run branch that is still there', async () => {
+    const { wt } = await finishedRunWithWork();
+    // The run moved to a second branch, so Discard removes only that one and the first attempt's branch stays.
+    git(wt, 'checkout', '-q', '-b', 'sdlc/alpha_2');
+    expect((await cli(['discard', 'alpha', '--yes'])).status).toBe(0);
+    const old = git(repo, 'rev-parse', 'sdlc/alpha');
+
+    expect((await cli(['start', 'alpha'])).status).toBe(0);
+    await finished('alpha');
+    expect(record('alpha').branch).not.toBe('sdlc/alpha');
+    expect(fs.existsSync(path.join(record('alpha').worktree, 'stray.txt'))).toBe(false);
+    expect(git(repo, 'rev-parse', 'sdlc/alpha')).toBe(old);
+  });
+
+  test('a branch put back after discard, with the saved command, is continued', async () => {
+    const { tip } = await finishedRunWithWork();
+    expect((await cli(['discard', 'alpha', '--yes'])).status).toBe(0);
+    git(repo, 'branch', 'sdlc/alpha', tip);
+
+    expect((await cli(['start', 'alpha'])).status).toBe(0);
+    await finished('alpha');
+    expect(record('alpha').branch).toBe('sdlc/alpha');
+    expect(fs.existsSync(path.join(record('alpha').worktree, 'stray.txt'))).toBe(true);
+  });
+
   test('discard works when the worktree was deleted by hand, and uses the record\'s path when the settings changed', async () => {
     const { wt } = await finishedRunWithWork();
     fs.rmSync(wt, { recursive: true, force: true });

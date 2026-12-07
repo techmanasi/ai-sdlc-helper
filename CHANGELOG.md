@@ -11,6 +11,9 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
 ## [Unreleased]
 
 ### Behaviour changes to know before upgrading
+- **A discarded task starts fresh.** The next Start or Restart makes a new branch from the base and takes nothing
+  from earlier attempts, committed or not. Older branches are left as they are. A branch you put back with the command
+  Discard saved is still continued.
 - **A usage limit now stops the run.** The message names the reset time and the agent is not run again. To wait it
   out as before, set `SDLC_LIMIT_RETRY` to the seconds between tries (default 0, off); `SDLC_LIMIT_MAX_WAIT` caps the
   wait (#78, #79).
