@@ -80,6 +80,7 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   that repeat after one Red tests retry.
 
 ### Fixed
+- Pipeline agents can run the full test suite with bare `ai-sdlc-helper run`, and permission pauses now show how to grant access and resume the current stage.
 - The progress of a PR sync was shared between projects with a run of the same name.
 - A run whose process was killed is closed as interrupted, and its orphaned pipeline is stopped (#155).
 - A harness no longer keeps a model or effort that belongs to another one (#199, #200, #201).

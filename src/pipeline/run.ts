@@ -9,7 +9,8 @@ import { onPath } from '../shell.js';
 import { codeSearchGuide } from '../config/codeSearch.js';
 import { allowedTools, layout, resolve } from '../config/settings.js';
 import { snapshot } from '../changes/index.js';
-import { repoRulesFile } from '../permissions/index.js';
+import { loadState, repoRulesFile } from '../permissions/index.js';
+import { parseQuestions } from '../runs/view.js';
 import { Keys, testLayout } from '../testcheck/keys.js';
 import { HANDOFF_STAGES, takeHandoff, writeHandoff } from './handoff.js';
 import { Exit, type AgentStage, FROM_STAGES, SetupError, at, setAside, stamp, stop, tick, type Ctx, type From } from './context.js';
@@ -82,6 +83,9 @@ export function defaultToolCmd(env: NodeJS.ProcessEnv): string {
 export const defaultTestFileCmd = (env: NodeJS.ProcessEnv): string => `${defaultToolCmd(env)} run --file`;
 /** The GET-only web read the agents may run (`ai-sdlc-helper fetch <https-url>`). */
 export const defaultFetchCmd = (env: NodeJS.ProcessEnv): string => `${defaultToolCmd(env)} fetch`;
+
+/** A file's text, or '' when there is none. */
+const readIfThere = (file: string): string => (exists(file) ? fs.readFileSync(file, 'utf8') : '');
 
 /** The first pending item ("- [ ] `slug`") of a backlog index, or ''. */
 export function firstPending(indexFile: string): string {
@@ -196,6 +200,8 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
             exitCode: code,
             docsDir: ctx.docs,
             resumeFrom: ctx.status.resumeFrom,
+            questions: parseQuestions(readIfThere(path.resolve(ctx.root, ctx.docs, 'questions.md'))),
+            permissions: loadState(path.resolve(ctx.root, ctx.log, 'permissions.json')).pending,
             runOut: [...(ctx.failLog && fs.existsSync(ctx.failLog) ? fs.readFileSync(ctx.failLog, 'utf8').split('\n') : []), ...(reason ? [reason] : [])],
             hasTestIssues: fs.existsSync(path.join(ctx.docs, 'test-issues.md')),
           });
@@ -278,7 +284,7 @@ async function setup(opts: PipelineOptions, from: From, env: NodeJS.ProcessEnv, 
     branch, ...(status.movedFrom ? { movedFrom: { branch: status.movedFrom.branch, pr: status.movedFrom.pr, reason: status.movedFrom.reason } } : {}), env, envModels: envModels(root, env), force: { ...(opts.model ? { model: opts.model } : {}), ...(opts.effort ? { effort: opts.effort } : {}) }, registryFile: registryFile(env), limits,
     priorStage, runNumber, previousRun, git, keys: new Keys(testLayout(config), root), status, spawnAgent: opts.spawnAgent || spawnAgentProcess, signal: opts.signal,
     promptsDir: opts.promptsDir || PROMPTS_DIR, guide: codeSearchGuide(search, root),
-    allowed: [...new Set([...allowedTools(config), `Bash(${testFileCmd}:*)`, `Bash(${fetchCmd}:*)`])], testFileCmd, fetchCmd,
+    allowed: [...new Set([...allowedTools(config), `Bash(${defaultToolCmd(env)} run)`, `Bash(${testFileCmd}:*)`, `Bash(${fetchCmd}:*)`])], testFileCmd, fetchCmd,
     // Repository-wide allow rules live in the main working tree, so every worktree run sees them.
     permRepo: repoRulesFile(root),
     redSha: '', lockSha: '', origRedSha: '', failLog: `${log}/tests.log`, out, err,

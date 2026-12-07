@@ -23,6 +23,7 @@ describe('pauses for the developer', () => {
     let r = await pipeline(f);
     expect(r.status).toBe(2);
     expect(r.stdout).toContain(`PAUSED: new questions in ${DOCS}/questions.md. Fill each '**Answer:**' (write 'accept' to take the suggestion) and rerun.`);
+    expect(r.stdout).not.toContain('exited unexpectedly');
     expect(statusOf(f.dir)).toMatchObject({ state: 'paused', stage: 'Spec' });
 
     r = await pipeline(f);
@@ -78,6 +79,7 @@ describe('pauses for the developer', () => {
     let r = await pipeline(f);
     expect(r.status).toBe(2);
     expect(r.stdout).toContain(`   !! agent 'plan' was refused 1 action(s): allow or deny them in the pane (or: ai-sdlc-helper permit ${SLUG} allow|always|deny all), then resume at plan`);
+    expect(r.stdout).toContain(`$ ai-sdlc-helper permit ${SLUG} allow all`);
     const state = JSON.parse(read(f.dir, `${LOG}/permissions.json`));
     expect(state.pending).toEqual([{ stage: 'plan', tool: 'Bash', detail: 'git push origin main', rule: 'Bash(git push:*)', protected: false }]);
     expect(statusOf(f.dir)).toMatchObject({ state: 'paused', stage: 'Plan' });

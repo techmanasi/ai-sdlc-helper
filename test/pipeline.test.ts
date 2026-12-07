@@ -65,7 +65,7 @@ describe('a full run', () => {
     expect(tools).toEqual([
       'Read', 'Write', 'Edit', 'Glob', 'Grep', `Bash(${NODE_TEST}:*)`, 'Bash(ls:*)', 'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)',
       ...READ_ONLY_COMMANDS.map(c => `Bash(${c}:*)`), ...READ_ONLY_EXACT.map(c => `Bash(${c})`),
-      'Bash(ai-sdlc-helper run --file:*)', 'Bash(ai-sdlc-helper fetch:*)',
+      'Bash(ai-sdlc-helper run)', 'Bash(ai-sdlc-helper run --file:*)', 'Bash(ai-sdlc-helper fetch:*)',
     ]);
     expect(args.slice(args.indexOf('--model'), args.indexOf('--model') + 6)).toEqual(['--model', 'sonnet', '--effort', 'medium', '--permission-mode', 'acceptEdits']);
     expect(args.slice(-5)).toEqual(['--output-format', 'json', '--max-turns', '40', '']);
