@@ -1,7 +1,7 @@
 {
   "version": 1,
   "slug": "fix-loop-red-gate-kind",
-  "generatedAt": "2026-12-08T01:15:09",
+  "generatedAt": "2026-12-08T01:18:52",
   "priced": true,
   "runs": [
     {
@@ -32,12 +32,12 @@
       "from": "spec",
       "ended": null,
       "state": null,
-      "wallSec": 108,
+      "wallSec": 331,
       "stages": [
         {
           "stage": "Spec",
           "passes": 1,
-          "wallSec": 104,
+          "wallSec": 121,
           "models": [
             "gemini-4-hydrogen-medium"
           ],
@@ -54,18 +54,39 @@
             "estimatedUsd": 0,
             "unpriced": 1
           }
+        },
+        {
+          "stage": "Plan",
+          "passes": 1,
+          "wallSec": 206,
+          "models": [
+            "sonnet"
+          ],
+          "usage": {
+            "rounds": 1,
+            "durationSec": 195.3,
+            "turns": 42,
+            "tokens": 24368,
+            "input": 26,
+            "output": 24342,
+            "cacheRead": 1579508,
+            "cacheWrite": 180851,
+            "costUsd": 1.1248268,
+            "estimatedUsd": 0,
+            "unpriced": 0
+          }
         }
       ],
       "usage": {
-        "rounds": 1,
-        "durationSec": 90.247891,
-        "turns": 1,
-        "tokens": 110669,
-        "input": 97832,
-        "output": 12837,
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "costUsd": null,
+        "rounds": 2,
+        "durationSec": 285.547891,
+        "turns": 43,
+        "tokens": 135037,
+        "input": 97858,
+        "output": 37179,
+        "cacheRead": 1579508,
+        "cacheWrite": 180851,
+        "costUsd": 1.1248268,
         "estimatedUsd": 0,
         "unpriced": 1
       }
@@ -75,7 +96,7 @@
     {
       "stage": "Spec",
       "passes": 1,
-      "wallSec": 104,
+      "wallSec": 121,
       "models": [
         "gemini-4-hydrogen-medium"
       ],
@@ -92,20 +113,41 @@
         "estimatedUsd": 0,
         "unpriced": 1
       }
+    },
+    {
+      "stage": "Plan",
+      "passes": 1,
+      "wallSec": 206,
+      "models": [
+        "sonnet"
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 195.3,
+        "turns": 42,
+        "tokens": 24368,
+        "input": 26,
+        "output": 24342,
+        "cacheRead": 1579508,
+        "cacheWrite": 180851,
+        "costUsd": 1.1248268,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
     }
   ],
   "usage": {
-    "rounds": 1,
-    "durationSec": 90.247891,
-    "turns": 1,
-    "tokens": 110669,
-    "input": 97832,
-    "output": 12837,
-    "cacheRead": 0,
-    "cacheWrite": 0,
-    "costUsd": null,
+    "rounds": 2,
+    "durationSec": 285.547891,
+    "turns": 43,
+    "tokens": 135037,
+    "input": 97858,
+    "output": 37179,
+    "cacheRead": 1579508,
+    "cacheWrite": 180851,
+    "costUsd": 1.1248268,
     "estimatedUsd": 0,
     "unpriced": 1
   },
-  "wallSec": 108.008
+  "wallSec": 331.008
 }
