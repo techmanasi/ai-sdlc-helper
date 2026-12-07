@@ -200,6 +200,14 @@ export function extractAgentFailure(base: string, rc: number): AgentFailureInfo 
     } catch { /* ignore */ }
   }
 
+  // A CLI that was not asked for JSON says why in plain text on its output (the agent check of claude does).
+  if (!summary && fs.existsSync(jsonFile)) {
+    try {
+      const said = fs.readFileSync(jsonFile, 'utf8').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('{')).pop();
+      if (said) { summary = said.slice(0, 500); if (!details.includes(summary)) details.push(summary); }
+    } catch { /* ignore */ }
+  }
+
   if (!summary) {
     summary = `process exited with code ${rc}`;
   }
