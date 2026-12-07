@@ -1,4 +1,5 @@
 import { spawnSync } from '../trace.js';
+import { defaultRegistry } from '../pipeline/harness/registry.js';
 import path from 'node:path';
 import { exists, readSettings } from '../util.js';
 import { codeSearchErrors, codeSearchFor } from '../config/codeSearch.js';
@@ -133,6 +134,10 @@ export function doctor(dir: string, opts: DoctorOptions = {}): Check[] {
     if (used.has('codex')) cli('codex', 'codex', 'install OpenAI Codex CLI and make sure codex is on PATH');
     if (used.has('agy')) cli('agy', 'agy', 'install Google Antigravity CLI and make sure agy is on PATH');
     if (used.has('opencode')) opencodeCli(whichFn('opencode', env));
+    for (const id of used) {
+      const declared = ['claude', 'codex', 'agy', 'opencode'].includes(id) ? undefined : defaultRegistry.get(id);
+      if (declared) cli(declared.defaultBinary, id, `install ${declared.name} and make sure ${declared.defaultBinary} is on PATH`);
+    }
   }
 
   for (const [bin, how] of Object.entries(AGENT_SIGN_IN)) {
