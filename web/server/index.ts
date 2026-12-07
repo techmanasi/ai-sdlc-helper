@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   AGENT_STAGES, CONFIG_FILE, DefaultHarnessRegistry, configDir, TRACE_FILE, startTrace, stopTrace, trace, traceSettings, agentSources, mergeAgent, registryFile, EFFORT_LEVELS, HARNESS_IDS, STAGE_DEFAULTS, addBacklogItem, syncPr, writeCiFailure, readRunDoc, readBacklogEdit, editBacklogItem, BacklogEditError, answerQuestions, archiveCompleted, archiveTask, boardView, boardInputs, boardIgnores, stampOf as fingerprintOf, prPollOptions, PR_POLL_MS, createPrForCompleted, markPrReadyForRun,
+  choosesAgent, saveProblems, startProblems, overrideErrors,
   decide, discard, doctor, editOverrides, editSettings, setRunBehaviour, getCompletedTaskDetailAsync, hashOf, completedListAsync, primeRepoPaths, warmCompletedPrs, keepError, main, readRegistry, repoRulesFile, resolve, resolveGit,
   editorArgv, editorChoices, editorSettingErrors, findContaining, normalizeEditor, readEditorSetting, registryDir, validateCustomEditor, writeEditorSetting,
   restart, discardStage, undoLast, readRecord, alive, runContext, runView, runPaths, runTail, RUN_PARTS, type RunPart, start, stop, saveRunOptions, type Outcome, type RunContext,
@@ -168,6 +169,41 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
   /** The models each harness offers, with whether they take an effort and which providers offer them, for the pickers. */
   const reg = new DefaultHarnessRegistry();
+  /** The agent settings a save of <patch> to sdlc.config.json would newly break; null when editSettings may go ahead. */
+  const agentSaveRefusal = async (p: { path: string }, patch: Record<string, unknown>, hash?: string): Promise<{ errors: string[]; hash: string } | null> => {
+    if (!('agent' in patch)) return null;
+    const file = path.join(p.path, CONFIG_FILE);
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    if (hash !== undefined && hash !== hashOf(text)) return null; // editSettings says the file changed
+    let current: Record<string, any>;
+    try { current = text ? JSON.parse(text) : {}; } catch { return null; } // and that it is not JSON
+    const next = applyPatch(current, patch);
+    if (fileErrors(next).length) return null; // and what breaks the schema
+    const errors = await saveProblems(current.agent || {}, next.agent || {}, env);
+    return errors.length ? { errors, hash: hashOf(text) } : null;
+  };
+
+  /** The same for the personal settings, which apply on top of the project file's. */
+  const personalSaveRefusal = async (p: { name: string; path: string }, patch: Record<string, unknown>): Promise<string[]> => {
+    if (!('agent' in patch)) return [];
+    const entry = readRegistry(env).find(e => e.name === p.name);
+    if (!entry) return [];
+    const current = (entry.overrides || {}) as Record<string, any>;
+    const next = applyPatch(current, patch);
+    if (overrideErrors(next).length) return [];
+    let file: Record<string, any> = {};
+    try { file = JSON.parse(fs.readFileSync(path.join(p.path, CONFIG_FILE), 'utf8')); } catch { /* no project file */ }
+    return saveProblems(mergeAgent(file.agent, current.agent), mergeAgent(file.agent, next.agent), env);
+  };
+
+  /** A request that chooses an agent, model or effort the run would refuse is refused here, with the run's own words. */
+  const refuseBadChoice = async (p: { path: string }, asked: unknown, from?: string): Promise<void> => {
+    const extra = envOf(asked);
+    if (!choosesAgent(extra)) return;
+    const problems = await startProblems(p.path, { ...env, ...extra }, from as Parameters<typeof startProblems>[2]);
+    if (problems.length) throw new HttpError(400, problems.join('; '));
+  };
+
   const harnessModels = async (refresh = false) => {
     if (refresh) for (const h of reg.list()) h.invalidateModels?.();
     const out: Record<string, { id: string; name: string; displayName?: string; supportsEffort?: boolean; supportedEfforts?: string[]; defaultEffort?: string; providerId?: string; providerName?: string }[]> = {};
@@ -551,11 +587,15 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (what === 'settings' && method === 'POST') {
       if (!body.patch || typeof body.patch !== 'object' || Array.isArray(body.patch)) throw new HttpError(400, 'patch must be an object');
       if (body.hash !== undefined && typeof body.hash !== 'string') throw new HttpError(400, 'hash must be text');
+      const refused = await agentSaveRefusal(p, body.patch, body.hash);
+      if (refused) return send(400, { ok: false, errors: refused.errors, hash: refused.hash, activeRuns: activeRuns(p) });
       const r = editSettings(p.path, body.patch, body.hash);
       return send(r.ok ? 200 : 400, { ...r, activeRuns: activeRuns(p) });
     }
     if (what === 'overrides' && method === 'POST') {
       if (!body.patch || typeof body.patch !== 'object' || Array.isArray(body.patch)) throw new HttpError(400, 'patch must be an object');
+      const refused = await personalSaveRefusal(p, body.patch);
+      if (refused.length) return send(400, { ok: false, errors: refused, hash: '' });
       try {
         const r = editOverrides(p.name, body.patch, env);
         if (r.ok && 'boardSilenceSeconds' in body.patch) {
@@ -593,6 +633,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (what === 'backlog') {
       const ctx = contextFor(p);
       if (method === 'POST' && parts.length === 3) {
+        // Checked before the item is written, so a refused request changes nothing.
+        if (body.start === true) await refuseBadChoice(p, body.env);
         try {
           // Per-stage picks travel as env overrides, the same way the run page starts one. A request with no overrides
           // keeps the cached context. `start: false` (or absent) writes the item without starting a run.
@@ -658,6 +700,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         return send(200, { slug, text: fs.existsSync(issuesFile) ? fs.readFileSync(issuesFile, 'utf8') : null });
       }
       if (method !== 'POST') throw new HttpError(405, 'use POST');
+      if (action === 'start' || action === 'restart' || (action === 'discard-stage' && body.resume !== false)) await refuseBadChoice(p, body.env, fromOf(body.from));
       const ctx = contextFor(p, envOf(body.env));
       if (action === 'start') {
         const from = fromOf(body.from);

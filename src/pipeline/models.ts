@@ -223,6 +223,25 @@ export function stageModels(menv: ModelEnv, from?: From): Record<string, { model
   return out;
 }
 
+/** The models to check <configuredModel> against, listed once per agent; [] when its list could not be read. */
+async function listedFor(
+  harness: ReturnType<typeof stageSettings>['harness'], configuredModel: string | undefined, env: NodeJS.ProcessEnv,
+  catalogs: Map<string, HarnessModel[]>, warn: (line: string) => void = () => {},
+): Promise<HarnessModel[] | undefined> {
+  if (!configuredModel || !ownsModelIds(harness)) return undefined;
+  const known = catalogs.get(harness.id);
+  if (known) return known;
+  let listed = await harness.listModels(env);
+  for (const warning of harness.catalogWarnings?.() || []) warn(`WARNING: ${warning}`);
+  const problem = harness.catalogProblem?.();
+  if (problem) {
+    warn(`WARNING: could not list the models of ${harness.name} (${problem}): its models are not checked`);
+    listed = [];
+  }
+  catalogs.set(harness.id, listed);
+  return listed;
+}
+
 /** Validate harness-owned models against the live account/CLI catalog before the first stage starts. */
 export async function validateStageCatalogs(menv: ModelEnv, from?: From, warn: (line: string) => void = () => {}): Promise<void> {
   const catalogs = new Map<string, HarnessModel[]>();
@@ -230,22 +249,37 @@ export async function validateStageCatalogs(menv: ModelEnv, from?: From, warn: (
   for (const stage of AGENT_STAGES.slice(firstAgentStage(from))) {
     const settings = stageSettings(stage, menv);
     const { harness, configuredModel } = settings;
-    let listed: HarnessModel[] | undefined;
-    if (configuredModel && ownsModelIds(harness)) {
-      listed = catalogs.get(harness.id);
-      if (!listed) {
-        listed = await harness.listModels(menv.env);
-        for (const warning of harness.catalogWarnings?.() || []) warn(`WARNING: ${warning}`);
-        const problem = harness.catalogProblem?.();
-        if (problem) {
-          warn(`WARNING: could not list the models of ${harness.name} (${problem}): its models are not checked`);
-          listed = [];
-        }
-        catalogs.set(harness.id, listed);
-      }
-    }
+    const listed = await listedFor(harness, configuredModel, menv.env, catalogs, warn);
     resolved.set(stage, resolveStageModel(stage, menv, settings, listed, warn, from));
   }
+}
+
+/**
+ * Why each stage (from <from>) would be refused, one line per distinct problem. <keys>: whether a custom provider's
+ * endpoint and key must be there (starting a run) or not (saving settings).
+ */
+export async function stageProblems(menv: ModelEnv, { from, keys }: { from?: From; keys: boolean }): Promise<string[]> {
+  const catalogs = new Map<string, HarnessModel[]>();
+  const found = new Map<string, { line: string; more: number }>();
+  for (const stage of AGENT_STAGES.slice(firstAgentStage(from))) {
+    const settings = stageSettings(stage, menv);
+    const { harness, configuredModel, effort } = settings;
+    try {
+      if (!keys && !ownsModelIds(harness) && configuredModel?.includes('/')) {
+        const owner = defaultRegistry.ownerOf(configuredModel);
+        if (owner && owner !== harness.id) throw harnessMismatch(configuredModel, stage, harness.id, owner);
+        if (effort && !EFFORTS.includes(effort)) throw new SetupError(`ERROR: invalid effort '${effort}' for stage ${stage} (use ${EFFORTS.join(', ')})`);
+        continue;
+      }
+      resolveStageModel(stage, menv, settings, await listedFor(harness, configuredModel, menv.env, catalogs), undefined, from);
+    } catch (e) {
+      if (!(e instanceof SetupError)) throw e;
+      const same = e.message.split(stage).join('<stage>');
+      const seen = found.get(same);
+      if (seen) seen.more++; else found.set(same, { line: e.message, more: 0 });
+    }
+  }
+  return [...found.values()].map(({ line, more }) => (more ? `${line} (and ${more} more stage${more > 1 ? 's' : ''})` : line));
 }
 
 /** The claude flags for a stage's model. */
