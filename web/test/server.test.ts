@@ -204,7 +204,7 @@ describe('running a pipeline from the browser', () => {
     const decided = await post('/api/projects/shop/runs/perm-one/permissions', { which: 'all', choice: 'always' });
     expect(decided.json).toEqual(expect.objectContaining({ pending: 0, resumed: expect.objectContaining({ ok: true }) }));
     await until(() => run('perm-one'), v => v.state === 'done');
-    expect(fs.readFileSync(path.join(base, 'ran.txt'), 'utf8').trim().split('\n')).toEqual(['perm-one  model=haiku', 'perm-one --from plan model=']);
+    expect(fs.readFileSync(path.join(base, 'ran.txt'), 'utf8').trim().split('\n')).toEqual(['perm-one  model=haiku', 'perm-one --from plan model=haiku']);
     expect(JSON.parse(fs.readFileSync(path.join(repo, '.claude/sdlc-permissions.json'), 'utf8')).allow).toEqual(['Bash(psql:*)']);
     expect((await post('/api/projects/shop/runs/perm-one/permissions', { which: 'all', choice: 'allow' })).status).toBe(404);
   });
