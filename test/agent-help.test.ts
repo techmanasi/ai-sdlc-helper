@@ -32,6 +32,13 @@ describe('explaining a failed agent', () => {
     expect(extractAgentFailure(base, 1).summary).toBe('Not logged in · Please run /login');
   });
 
+  test("claude's refusal is read when it is plain text, as in the agent check", () => {
+    const base = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-help-')), 'agent-check');
+    fs.writeFileSync(`${base}.json`, 'Not logged in · Please run /login\n');
+    fs.writeFileSync(`${base}.err`, '');
+    expect(extractAgentFailure(base, 1).summary).toBe('Not logged in · Please run /login');
+  });
+
   test('the recovery hint gives the same fix, not an edit of the brief', () => {
     const stopped = `agent check: codex failed before the stage started: ${explainAgentFailure('codex', '401 Unauthorized')}`;
     const runOut = ['SDLC: item on branch sdlc/item', stopped];
