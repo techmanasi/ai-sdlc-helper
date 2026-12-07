@@ -3,8 +3,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { startServer, type RunningServer } from '../server/index.js';
+import { defaultRegistry } from 'ai-sdlc-helper';
 import { AgyHarness, ClaudeHarness, CodexHarness, OpencodeHarness, writeRegistry } from 'ai-sdlc-helper';
 
 const GIT_ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
@@ -437,6 +438,9 @@ describe('editing a project\'s setup', () => {
   test('switching the default agent and giving a stage another one changes only those keys, and the next read shows them', async () => {
     const before = JSON.parse(fs.readFileSync(path.join(repo, 'sdlc.config.json'), 'utf8'));
     const hash = (await get(settingsUrl)).json.hash;
+    // A save checks the models against each agent's own list: these stand in for whatever CLIs this machine has.
+    const lists = (['codex', 'agy'] as const).map(id => vi.spyOn(defaultRegistry.get(id)!, 'listModels')
+      .mockResolvedValue([{ id: id === 'codex' ? 'o3-mini' : 'gemini-3.8-pro', name: 'm', harness: id }]));
     const r = await post(settingsUrl, { patch: { agent: { harness: 'codex', model: 'o3-mini', effort: 'high', stages: { review: { harness: 'agy', model: 'gemini-3.8-pro' } } } }, hash });
     expect(r.status).toBe(200);
     expect(r.json.ok).toBe(true);
@@ -445,6 +449,28 @@ describe('editing a project\'s setup', () => {
     const s = (await get(settingsUrl)).json;
     expect(s.config.agent).toMatchObject({ harness: 'codex', model: 'o3-mini', effort: 'high', stages: { review: { harness: 'agy', model: 'gemini-3.8-pro' } } });
     expect(s.hash).toBe(r.json.hash);
+    lists.forEach(l => l.mockRestore());
+  });
+
+  test('a save or a start that a run would refuse is a 400, and writes nothing', async () => {
+    await post('/api/projects', { path: repo });
+    const file = path.join(repo, 'sdlc.config.json');
+    const before = fs.readFileSync(file, 'utf8');
+    for (const url of [settingsUrl, '/api/projects/shop/overrides']) {
+      const ultra = await post(url, { patch: { agent: { effort: 'ultra' } } });
+      expect(ultra.status).toBe(400);
+      expect(ultra.json.errors[0]).toContain("invalid effort 'ultra'");
+      expect((await post(url, { patch: { agent: { model: 'no-such-model' } } })).status).toBe(400);
+    }
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+    for (const action of ['start', 'restart']) {
+      const bad = await post(`/api/projects/shop/runs/some-item/${action}`, { env: { SDLC_FORCE_AGENT: 'bogus' } });
+      expect(bad.status).toBe(400);
+      expect(bad.json.error).toContain('SDLC_FORCE_AGENT must be one of');
+    }
+    const add = await post('/api/projects/shop/backlog', { slug: 'refused-item', type: 'feature', title: 'x', brief: 'x', start: true, env: { SDLC_FORCE_EFFORT: 'bogus' } });
+    expect(add.status).toBe(400);
+    expect(fs.existsSync(path.join(repo, 'Docs/backlog/refused-item'))).toBe(false);
   });
 
   test('a bad value is a 400 with the CLI\'s wording; a stale hash is a 400 and neither touches the file', async () => {

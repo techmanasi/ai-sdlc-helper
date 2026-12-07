@@ -76,9 +76,10 @@ export {
   finalise, type FinaliseOptions, type FinaliseResult,
   getPrFromBrief, recordPrInBrief, createOrGetPr, getPrStatus, getPrStatusCached, getPrStatusAsync, syncPrStatus, prPollOptions, PR_POLL_MS, keepPrStatusIn, forgetPrStatuses, PR_STATUS_FILE, fetchPrComments, type PrStatus, type PrRead, type CiState, type PrComment,
 } from './pipeline/finalise.js';
+export { choosesAgent, saveProblems, startProblems } from './config/agent-check.js';
 export { STAGE_DEFAULTS, resolveProvider, stageModel, providerEnv, type Provider } from './pipeline/models.js';
 export { agentSources, mergeAgent, personalAgentOf, type AgentSources, type Source } from './config/personal.js';
-export { editOverrides, editSettings, hashOf, applyPatch, setRunBehaviour, type EditResult, type SettingsPatch } from './config/edit.js';
+export { overrideErrors, editOverrides, editSettings, hashOf, applyPatch, setRunBehaviour, type EditResult, type SettingsPatch } from './config/edit.js';
 export { CONTROL_ENV, RUN_ENV, RUN_ENV_NAME, RUN_RESERVED_ENV, runBehaviourErrors, runBehaviourOf, runEnv, runEnvSet, type RunBehaviour } from './config/run-behaviour.js';
 export { FROM_STAGES, AGENT_STAGES, type From, type AgentStage } from './pipeline/context.js';
 export type { StatusLine, WaitSignal } from './pipeline/status.js';

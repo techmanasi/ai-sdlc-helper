@@ -7,12 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { exists, shellWord } from '../util.js';
 import { onPath } from '../shell.js';
 import { codeSearchGuide } from '../config/codeSearch.js';
-import { HARNESS_IDS, allowedTools, layout, resolve, type HarnessName } from '../config/settings.js';
+import { allowedTools, layout, resolve } from '../config/settings.js';
 import { snapshot } from '../changes/index.js';
 import { repoRulesFile } from '../permissions/index.js';
 import { Keys, testLayout } from '../testcheck/keys.js';
 import { HANDOFF_STAGES, takeHandoff, writeHandoff } from './handoff.js';
-import { AGENT_STAGES, Exit, type AgentStage, FROM_STAGES, SetupError, at, setAside, stamp, stop, tick, type Ctx, type From } from './context.js';
+import { Exit, type AgentStage, FROM_STAGES, SetupError, at, setAside, stamp, stop, tick, type Ctx, type From } from './context.js';
 import { spawnAgentProcess, stageAgent, type AgentSpawn } from './agent.js';
 import { projectRoot } from '../runs/records.js';
 import { Git } from './git.js';
@@ -23,6 +23,9 @@ import { isRunBranch } from './branch-move.js';
 import { ensurePushable } from './push-check.js';
 import { formatRecoveryCli, stageRecoveryHint } from './hints.js';
 import { keepError } from './errors.js';
+import { applyForcedAgent, applyStageAgentEnv } from './overrides.js';
+export { applyStageAgentEnv };
+import { keepSetupError } from '../config/agent-check.js';
 import { appendRound, priorStarts } from './observe.js';
 import { redCommitTestFiles, resultsAt } from './gates.js';
 import { reviewLoop } from './review-gate.js';
@@ -204,27 +207,6 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
   return code;
 }
 
-/**
- * AGENT_<STAGE> picks one stage's harness for this run, as MODEL_<STAGE> does its model. The stage's model and effort in
- * sdlc.config.json were chosen for its own harness, so a different harness drops them. MODEL_<STAGE> and EFFORT_<STAGE>
- * still apply on top, when set (the UI clears those two when the agent changes, and an empty value is no override).
- * Returns an error message for an unknown harness, else null.
- */
-export function applyStageAgentEnv(config: { agent: { stages: Record<string, any> } }, env: NodeJS.ProcessEnv): string | null {
-  for (const st of AGENT_STAGES) {
-    const key = st.toUpperCase().replace(/-/g, '_');
-    const v = env[`AGENT_${key}`];
-    if (!v) continue;
-    if (!(HARNESS_IDS as readonly string[]).includes(v)) return `ERROR: AGENT_${key} must be one of ${HARNESS_IDS.join(', ')} (got ${v})`;
-    const own = config.agent.stages[st] || {};
-    const same = !own.harness || own.harness === v;
-    const next: Record<string, unknown> = { ...own, harness: v as HarnessName };
-    if (!same) { delete next.model; delete next.effort; }
-    config.agent.stages = { ...config.agent.stages, [st]: next };
-  }
-  return null;
-}
-
 /** Everything before the first stage. Returns the run's context once its status file is being written. */
 async function setup(opts: PipelineOptions, from: From, env: NodeJS.ProcessEnv, out: (l: string) => void, err: (l: string) => void): Promise<Ctx> {
   const root = gitTop(path.resolve(opts.cwd));
@@ -236,17 +218,14 @@ async function setup(opts: PipelineOptions, from: From, env: NodeJS.ProcessEnv, 
   for (const w of warnings.filter(x => !searchNote.includes(x))) out(`WARNING: ${w}`);
   if (!config) {
     for (const e of errors) out(`ERROR: ${e}`);
+    keepSetupError(root, opts.slug, errors.map(e => `ERROR: ${e}`).join('\n'));
     return stop(say, 'ERROR: fix the project settings above (ai-sdlc-helper show)');
   }
   const bad = applyStageAgentEnv(config, env);
-  if (bad) stop(say, bad);
+  if (bad) { keepSetupError(root, opts.slug, bad); stop(say, bad); }
   // --agent forces one harness for every stage, ahead of agent.stages. The project's model and effort were chosen for its
   // own harness, so they are dropped when another one is forced (--model and --effort still apply).
-  if (opts.agent) {
-    if (opts.agent !== config.agent.harness) { config.agent.model = null; config.agent.effort = null; }
-    config.agent.harness = opts.agent;
-    config.agent.stages = {};
-  }
+  if (opts.agent) applyForcedAgent(config, opts.agent);
   const lay = layout(config);
   const backlog = `${config.backlogDir}/index.md`;
   const slug = opts.slug || firstPending(path.join(root, backlog));
