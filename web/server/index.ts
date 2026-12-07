@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   AGENT_STAGES, CONFIG_FILE, DefaultHarnessRegistry, configDir, TRACE_FILE, startTrace, stopTrace, trace, traceSettings, agentSources, mergeAgent, registryFile, EFFORT_LEVELS, HARNESS_IDS, STAGE_DEFAULTS, addBacklogItem, syncPr, writeCiFailure, readRunDoc, readBacklogEdit, editBacklogItem, BacklogEditError, answerQuestions, archiveCompleted, archiveTask, boardView, boardInputs, boardIgnores, stampOf as fingerprintOf, prPollOptions, PR_POLL_MS, createPrForCompleted, markPrReadyForRun,
-  choosesAgent, saveProblems, startProblems, overrideErrors,
+  choosesAgent, saveProblems, startProblems, overrideErrors, choicesIn,
   decide, discard, doctor, editOverrides, editSettings, setRunBehaviour, getCompletedTaskDetailAsync, hashOf, completedListAsync, primeRepoPaths, warmCompletedPrs, keepError, main, readRegistry, repoRulesFile, resolve, resolveGit,
   editorArgv, editorChoices, editorSettingErrors, findContaining, normalizeEditor, readEditorSetting, registryDir, validateCustomEditor, writeEditorSetting,
   restart, discardStage, undoLast, readRecord, alive, runContext, runView, runPaths, runTail, RUN_PARTS, type RunPart, start, stop, saveRunOptions, type Outcome, type RunContext,
@@ -642,7 +642,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           const startCtx = Object.keys(extra).length ? contextFor(p, extra) : ctx;
           const r = addBacklogItem({ root: startCtx.root, backlogDir: startCtx.backlogDir }, { slug: body.slug, type: body.type, title: body.title, brief: body.brief });
           let started: unknown = null;
-          if (body.start === true) started = outcome(start(startCtx, body.slug));
+          if (body.start === true) started = outcome(start(startCtx, body.slug, { choices: choicesIn(extra) }));
           return send(200, { ok: true, ...r, started });
         } catch (e) { throw new HttpError(400, (e as Error).message); }
       }
@@ -705,7 +705,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       if (action === 'start') {
         const from = fromOf(body.from);
         const note = noteOf(body.note, from || (body.note ? runView(ctx, slug, { changes: false, tailLines: 0 }).resumeFrom : ''));
-        return send(200, outcome(start(ctx, slug, { from, note })));
+        return send(200, outcome(start(ctx, slug, { from, note, choices: choicesIn(envOf(body.env)) })));
       }
       if (action === 'stop') return send(200, outcome(await stop(ctx, slug)));
       if (action === 'undo') return send(200, outcome(await undoLast(ctx, slug, { stop: true })));
@@ -713,12 +713,12 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       if (action === 'discard-stage') {
         const d = await discardStage(ctx, slug, { stage: typeof body.stage === 'string' ? body.stage : undefined, stop: body.stop === true });
         if (d.code !== 0 || body.resume === false) return send(200, outcome(d));
-        const resumed = start(ctx, slug, { from: typeof body.stage === 'string' ? body.stage : undefined });
+        const resumed = start(ctx, slug, { from: typeof body.stage === 'string' ? body.stage : undefined, choices: choicesIn(envOf(body.env)) });
         return send(200, { ...outcome(d), resumed: outcome(resumed) });
       }
       if (action === 'restart') {
         const from = fromOf(body.from);
-        return send(200, outcome(await restart(ctx, slug, { yes: true, from, note: noteOf(body.note, from) })));
+        return send(200, outcome(await restart(ctx, slug, { yes: true, from, note: noteOf(body.note, from), choices: choicesIn(envOf(body.env)) })));
       }
       if (action === 'options') {
         const v = runView(ctx, slug, { changes: false, tailLines: 0 });
@@ -756,7 +756,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         const accepted = Array.isArray(body.accepted) ? body.accepted.map((n: unknown) => Number(n)).filter((n: number) => qNums.has(String(n))) : [];
         let counts: { total: number; answered: number };
         try { counts = answerQuestions(path.join(v.dir, ctx.backlogDir, slug, 'questions.md'), answers, accepted); } catch (e) { throw new HttpError(400, (e as Error).message); }
-        const resumed = body.resume !== false && counts.answered === counts.total ? outcome(start(ctx, slug, { from: v.resumeFrom || undefined })) : null;
+        const resumed = body.resume !== false && counts.answered === counts.total ? outcome(start(ctx, slug, { from: v.resumeFrom || undefined, choices: choicesIn(envOf(body.env)) })) : null;
         return send(200, { ok: true, ...counts, resumed });
       }
       if (action === 'stop-wait' || action === 'retry-now') {
@@ -785,7 +785,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         // The stage that was refused runs again (Spec from the start, the test audit as part of Implement).
         const from = stage === 'spec' ? undefined : stage === 'test-audit' ? 'implement' : stage;
         const shouldResume = isFromDenied ? (body.resume === true) : (body.resume !== false && pending === 0);
-        const resumed = shouldResume ? outcome(start(ctx, slug, { from })) : null;
+        const resumed = shouldResume ? outcome(start(ctx, slug, { from, choices: choicesIn(envOf(body.env)) })) : null;
         return send(200, { ok: true, pending, resumed });
       }
       if (action === 'test-issues') {
@@ -795,7 +795,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         if (typeof body.text !== 'string') throw new HttpError(400, 'text is required');
         fs.mkdirSync(path.dirname(issuesFile), { recursive: true });
         fs.writeFileSync(issuesFile, body.text);
-        const resumed = body.resume !== false ? outcome(start(ctx, slug, { from: 'test-repair' })) : null;
+        const resumed = body.resume !== false ? outcome(start(ctx, slug, { from: 'test-repair', choices: choicesIn(envOf(body.env)) })) : null;
         return send(200, { ok: true, text: body.text, resumed });
       }
       if (action === 'pr') {
@@ -817,7 +817,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         if (going?.state === 'running' && alive(going.pid)) return send(409, { ok: false, err: [`${slug} is running: wait for it to finish, then restart Implement`] });
         const f = writeCiFailure(ctx, slug);
         if (!f.ok || f.ci !== 'failed') return send(400, { ok: false, err: f.err || [f.ci === 'failed' ? 'the failure could not be read' : `the CI is not failing (${f.ci})`] });
-        return send(200, { ok: true, summary: f.summary, ...(f.err ? { err: f.err } : {}), resumed: outcome(start(ctx, slug, { from: 'implement' })) });
+        return send(200, { ok: true, summary: f.summary, ...(f.err ? { err: f.err } : {}), resumed: outcome(start(ctx, slug, { from: 'implement', choices: choicesIn(envOf(body.env)) })) });
       }
     }
     if (what === 'completed') {

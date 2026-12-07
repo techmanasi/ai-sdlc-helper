@@ -53,6 +53,7 @@ export { keepError } from './pipeline/errors.js';
 export { addNotice, recentNotices, clearNotices, type Notice } from './runs/notices.js';
 export { alive, killTree, readRecord, recordedSlugs, registryDir, primeRepoPaths, runState, type RunRecord } from './runs/records.js';
 export { readRunOptions, saveRunOptions, type SavedRunOptions } from './runs/options.js';
+export { choicesIn, mergeChoices, type RunChoices } from './runs/choices.js';
 export {
   answerQuestions, boardView, boardInputs, boardIgnores, syncRunPr, parseQuestions, resumeStage, runView, runPaths, runTail, RUN_PARTS, clearGitFacts, type RunPart, type BoardView, type PrCard, type Question, type RunCard, type RunView,
   type TestCounts, type ViewState,

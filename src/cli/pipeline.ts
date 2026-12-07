@@ -2,6 +2,9 @@
 import path from 'node:path';
 import { alive } from '../runs/records.js';
 import { forceOf } from '../config/settings.js';
+import { choicesIn, mergeChoices } from '../runs/choices.js';
+import { readRunOptions } from '../runs/options.js';
+import { registryDir } from '../runs/records.js';
 import { keepSetupError } from '../config/agent-check.js';
 import { runPipeline } from '../pipeline/run.js';
 import { parseArgs } from './args.js';
@@ -27,8 +30,16 @@ export async function pipeline(argv: string[], valued: string[], io: Io): Promis
   const [, slug, extra] = a.positional;
   if (extra !== undefined) { io.err(`ERROR: pipeline takes one slug, got: ${a.positional.slice(1).join(' ')}`); return 2; }
   for (const o of ['--from', '--cwd', '--agent', '--model', '--effort']) if (a.value(o) === '') { io.err(`ERROR: ${o} needs a value`); return 2; }
-  const { force, problem } = forceOf(n => a.value(n), io.env || process.env);
   const cwd = path.resolve(io.cwd || process.cwd(), a.value('--cwd') || '.');
+  // A resume typed by hand uses the choices the run was started with, as Retry in the UI does.
+  let env = io.env || process.env;
+  if (slug) {
+    try {
+      const saved = readRunOptions(registryDir(cwd), slug).choices;
+      if (saved) env = { ...env, ...mergeChoices(saved, choicesIn(env)) };
+    } catch (e) { io.err(`WARNING: the choices saved for ${slug} are not used: ${(e as Error).message}`); }
+  }
+  const { force, problem } = forceOf(n => a.value(n), env);
   if (problem) { io.err(`ERROR: ${problem}`); keepSetupError(cwd, slug, `ERROR: ${problem}`); return 2; }
   const controller = new AbortController();
   let signalled = 0;
@@ -40,7 +51,6 @@ export async function pipeline(argv: string[], valued: string[], io: Io): Promis
   });
   // Started by a run supervisor (SDLC_SUPERVISOR_PID): when it is killed from outside, nothing is left to record this
   // run or stop it, so the run stops itself. A pipeline started from a terminal has no such variable and is not watched.
-  const env = io.env || process.env;
   let gone = 0;
   const supervisor = Number(env.SDLC_SUPERVISOR_PID);
   let watch: NodeJS.Timeout | undefined;
@@ -53,7 +63,7 @@ export async function pipeline(argv: string[], valued: string[], io: Io): Promis
   }
   try {
     const code = await runPipeline({
-      cwd, slug, from: a.value('--from'), agent: force.agent as any, model: force.model, effort: force.effort, env: io.env || process.env, out: l => io.out(l), err: l => io.err(l), signal: controller.signal, stoppedBy: () => (signalled ? { name: signalName, code: signalled } : gone ? { name: 'supervisor', code: 1, line: stage => `supervisor ${gone} is gone: stopping the run (it was killed from outside) during ${stage}` } : undefined),
+      cwd, slug, from: a.value('--from'), agent: force.agent as any, model: force.model, effort: force.effort, env, out: l => io.out(l), err: l => io.err(l), signal: controller.signal, stoppedBy: () => (signalled ? { name: signalName, code: signalled } : gone ? { name: 'supervisor', code: 1, line: stage => `supervisor ${gone} is gone: stopping the run (it was killed from outside) during ${stage}` } : undefined),
     });
     return signalled || (gone ? 1 : code);
   } finally {
