@@ -316,6 +316,19 @@ function prOf(ctx: RunContext, slug: string): { state: string; head: string } | 
 }
 
 /**
+ * True when a start after Discard (a Restart too) would land on a branch of an earlier attempt: Discard removes only the
+ * branch the run was on, so an older one can still be here or on origin, with work that is not this run's. A branch put
+ * back with the command Discard saved is the person asking for that work, so it is continued.
+ */
+function holdsDiscardedWork(ctx: RunContext, slug: string, branch: string): boolean {
+  let saved = '';
+  try { saved = fs.readFileSync(regFile(ctx, slug, 'discarded'), 'utf8'); } catch { return false; }
+  if (branchExists(ctx, branch)) return /^git branch (\S+)/.exec(saved)?.[1] !== branch;
+  git(ctx.root, ['fetch', '-q', 'origin', branch], ctx.env);
+  return gitOk(ctx.root, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${branch}`], ctx.env);
+}
+
+/**
  * The branch a start works on: the run record's, else the worktree's checked-out branch, else the one status.json names
  * (where a moved run went), else the linked pull request's head, else <prefix><slug>. Only this item's run branches count.
  */
@@ -409,7 +422,13 @@ export function start(ctx: RunContext, slug: string, opts: StartOptions = {}): O
       // the base. A closed pull request or a stranger's branch gets a new <slug>_<n> from origin's base.
       let startPoint = base;
       let track = false;
-      if (!branchExists(ctx, branch)) {
+      if (!rec && opts.from !== 'resolve-conflicts' && holdsDiscardedWork(ctx, slug, branch)) {
+        git(ctx.root, ['fetch', '-q', 'origin', base], ctx.env);
+        const left = branch;
+        branch = nextRunBranch(new Git(ctx.root, ctx.env), ctx.branchPrefix, slug);
+        if (gitOk(ctx.root, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${base}`], ctx.env)) startPoint = `origin/${base}`;
+        fs.appendFileSync(log, `${slug} was discarded: starting on ${branch} from ${startPoint}; ${left} is left as it is\n`);
+      } else if (!branchExists(ctx, branch)) {
         git(ctx.root, ['fetch', '-q', 'origin', branch], ctx.env);
         const onOrigin = gitOk(ctx.root, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${branch}`], ctx.env);
         if (onOrigin) {
@@ -430,7 +449,8 @@ export function start(ctx: RunContext, slug: string, opts: StartOptions = {}): O
         }
       }
       const add = branchExists(ctx, branch) ? git(ctx.root, ['worktree', 'add', wt, branch], ctx.env)
-        : git(ctx.root, ['worktree', 'add', wt, '-b', branch, ...(track ? ['--track'] : []), startPoint], ctx.env);
+        // --no-track: git would otherwise link a branch made from origin/<base> to it, which reads later as "pushed before".
+        : git(ctx.root, ['worktree', 'add', wt, '-b', branch, track ? '--track' : '--no-track', startPoint], ctx.env);
       fs.appendFileSync(log, add.stdout + add.stderr);
       if (add.status !== 0) return refuse(1, `git worktree add ${wt} failed: ${add.stderr.trim().split('\n').pop()}`);
       created = true;

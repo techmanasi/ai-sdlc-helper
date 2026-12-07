@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { choicesIn, mergeChoices } from '../src/runs/choices.js';
 import { readRunOptions, saveRunOptions } from '../src/runs/options.js';
-import { withCleared, withSavedRows } from '../web/ui/src/runChoices.js';
+import { withCleared, withoutChoices, withSavedRows } from '../web/ui/src/runChoices.js';
 
 describe('choices kept with a run', () => {
   test('only agent, model and effort of real stages are choices', () => {
@@ -42,5 +42,12 @@ describe('the run page', () => {
   test('sends a cleared choice as empty', () => {
     expect(withCleared({}, saved)).toEqual({ AGENT_SPEC: '' });
     expect(withCleared({ AGENT_SPEC: 'agy' }, saved)).toEqual({ AGENT_SPEC: 'agy' });
+  });
+});
+
+describe('discard', () => {
+  test('drops the agent, model and effort the browser held, and keeps other variables', () => {
+    expect(withoutChoices([['MODEL_IMPLEMENT', 'm'], ['SDLC_FORCE_AGENT', 'codex'], ['EFFORT_TEST_REPAIR', 'low'], ['SDLC_ON_ATTEMPT', '1']]))
+      .toEqual([['SDLC_ON_ATTEMPT', '1']]);
   });
 });

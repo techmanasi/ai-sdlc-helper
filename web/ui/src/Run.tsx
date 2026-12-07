@@ -16,7 +16,7 @@ import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
 import { PrCi } from './PrCi';
 import { defaultChoiceLabel, pickProblem, recordedDefaults } from './stageAgent';
-import { withCleared, withSavedRows } from './runChoices';
+import { withCleared, withoutChoices, withSavedRows } from './runChoices';
 import { Cli, copy, CopyButton, Dropdown, ErrorBox, GearIcon, GLYPH, Markdown, Panel, Spinner, stateClass, useApp } from './ui';
 import { defaultPick, needsResumeConfirm, resumeCommand, resumeOptions } from './resume';
 import { errorDetailsOf, isResumeCommand, recoveryOptions, stopCard, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
@@ -949,7 +949,11 @@ export function Run({ slug }: { slug: string }) {
             ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => launch('Restart', () => api.restart(project, slug, undefined, envObj))}>{busy === 'Restart' ? <><Spinner /> Restarting…</> : 'Confirm: discard and start again'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep it</button></>
             : <button class="btn btn-d" type="button" disabled={v.state === 'not started' || !!busy} onClick={() => setConfirm('restart')}>Restart whole run from Spec…</button>}
           {confirm === 'discard'
-            ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => act('Discard', () => api.discard(project, slug))}>{busy === 'Discard' ? <><Spinner /> Discarding…</> : 'Confirm discard'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep it</button></>
+            ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => act('Discard', async () => {
+              const o = await api.discard(project, slug);
+              if (o.ok !== false) setEnv(withoutChoices);
+              return o;
+            })}>{busy === 'Discard' ? <><Spinner /> Discarding…</> : 'Confirm discard'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep it</button></>
             : <button class="btn btn-d" type="button" disabled={v.state === 'not started' || !!busy} onClick={() => setConfirm('discard')}>Discard entire run…</button>}
         </div>
         {confirm === 'restart' && <p class="small s-failed" style={{ margin: 0 }}>Deletes the worktree at {v.worktree || 'its folder'} and the branch {v.branch} (its tip is saved), then starts over from Spec.</p>}
