@@ -97,6 +97,8 @@ export interface RunView {
   createPr?: boolean;
   /** The run's saved auto-accept choice; absent when none was made. */
   autoAccept?: boolean;
+  /** The agent, model and effort chosen for this run, which every start of it uses. */
+  choices?: Record<string, string>;
   /** Why the saved choices could not be read. */
   optionsError?: string;
   pr?: string | null;
