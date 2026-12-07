@@ -150,9 +150,16 @@ export function conflictChanged(ctx: Ctx, entry: TestListEntry): boolean {
 }
 
 /** Read the accepted whole-file run before any comparison with original source can replace it. */
-export function acceptRedTests(ctx: Ctx, baseSha: string, files: string[], previous?: TestListEntry[], changed: string[] = []): void {
+export function acceptRedTests(
+  ctx: Ctx,
+  baseSha: string,
+  files: string[],
+  previous?: TestListEntry[],
+  changed: string[] = [],
+  covered: { file: string; name: string }[] = [],
+): void {
   const accepted = report(ctx, at(ctx, `${ctx.log}/tests.json`));
-  if (!accepted.suiteErrors.length && !accepted.tests.some(t => t.status === 'failed')) {
+  if (!accepted.suiteErrors.length && !accepted.tests.some(t => t.status === 'failed') && !covered.length) {
     const message = 'The accepted Red tests report contains no failures';
     notice(ctx, message);
     throw new Error(message);
@@ -176,6 +183,10 @@ export function acceptRedTests(ctx: Ctx, baseSha: string, files: string[], previ
       }
     }
     if ([entry.name, ...leafNames(entry.name)].some(n => baseFiles.get(t.file)!.has(n))) candidates.push(entry);
+  }
+  for (const t of covered) {
+    const entry = add(entries, t, 'red', 'Covers behaviour that Implement added (Review fix loop)');
+    entry.base = base;
   }
   if (candidates.length) {
     const rel = `${ctx.log}/base-tests-${randomUUID()}.json`;

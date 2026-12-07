@@ -12,7 +12,7 @@ import { agentFor, harnessFor } from '../config/settings.js';
 import { at, setAside, stamp, stop, stopIfAborted, tick, writeRunFile, type Ctx, type From } from './context.js';
 import { checkStageAgent, promptValues, runAgent, runAudit, stageFlags, stageNotes } from './agent.js';
 import {
-  newPassingTests, newTestFiles, repeatedTestNames, redCommitTestFiles, repairTestFiles, resultsAt, resultsNow, runToLog, successCheck, testsPass, testsPassAt,
+  judgeFixTests, newPassingTests, newTestFiles, repeatedTestNames, redCommitTestFiles, repairTestFiles, resultsAt, resultsNow, runToLog, successCheck, testsPass, testsPassAt,
 } from './gates.js';
 import { finalisePattern, implementPattern, redPattern, repairPattern } from './git.js';
 import { renderPrompt } from './prompts.js';
@@ -392,7 +392,10 @@ function redRetryNote(repeated: string[], passing: string[]): string {
 }
 
 /** Red tests: the agent writes failing tests; they must fail (red gate), then they are committed and locked. */
-export async function redTestsStage(ctx: Ctx): Promise<void> {
+export async function redTestsStage(
+  ctx: Ctx,
+  fix?: { round: number; findings: string[]; blockers: string[] },
+): Promise<{ failing: boolean }> {
   stage(ctx, '3/6 Red tests (red gate)');
   await tick();
   if (!exists(at(ctx, `${ctx.docs}/plan-1.md`))) stop(ctx, `FROM=${ctx.from} but ${ctx.docs}/plan-1.md is missing: run Plan first`);
@@ -420,6 +423,26 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
   // fix loop: the defect is in the tests, and only the Red tests agent may edit them.
   let limit = maxAttempts;
   let gateFiles: string[] = [];
+  let failing = true;
+  let covered: { file: string; name: string }[] = [];
+  const fixStop = (head: string, detail: string[], opts?: { log?: string; detailCap?: number }): never => {
+    const cap = opts?.detailCap ?? 5;
+    const log = opts?.log ?? `${ctx.log}/tests.log`;
+    const findingLines = (fix?.findings ?? []).map(f => `  finding: ${f.replace(/\s+/g, ' ').trim()}`);
+    const roundHeader = fix ? [`Review fix loop (round ${fix.round}) findings:`] : [];
+    const full = [`RED GATE FAILED: ${head}`, ...detail, ...roundHeader, ...findingLines, `See ${log}`].join('\n');
+    keepError(ctx, 'red gate', full);
+    const capLines = (xs: string[], max: number) =>
+      xs.length > max ? [...xs.slice(0, max), `... and ${xs.length - max} more (see ${ctx.log}/errors.log)`] : xs;
+    const shown = [
+      `RED GATE FAILED: ${head}`,
+      ...capLines(detail, cap),
+      ...roundHeader,
+      ...capLines(findingLines, 5),
+      `See ${log}`,
+    ].join('\n');
+    stop(ctx, shown, 1, 'red-tests', 'check-failed');
+  };
   for (let attempt = 1; ; attempt++) {
     ctx.status.attempt = `${attempt}/${limit}`;
     ctx.status.write();
@@ -439,6 +462,7 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
     // slow, and an unrelated failure there must not make a new test that passes look red.
     const added = newTestFiles(ctx);
     const allTaskTests = [...new Set([...existingTests, ...added])];
+    if (fixing && added.length === 0) fixStop('the Red tests agent added or changed no test file', []);
     if (allTaskTests.length === 0) stop(ctx, `RED GATE FAILED: the Red tests agent added or changed no test file. See ${ctx.log}/tests.log`, 1, undefined, 'check-failed');
     gateFiles = added.length > 0 ? added : existingTests;
     // A test file the project's lint or typecheck rejects fails CI after Implement, which may not edit it: catch it here,
@@ -453,6 +477,7 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
         retryNote = staticRetryNote(staticFails);
         continue;
       }
+      if (fixing) fixStop(`${staticFails.length} static check failure(s) in the new test files (${commands}):`, staticFails, { log: `${ctx.log}/red-checks.log`, detailCap: 10 });
       keepError(ctx, 'red gate', `${head}\n${staticFails.join('\n')}`);
       const shown = staticFails.slice(0, 20).concat(staticFails.length > 20 ? [`... and ${staticFails.length - 20} more`] : []);
       stop(ctx, [head, ...shown, `See ${ctx.log}/red-checks.log`].join('\n'), 1, 'red-tests', 'check-failed');
@@ -460,6 +485,37 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
     const redPassed = hasImplSince(ctx, firstRedSha) && !fixing
       ? testsPassAt(ctx, firstRedSha, allTaskTests, { targetFiles: gateFiles, onlyTargets: true, noAllowFailures: true })
       : testsPass(ctx, { targetFiles: gateFiles, onlyTargets: true, noAllowFailures: true });
+    if (fixing) {
+      const judged = judgeFixTests(ctx, ctx.origRedSha || '', baseSha, gateFiles);
+      const noOrig = !ctx.origRedSha ? ['no first red-tests commit to check against'] : [];
+      if (judged.unreadable) {
+        fixStop(`could not read the per-test results: ${judged.unreadable}`, []);
+      }
+      if (!redPassed && !judged.failing) {
+        fixStop('the test run failed but reported no failing test', []);
+      }
+      if (fix?.blockers.length && !judged.failing) {
+        const detail = [
+          ...fix.blockers.map(b => `  blocker: ${b.replace(/\s+/g, ' ').trim()}`),
+          ...judged.rejected.map(t => `  test: ${t.file} :: ${t.name}`),
+          ...noOrig,
+        ];
+        fixStop('blocker finding(s) with no failing test on the current tree (a Review finding was wrong or already fixed)', detail);
+      }
+      if (judged.rejected.length) {
+        const detail = [
+          ...judged.rejected.map(t => `  test: ${t.file} :: ${t.name}`),
+          ...noOrig,
+        ];
+        fixStop(`${judged.rejected.length} new test(s) pass on the current tree and are not shown to fail before Implement:`, detail);
+      }
+      if (!judged.failing && !judged.newPassing.length) {
+        fixStop('no test fails and no new test was added, so the findings are not covered', []);
+      }
+      covered = judged.newPassing;
+      failing = judged.failing;
+      break;
+    }
     if (redPassed) stop(ctx, `RED GATE FAILED: new tests pass before implementation. See ${ctx.log}/tests.log`, 1, undefined, 'check-failed');
     // A name that two new tests share cannot tell them apart in a result (and a re-run would mix them up): not in the fix loop.
     const repeated = fixing ? [] : repeatedTestNames(ctx, gateFiles);
@@ -505,11 +561,12 @@ export async function redTestsStage(ctx: Ctx): Promise<void> {
   const changedInReview = fixing && hasStaged
     ? ctx.git.lines('diff', '--no-renames', '--name-only', `${ctx.redSha}^`, ctx.redSha, '--', ...ctx.layout.testPathspecs)
     : [];
-  acceptRedTests(ctx, originalBase, gateFiles, priorList, changedInReview);
+  acceptRedTests(ctx, originalBase, gateFiles, priorList, changedInReview, covered);
   recordLock(ctx, 'red-tests');
   // The full suite in CI: the tests are locked, so push and open the draft PR now (a failed red gate never gets here).
   if (ctx.config.tests.fullSuite === 'ci') await openCi(ctx);
   else if (ctx.movedFrom) await openMovedPr(ctx);
+  return { failing };
 }
 
 /** Whether the full suite runs in CI for this run: the setting is on and CI has not been given up on. */

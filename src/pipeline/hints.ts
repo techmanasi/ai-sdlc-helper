@@ -259,6 +259,24 @@ export function stageRecoveryHint(ctx: RecoveryContext): StageRecovery {
     };
   }
 
+  // Fix-loop Red tests gate failure: diagnose the round, cause, tests and findings, and direct recovery back to Red tests.
+  const fixHead = /^RED GATE FAILED: (.+)$/m.exec(latest);
+  const fixRound = /Review fix loop \(round (\d+)\) findings:/.exec(latest);
+  if (fixHead && fixRound) {
+    const head = fixHead[1].trim();
+    const tests = [...new Set([...latest.matchAll(/^ {2}test: (.+)$/gm)].map(m => m[1].trim()))];
+    const findings = [...new Set([...latest.matchAll(/^ {2}finding: (.+)$/gm)].map(m => m[1].trim()))];
+    return {
+      stage: 'Red tests',
+      diagnosis: [`Review fix loop (round ${fixRound[1]}): ${head}`, ...tests, ...findings].join('; '),
+      autoAction: { label: 'Resume at Red tests', command: resumeCommand(ctx.slug, 'red-tests') },
+      manualAction: {
+        file: /static check/.test(head) ? 'logs/red-checks.log' : 'logs/tests.log',
+        instruction: 'Fix or add the test(s) the Review findings need, then resume at Red tests.',
+      },
+    };
+  }
+
   // A new test file the project's own static checks reject: only the Red tests agent may fix a test file, so run Red tests again.
   const staticChecks = /RED GATE FAILED: (\d+) static check failure\(s\) in the new test files/.exec(latest);
   if (staticChecks) {
