@@ -30,8 +30,17 @@ describe('New item: title, stages and When', () => {
     const overridden = settings({ config: {
       agent: { harness: 'claude', model: 'sonnet', effort: 'medium', stages: { plan: { harness: 'agy', model: 'flash' } } },
     } });
-    expect(defaultsSummary('plan', overridden)).toBe('agy · flash · medium');
+    // The project-wide effort is claude's: the agy stage does not take it (as the pipeline resolves it).
+    expect(defaultsSummary('plan', overridden)).toBe('agy · flash · default');
     expect(defaultsSummary('spec', overridden)).toBe('claude · sonnet · medium');
+  });
+
+  it('shows no Claude default for a stage on another agent', () => {
+    const codex = settings({
+      stageDefaults: { review: { model: 'opus', effort: 'high' } },
+      config: { agent: { harness: 'codex', model: null, effort: null, stages: {} } },
+    });
+    expect(defaultsSummary('review', codex)).toBe('codex · default · default');
   });
 
   it('falls back to the built-in stage default, and says default when there is none', () => {

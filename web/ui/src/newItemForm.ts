@@ -1,5 +1,6 @@
 // The New item screen's plain logic: the stage rows, their project-default summary, the live branch line and the
 // command shown for each When choice. No DOM here, so test/ can exercise it directly.
+import { builtInFor } from './stageAgent.js';
 import { cliLine, shellArg, type SettingsView } from './api.js';
 
 export type When = 'now' | 'later';
@@ -34,10 +35,12 @@ export function defaultsSummary(stage: string, settings?: SettingsView | null): 
   if (!settings.stages.includes(stage)) return 'no agent';
   const own = settings.config?.agent?.stages?.[stage] || {};
   const project = settings.config?.agent;
-  const builtIn = settings.stageDefaults?.[stage];
   const agent = own.harness || project?.harness || 'default';
-  const model = own.model || project?.model || builtIn?.model || 'default';
-  const effort = own.effort || project?.effort || builtIn?.effort || 'default';
+  const builtIn = builtInFor(own.harness || project?.harness || undefined, settings.stageDefaults?.[stage]);
+  // The project-wide model and effort belong to the project's agent: a stage on another one does not take them.
+  const inherited = !own.harness || own.harness === (project?.harness || 'claude') ? project : undefined;
+  const model = own.model || inherited?.model || builtIn.model || 'default';
+  const effort = own.effort || inherited?.effort || builtIn.effort || 'default';
   if (agent === 'default' && model === 'default' && effort === 'default') return 'default';
   return `${agent} · ${model} · ${effort}`;
 }
