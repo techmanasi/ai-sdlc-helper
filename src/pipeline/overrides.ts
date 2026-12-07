@@ -13,7 +13,7 @@ export function applyStageAgentEnv(config: { agent: { stages: Record<string, any
     const key = st.toUpperCase().replace(/-/g, '_');
     const v = env[`AGENT_${key}`];
     if (!v) continue;
-    if (!(HARNESS_IDS as readonly string[]).includes(v)) return `ERROR: AGENT_${key} must be one of ${HARNESS_IDS.join(', ')} (got ${v})`;
+    if (!HARNESS_IDS.includes(v)) return `ERROR: AGENT_${key} must be one of ${HARNESS_IDS.join(', ')} (got ${v})`;
     const own = config.agent.stages[st] || {};
     const same = !own.harness || own.harness === v;
     const next: Record<string, unknown> = { ...own, harness: v as HarnessName };

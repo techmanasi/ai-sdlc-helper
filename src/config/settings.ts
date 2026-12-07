@@ -16,9 +16,9 @@ import { traceSettings, type TraceSettings } from '../trace.js';
 import { PERSONAL_KEYS, mergeAgent, personalAgentOf } from './personal.js';
 import { findContaining, readRegistry, type ProjectOverrides } from '../registry/projects.js';
 
-/** The coding agent harnesses a project can name (the built-in ones; the harness registry registers the same ids). */
-export const HARNESS_IDS = ['claude', 'agy', 'codex', 'opencode'] as const;
-export type HarnessName = typeof HARNESS_IDS[number];
+/** The agents a project can name: the built-in ones, and those the user declares (see pipeline/harness/declared.ts adds them). */
+export const HARNESS_IDS: string[] = ['claude', 'agy', 'codex', 'opencode'];
+export type HarnessName = 'claude' | 'agy' | 'codex' | 'opencode' | (string & {});
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 /** Efforts only some other harnesses' models take (OpenCode lists them as model variants); the claude CLI does not. */
 export const MODEL_EFFORTS = ['minimal', 'thinking', 'ultra'] as const;
@@ -176,8 +176,8 @@ export const SCHEMA: Json = {
   worktree: { base: 'string', link: 'string[]' },
   git: { branchPrefix: 'string', base: 'string', conflictSuffixStart: 'integer' },
   agent: {
-    harness: [...HARNESS_IDS], model: 'string', effort: [...ALL_EFFORTS],
-    stages: { '*': { harness: [...HARNESS_IDS], model: 'string', effort: [...ALL_EFFORTS] } },
+    harness: HARNESS_IDS, model: 'string', effort: [...ALL_EFFORTS],
+    stages: { '*': { harness: HARNESS_IDS, model: 'string', effort: [...ALL_EFFORTS] } },
     allowCommands: 'string[]', notesDir: 'string', codeSearch: 'string', codeSearchOrder: 'string[]', codeIndexers: { '*': INDEXER_SCHEMA } },
   finalise: { envExample: 'boolean', maxFileBytes: 'integer' },
   review: { maxLoops: 'reviewLimit', mode: ['single', 'multi'], reviewers: 'integer', syncEachRound: 'boolean' },
@@ -432,7 +432,7 @@ export function resolve(root: string, { env = process.env, agentFrom }: { env?: 
     trace,
     node,
   };
-  if (env.SDLC_AGENT && !file.agent?.harness && !(HARNESS_IDS as readonly string[]).includes(env.SDLC_AGENT)) {
+  if (env.SDLC_AGENT && !file.agent?.harness && !HARNESS_IDS.includes(env.SDLC_AGENT)) {
     errors.push(`SDLC_AGENT: must be one of ${HARNESS_IDS.join(', ')} (got ${JSON.stringify(env.SDLC_AGENT)})`);
   }
   if (config.integration && !config.integration.cmd) errors.push('integration.cmd: must be set when "integration" is present');
