@@ -22,7 +22,7 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
 - An unknown Claude model name or `SDLC_AGENT` is refused, when settings are saved and when a run starts (#288, #290).
 - The agent, model and effort chosen for a run are kept with it and used by retry, resume and restart (#292).
 - Agent, model and effort: screens and run records no longer name Claude models for other agents, a missing or
-  signed-out CLI says how to fix it, failed model lists say so, and JSON-declared agents can be used (#288 to #297).
+  signed-out CLI says how to fix it, failed model lists say so, and JSON-declared agents can be used (#288 to #292, #298).
 
 ### Security
 - The web UI compares the sign-in link's token in constant time, as it already did for the cookie and header.
