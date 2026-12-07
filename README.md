@@ -6,6 +6,10 @@ It works with the project's own language, test framework and database: it detect
 
 > Early work, below version 1.0: the command, the pipeline engine and the web app are here and published to npm. The Claude Code plugin (slash commands, control pane, guard hooks) described in [docs/PLAN.md](docs/PLAN.md) is not built yet.
 
+![The web app taking a small task from Spec to a finished branch, stage by stage](docs/images/pipeline-demo.gif)
+
+A recorded run in a small demo project, sped up.
+
 ## Requirements
 - Node 18 or newer to run the tool. Your project may use any Node version: when it asks for another one (`.nvmrc`, `.node-version`, `.tool-versions`, `volta.node` or `engines.node`), its commands run through fnm, Volta, nvm or npx.
 - git.
