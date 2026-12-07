@@ -9,6 +9,7 @@ import { wrappers } from './dialogDom';
 import { CodeSearchModal } from './CodeSearchModal';
 import { doctorSetupAction, configuredChecks } from './codeSearchSetup';
 import { ModelSelect } from './ModelSelect';
+import { builtInFor } from './stageAgent';
 import { configValue } from './modelFilter';
 import { draftProblem, editorPatch, type EditorDraft } from './editorDialog';
 import { Cli, CopyButton, ErrorBox, useApp } from './ui';
@@ -277,7 +278,7 @@ function EditSetup({ name, onSaved }: { name: string; onSaved(): void }) {
           const pick = stages[st] || NONE;
           const harness = pick.harness || def.harness;
           const same = harness === def.harness;
-          const dflt = data.stageDefaults[st];
+          const dflt = builtInFor(harness, data.stageDefaults[st]);
           return (
             <>
               <label class="mono small" for={`s-${st}-h`}>{st}</label>

@@ -15,7 +15,7 @@ import { stepTrail } from './stepTrail';
 import { waitedText, waitText } from './waitPanel';
 import { hasUsage, openLock, skipped, stageStates, usageText, verifiedLock, type StageState } from './insights';
 import { PrCi } from './PrCi';
-import { agentChanged, defaultChoiceLabel, pickProblem } from './stageAgent';
+import { defaultChoiceLabel, pickProblem, recordedDefaults } from './stageAgent';
 import { Cli, copy, CopyButton, Dropdown, ErrorBox, GearIcon, GLYPH, Markdown, Panel, Spinner, stateClass, useApp } from './ui';
 import { defaultPick, needsResumeConfirm, resumeCommand, resumeOptions } from './resume';
 import { errorDetailsOf, isResumeCommand, recoveryOptions, stopCard, wayOnStage, type CardAction, type RecoveryOption } from './recovery';
@@ -746,10 +746,8 @@ export function Run({ slug }: { slug: string }) {
   const docTree = useMemo(() => (v ? buildDocTree(v.docs) : []), [v?.docs.join('|')]);
 
   const stagePickers = ({ key, name, taken }: { key: string; name: string; /** "<agent>:<model>" choices other stages already hold: not offered again. */ taken?: string[] }) => {
-    const inUse = v.models[key];
-    const fileHarness = catalog?.config?.agent?.stages?.[key]?.harness || catalog?.config?.agent?.harness;
-    const switched = agentChanged(envObj[AGENT_ENV(key)], fileHarness);
     const activeHarness = envObj[AGENT_ENV(key)] || catalog?.config?.agent?.stages?.[key]?.harness || catalog?.config?.agent?.harness || 'claude';
+    const inUse = recordedDefaults(v.models[key], activeHarness);
     const selectedModel = envObj[envKey('MODEL', key)] || '';
     const models: ModelInfo[] = catalog ? (catalog.models[activeHarness] || []) : MODELS.slice(1).map(id => ({ id, name: id, supportsEffort: false }));
     const effectiveModel = selectedModel || catalog?.config?.agent?.stages?.[key]?.model || catalog?.config?.agent?.model;
@@ -770,10 +768,10 @@ export function Run({ slug }: { slug: string }) {
         )}
         <ModelSelect name={name} models={models} value={selectedModel} harness={activeHarness} taken={taken} onRefresh={refreshCatalog}
           multipleProvider={multipleProvider}
-          defaultLabel={defaultChoiceLabel(inUse && inUse.model, switched)}
+          defaultLabel={defaultChoiceLabel(inUse.model)}
           onChange={model => { setEnvVar(envKey('MODEL', key), model); setEnvVar(envKey('EFFORT', key), ''); }} />
         <select class="sel" aria-label={`${name} effort`} value={envObj[envKey('EFFORT', key)] || ''} onChange={e => setEnvVar(envKey('EFFORT', key), (e.target as HTMLSelectElement).value)}>
-          {unique(efforts).map(m => <option value={m}>{m || (selectedInfo?.supportsEffort === false ? 'not used' : defaultChoiceLabel(inUse && inUse.effort, switched))}</option>)}
+          {unique(efforts).map(m => <option value={m}>{m || (selectedInfo?.supportsEffort === false ? 'not used' : defaultChoiceLabel(inUse.effort))}</option>)}
         </select>
       </div>
     );
