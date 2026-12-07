@@ -80,6 +80,9 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   that repeat after one Red tests retry.
 
 ### Fixed
+- Branch sync stops instead of aborting a merge you have in progress, or force-pushing over a merge on origin.
+- Resolve conflicts no longer drops edits to `brief.md`.
+- Finalise leaves a backlog item open when the requested pull request could not be opened.
 - Pipeline agents can run the full test suite with bare `ai-sdlc-helper run`, and permission pauses now show how to grant access and resume the current stage.
 - The progress of a PR sync was shared between projects with a run of the same name.
 - A run whose process was killed is closed as interrupted, and its orphaned pipeline is stopped (#155).

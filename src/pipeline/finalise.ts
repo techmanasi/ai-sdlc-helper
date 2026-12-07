@@ -903,7 +903,7 @@ export function finalise(o: FinaliseOptions): FinaliseResult {
   // The task is only ticked [x] once the PR is merged into base (or if no PR is used).
   const prStatus = prUrl ? getPrStatus(root, prUrl) : null;
   const isPrMerged = prStatus ? prStatus.state === 'MERGED' : false;
-  const shouldTickDone = !prUrl || isPrMerged;
+  const shouldTickDone = (!o.createPr && !prUrl) || isPrMerged;
 
   const backlogFile = path.join(root, o.backlog);
   const item = `- [ ] \`${o.slug}\``;
@@ -916,6 +916,8 @@ export function finalise(o: FinaliseOptions): FinaliseResult {
         o.git.run('add', '--', o.backlog);
         o.git.run('commit', '-q', '-m', `chore(backlog): mark ${o.slug} done`, '--', o.backlog);
       }
+    } else if (!prUrl) {
+      o.out(`Backlog item ${o.slug} remains open. Restore gh access and retry Finalise to open the requested PR.`);
     } else {
       // With Create PR off the pull request is the draft CI runs on: it was not created for review here.
       if (o.createPr) o.out(`PR created (${prUrl}). Backlog item will be marked completed once the PR is merged into main.`);
