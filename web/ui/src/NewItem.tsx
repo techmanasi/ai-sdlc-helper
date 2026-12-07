@@ -341,7 +341,7 @@ export function NewItem({ taken, edit }: { taken: string[]; edit?: { slug: strin
         <div class="ph">
           <div class="col" style={{ gap: '2px' }}>
             <h2>Stages</h2>
-            <span class="small muted">{useDefaults ? 'Same agents and models as Settings › Stage defaults' : 'Only this item. Pick a different agent, model or effort for any stage.'}</span>
+            <span class="small muted">{useDefaults ? 'Same agents and models as Projects › Config' : 'Only this item. Pick a different agent, model or effort for any stage.'}</span>
           </div>
           <label class="row small" style={{ gap: '8px', cursor: 'pointer' }}>
             <input id="use-defaults" type="checkbox" checked={useDefaults} onChange={() => setUseDefaults(on => !on)} /> Use project defaults

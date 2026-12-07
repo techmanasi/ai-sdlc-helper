@@ -1,4 +1,5 @@
 import { pageTrace } from './pageTrace.js';
+import { errorText } from './errorText.js';
 import type { NoticeItem } from './notices.js';
 
 // The server's API, as the app uses it. The shapes mirror the engine's (RunView, BoardView …); the app keeps its own
@@ -252,7 +253,7 @@ async function failure(r: Response): Promise<ApiError> {
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   return new ApiError(
-    (data && data.error) || text || `${r.status} ${r.statusText}`,
+    errorText(data, text, `${r.status} ${r.statusText}`),
     data && typeof data.output === 'string' ? data.output : undefined,
   );
 }
