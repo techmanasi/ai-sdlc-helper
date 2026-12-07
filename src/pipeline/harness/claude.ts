@@ -34,9 +34,10 @@ export class ClaudeHarness implements AgentHarness {
 
   async listModels(_env: NodeJS.ProcessEnv = process.env): Promise<HarnessModel[]> {
     const fallback: HarnessModel[] = [
-      { id: 'opus', name: 'Claude Opus 4.6', harness: this.id, supportsEffort: true, defaultEffort: 'medium', description: 'Anthropic flagship reasoning model' },
-      { id: 'sonnet', name: 'Claude Sonnet 4.6', harness: this.id, supportsEffort: true, defaultEffort: 'medium', description: 'Fast and capable architectural & coding model' },
-      { id: 'haiku', name: 'Claude Haiku 4.5', harness: this.id, supportsEffort: false, description: 'High-speed, low-latency utility model' },
+      { id: 'opus', name: 'Claude Opus', harness: this.id, supportsEffort: true, defaultEffort: 'medium', description: 'Latest Opus: complex reasoning' },
+      { id: 'sonnet', name: 'Claude Sonnet', harness: this.id, supportsEffort: true, defaultEffort: 'medium', description: 'Latest Sonnet: daily coding' },
+      { id: 'haiku', name: 'Claude Haiku', harness: this.id, supportsEffort: true, defaultEffort: 'medium', description: 'Latest Haiku: fast, simple tasks' },
+      { id: 'fable', name: 'Claude Fable', harness: this.id, supportsEffort: true, defaultEffort: 'medium', description: 'Latest Fable: the hardest, longest tasks' },
     ];
     if (modelCache && modelCache.expiresAt > Date.now()) return modelCache.models;
     const token = _env.ANTHROPIC_API_KEY;

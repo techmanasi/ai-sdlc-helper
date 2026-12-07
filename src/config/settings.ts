@@ -432,6 +432,9 @@ export function resolve(root: string, { env = process.env, agentFrom }: { env?: 
     trace,
     node,
   };
+  if (env.SDLC_AGENT && !file.agent?.harness && !(HARNESS_IDS as readonly string[]).includes(env.SDLC_AGENT)) {
+    errors.push(`SDLC_AGENT: must be one of ${HARNESS_IDS.join(', ')} (got ${JSON.stringify(env.SDLC_AGENT)})`);
+  }
   if (config.integration && !config.integration.cmd) errors.push('integration.cmd: must be set when "integration" is present');
   if (!errors.length) warnings.push(...projectNoteProblems(config));
   return { config: errors.length ? null : config, errors, warnings, file: hasFile ? fileName : null };

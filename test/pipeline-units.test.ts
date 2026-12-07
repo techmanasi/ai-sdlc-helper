@@ -330,7 +330,7 @@ describe('models in a run', () => {
     expect(seen[0].args).not.toContain('--effort');
     expect(seen[0].env).toMatchObject({ ANTHROPIC_BASE_URL: 'https://gw.example/api', ANTHROPIC_AUTH_TOKEN: 'sk-secret-1', ANTHROPIC_API_KEY: '' });
     expect(seen[0].cwd).toBe(fs.realpathSync(f.dir));
-    expect(statusOf(f.dir).models.spec).toEqual({ model: 'openrouter/openai/gpt-5', effort: 'medium', harness: 'claude', harnessModel: 'openrouter/openai/gpt-5' });
+    expect(statusOf(f.dir).models.spec).toEqual({ model: 'openrouter/openai/gpt-5', effort: '', harness: 'claude', harnessModel: 'openrouter/openai/gpt-5' });
     expect(process.env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
   });
 

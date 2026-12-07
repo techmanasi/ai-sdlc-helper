@@ -12,6 +12,8 @@ export class OpencodeHarness implements AgentHarness {
   readonly catalog: OpencodeModelCatalogAdapter;
   /** OpenCode ids go to the CLI as they are: no provider indirection. */
   readonly ownsModelIds = true;
+  /** The effort is the model's variant ("model#effort"). */
+  readonly effortNeedsModel = true;
   /** One model is often offered by several providers ("opencode", "opencode-go", "openrouter"): pickers filter by one. */
   readonly multipleProvider = true;
 
