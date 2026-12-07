@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { loadDeclaredAgents } from '../pipeline/harness/declared.js';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { CONFIG_FILE, exists, readJson, readSettings, rel } from '../util.js';
@@ -218,6 +219,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   const problem = argsProblem(argv, { commands: COMMANDS, valued: VALUED, flags: FLAGS });
   if (problem) { io.err(`ERROR: ${problem}\n\n${USAGE}`); return 2; }
   const a = parseArgs(argv, VALUED);
+  for (const warning of loadDeclaredAgents(env)) io.err(`WARNING: ${warning}`);
   if (TOOL_COMMANDS.includes(a.positional[0])) return projectTool(argv, VALUED, io);
   const [cmd, dirArg, extra] = a.positional;
   if (RUNNER_COMMANDS.includes(cmd)) return runners(argv, io);
