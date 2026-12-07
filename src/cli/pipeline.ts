@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { alive } from '../runs/records.js';
 import { forceOf } from '../config/settings.js';
+import { keepSetupError } from '../config/agent-check.js';
 import { runPipeline } from '../pipeline/run.js';
 import { parseArgs } from './args.js';
 import type { Io } from './main.js';
@@ -27,8 +28,8 @@ export async function pipeline(argv: string[], valued: string[], io: Io): Promis
   if (extra !== undefined) { io.err(`ERROR: pipeline takes one slug, got: ${a.positional.slice(1).join(' ')}`); return 2; }
   for (const o of ['--from', '--cwd', '--agent', '--model', '--effort']) if (a.value(o) === '') { io.err(`ERROR: ${o} needs a value`); return 2; }
   const { force, problem } = forceOf(n => a.value(n), io.env || process.env);
-  if (problem) { io.err(`ERROR: ${problem}`); return 2; }
   const cwd = path.resolve(io.cwd || process.cwd(), a.value('--cwd') || '.');
+  if (problem) { io.err(`ERROR: ${problem}`); keepSetupError(cwd, slug, `ERROR: ${problem}`); return 2; }
   const controller = new AbortController();
   let signalled = 0;
   let signalName = '';
