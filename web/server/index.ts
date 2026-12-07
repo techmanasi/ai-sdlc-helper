@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   AGENT_STAGES, CONFIG_FILE, DefaultHarnessRegistry, configDir, TRACE_FILE, startTrace, stopTrace, trace, traceSettings, agentSources, mergeAgent, registryFile, EFFORT_LEVELS, HARNESS_IDS, STAGE_DEFAULTS, addBacklogItem, syncPr, writeCiFailure, readRunDoc, readBacklogEdit, editBacklogItem, BacklogEditError, answerQuestions, archiveCompleted, archiveTask, boardView, boardInputs, boardIgnores, stampOf as fingerprintOf, prPollOptions, PR_POLL_MS, createPrForCompleted, markPrReadyForRun,
-  choosesAgent, saveProblems, startProblems, overrideErrors, choicesIn,
+  choosesAgent, saveProblems, startProblems, overrideErrors, choicesIn, defaultRegistry, loadDeclaredAgents,
   decide, discard, doctor, editOverrides, editSettings, setRunBehaviour, getCompletedTaskDetailAsync, hashOf, completedListAsync, primeRepoPaths, warmCompletedPrs, keepError, main, readRegistry, repoRulesFile, resolve, resolveGit,
   editorArgv, editorChoices, editorSettingErrors, findContaining, normalizeEditor, readEditorSetting, registryDir, validateCustomEditor, writeEditorSetting,
   restart, discardStage, undoLast, readRecord, alive, runContext, runView, runPaths, runTail, RUN_PARTS, type RunPart, start, stop, saveRunOptions, type Outcome, type RunContext,
@@ -169,6 +169,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
   /** The models each harness offers, with whether they take an effort and which providers offer them, for the pickers. */
   const reg = new DefaultHarnessRegistry();
+  for (const warning of loadDeclaredAgents(env)) console.warn(`WARNING: ${warning}`);
+  for (const declared of defaultRegistry.list()) if (!reg.get(declared.id)) reg.register(declared);
   /** The agent settings a save of <patch> to sdlc.config.json would newly break; null when editSettings may go ahead. */
   const agentSaveRefusal = async (p: { path: string }, patch: Record<string, unknown>, hash?: string): Promise<{ errors: string[]; hash: string } | null> => {
     if (!('agent' in patch)) return null;

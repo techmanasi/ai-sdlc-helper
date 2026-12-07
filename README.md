@@ -308,3 +308,16 @@ To follow work on several branches at once, see [docs/watching.md](docs/watching
   the runs it started as well.
 
 MIT licensed.
+
+## Declaring another agent
+
+An agent CLI that is not built in can be described in a JSON file in the `harnesses/` folder of the tool's config
+folder (`~/.config/ai-sdlc-helper/harnesses/` on macOS and Linux). It can then be named wherever an agent is chosen.
+
+```json
+{ "schemaVersion": "1", "id": "mine", "name": "My Agent", "binary": "mine",
+  "flags": { "prompt": "-p", "modelFlag": "--model" },
+  "models": [{ "id": "m1", "name": "M1" }], "detection": {}, "outputMapping": { "responseField": "result" } }
+```
+
+Restart the UI server after adding one. Only JSON files are read.
