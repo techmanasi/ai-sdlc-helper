@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "slug": "codex-permissions",
+  "generatedAt": "2026-12-08T02:34:23",
+  "priced": true,
+  "runs": [
+    {
+      "n": 0,
+      "started": "2026-12-07T22:26:48.257Z",
+      "from": "",
+      "ended": null,
+      "state": "stopped",
+      "wallSec": 0,
+      "stages": [],
+      "usage": {
+        "rounds": 0,
+        "durationSec": 0,
+        "turns": 0,
+        "tokens": 0,
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
+    },
+    {
+      "n": 1,
+      "started": "2026-12-08T02:26:48",
+      "from": "spec",
+      "ended": "2026-12-08T02:26:54",
+      "state": "failed",
+      "wallSec": 6,
+      "stages": [
+        {
+          "stage": "Spec",
+          "passes": 1,
+          "wallSec": 3,
+          "models": [],
+          "usage": {
+            "rounds": 0,
+            "durationSec": 0,
+            "turns": 0,
+            "tokens": 0,
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 0
+          }
+        }
+      ],
+      "usage": {
+        "rounds": 0,
+        "durationSec": 0,
+        "turns": 0,
+        "tokens": 0,
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
+    },
+    {
+      "n": 2,
+      "started": "2026-12-08T02:27:27",
+      "from": "spec",
+      "ended": "2026-12-08T02:29:07",
+      "state": "paused",
+      "wallSec": 100,
+      "stages": [
+        {
+          "stage": "Spec",
+          "passes": 1,
+          "wallSec": 98,
+          "models": [
+            "gemini-4-hydrogen-medium"
+          ],
+          "usage": {
+            "rounds": 1,
+            "durationSec": 85.460443,
+            "turns": 1,
+            "tokens": 106179,
+            "input": 97857,
+            "output": 8322,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 1
+          }
+        }
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 85.460443,
+        "turns": 1,
+        "tokens": 106179,
+        "input": 97857,
+        "output": 8322,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 1
+      }
+    },
+    {
+      "n": 3,
+      "started": "2026-12-08T02:32:38",
+      "from": "spec",
+      "ended": null,
+      "state": null,
+      "wallSec": 105,
+      "stages": [
+        {
+          "stage": "Spec",
+          "passes": 1,
+          "wallSec": 103,
+          "models": [
+            "gemini-4-hydrogen-medium"
+          ],
+          "usage": {
+            "rounds": 1,
+            "durationSec": 90.527748,
+            "turns": 1,
+            "tokens": 108377,
+            "input": 97167,
+            "output": 11210,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 1
+          }
+        }
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 90.527748,
+        "turns": 1,
+        "tokens": 108377,
+        "input": 97167,
+        "output": 11210,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 1
+      }
+    }
+  ],
+  "stages": [
+    {
+      "stage": "Spec",
+      "passes": 3,
+      "wallSec": 204,
+      "models": [
+        "gemini-4-hydrogen-medium"
+      ],
+      "usage": {
+        "rounds": 2,
+        "durationSec": 175.988191,
+        "turns": 2,
+        "tokens": 214556,
+        "input": 195024,
+        "output": 19532,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 2
+      }
+    }
+  ],
+  "usage": {
+    "rounds": 2,
+    "durationSec": 175.988191,
+    "turns": 2,
+    "tokens": 214556,
+    "input": 195024,
+    "output": 19532,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "costUsd": null,
+    "estimatedUsd": 0,
+    "unpriced": 2
+  },
+  "wallSec": 211
+}
