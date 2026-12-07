@@ -23,6 +23,12 @@ export function unconfirmedSignIns(checks: ReadonlyArray<{ name: string; ok: boo
   return checks.filter(c => !c.ok).map(c => /^(claude|codex|agy) sign-in$|^(opencode) models$/.exec(c.name)).flatMap(m => (m ? [m[1] || m[2]] : []));
 }
 
+/** What a model picker says when <agent>'s own list could not be read; '' when it could. */
+export function listNote(agent: string, problem: string | undefined, shown: number): string {
+  if (!problem) return '';
+  return `Could not list the models of ${agent}${shown ? ': this built-in list may be out of date' : ''} (${problem})`;
+}
+
 /** The label of a selector's "no choice" row: the value a stage would take, when there is one. */
 export function defaultChoiceLabel(value: string | undefined, fallback = 'default'): string {
   return value ? `default (${value})` : fallback;

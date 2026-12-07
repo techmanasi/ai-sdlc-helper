@@ -56,3 +56,16 @@ test('an unknown SDLC_AGENT is refused instead of running claude', () => {
   expect(config).toBeNull();
   expect(errors.join('\n')).toContain('SDLC_AGENT: must be one of claude, agy, codex, opencode (got "bogus")');
 });
+
+test('listing agy models does not block the process', async () => {
+  const bin = path.join(dir, 'agy');
+  fs.writeFileSync(bin, '#!/bin/sh\n[ "$1" = models ] && sleep 1 && printf "m-1\\tModel 1\\n"\n', { mode: 0o755 });
+  const agy = defaultRegistry.get('agy')!;
+  agy.invalidateModels?.();
+  let ticked = false;
+  setTimeout(() => { ticked = true; }, 50);
+  const listed = await agy.listModels({ AGY: bin, PATH: process.env.PATH });
+  agy.invalidateModels?.();
+  expect(ticked).toBe(true);
+  expect(listed.map(m => m.id)).toEqual(['m-1']);
+});

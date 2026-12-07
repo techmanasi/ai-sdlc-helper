@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { builtInFor, defaultChoiceLabel, filterModels, pickProblem, recordedDefaults } from '../web/ui/src/stageAgent.js';
+import { builtInFor, defaultChoiceLabel, filterModels, listNote, pickProblem, recordedDefaults } from '../web/ui/src/stageAgent.js';
 
 const catalog = {
   agy: [{ id: 'gemini-3.8-flash-medium', name: 'Gemini 3.8 Flash (Medium)', supportsEffort: false, supportedEfforts: [] }],
@@ -62,5 +62,13 @@ describe('model listbox filter', () => {
   });
   it('returns no groups when nothing matches', () => {
     expect(filterModels(models, 'no-such-model')).toEqual([]);
+  });
+});
+
+describe('a model list that could not be read', () => {
+  it('is said on the picker, with the reason, and calls a stand-in list what it is', () => {
+    expect(listNote('agy', undefined, 4)).toBe('');
+    expect(listNote('agy', "'agy models' exited 1", 4)).toBe("Could not list the models of agy: this built-in list may be out of date ('agy models' exited 1)");
+    expect(listNote('opencode', 'no service', 0)).toBe('Could not list the models of opencode (no service)');
   });
 });
