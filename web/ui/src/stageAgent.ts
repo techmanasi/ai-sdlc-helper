@@ -4,17 +4,23 @@ import type { ModelInfo } from './api.js';
 
 export interface StagePick { agent?: string; model?: string; effort?: string }
 
-/**
- * Whether the agent picked for a stage differs from the one the stage last ran with (or the file names). Then the
- * recorded model and effort belong to the other agent: the selectors must not offer them as "default (...)".
- */
-export function agentChanged(pickedAgent: string | undefined, recordedAgent: string | undefined): boolean {
-  return !!pickedAgent && !!recordedAgent && pickedAgent !== recordedAgent;
+/** The built-in stage model and effort are Claude's: another agent has none, and picks its own. */
+export function builtInFor(agent: string | undefined, builtIn: { model: string; effort: string } | undefined): { model: string; effort: string } {
+  return (!agent || agent === 'claude') && builtIn ? builtIn : { model: '', effort: '' };
 }
 
-/** The label of a selector's "no choice" row: the recorded value as the default only while the agent is unchanged. */
-export function defaultChoiceLabel(recorded: string | undefined, changed: boolean, fallback = 'default'): string {
-  return recorded && !changed ? `default (${recorded})` : fallback;
+/**
+ * What a run recorded for a stage, as the default of the pickers for <agent>. Empty when the record is another agent's,
+ * or when it names no agent (an older run, which recorded Claude's names whatever ran).
+ */
+export function recordedDefaults(record: { model: string; effort: string; harness?: string; harnessModel?: string } | undefined, agent: string): { model: string; effort: string } {
+  if (!record || (record.harness || 'claude') !== agent) return { model: '', effort: '' };
+  return { model: record.harness ? record.harnessModel || '' : record.model, effort: record.effort };
+}
+
+/** The label of a selector's "no choice" row: the value a stage would take, when there is one. */
+export function defaultChoiceLabel(value: string | undefined, fallback = 'default'): string {
+  return value ? `default (${value})` : fallback;
 }
 
 /**

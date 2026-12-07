@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { agentChanged, defaultChoiceLabel, filterModels, pickProblem } from '../web/ui/src/stageAgent.js';
+import { builtInFor, defaultChoiceLabel, filterModels, pickProblem, recordedDefaults } from '../web/ui/src/stageAgent.js';
 
 const catalog = {
   agy: [{ id: 'gemini-3.8-flash-medium', name: 'Gemini 3.8 Flash (Medium)', supportsEffort: false, supportedEfforts: [] }],
@@ -8,14 +8,23 @@ const catalog = {
 };
 
 describe('stage agent change', () => {
-  it('detects an agent that differs from the recorded one', () => {
-    expect(agentChanged('claude', 'agy')).toBe(true);
-    expect(agentChanged('agy', 'agy')).toBe(false);
-    expect(agentChanged('', 'agy')).toBe(false);
+  it('only claude has a built-in model and effort', () => {
+    const opus = { model: 'opus', effort: 'medium' };
+    expect(builtInFor('claude', opus)).toEqual(opus);
+    expect(builtInFor(undefined, opus)).toEqual(opus);
+    for (const agent of ['codex', 'agy', 'opencode']) expect(builtInFor(agent, opus)).toEqual({ model: '', effort: '' });
   });
-  it('drops the old agent value from the default label after a change', () => {
-    expect(defaultChoiceLabel('gemini-3.8-flash-medium', true)).toBe('default');
-    expect(defaultChoiceLabel('gemini-3.8-flash-medium', false)).toBe('default (gemini-3.8-flash-medium)');
+
+  it('a run record is the default only for the agent that ran it', () => {
+    const codex = { model: '', effort: '', harness: 'codex', harnessModel: '' };
+    expect(recordedDefaults(codex, 'codex')).toEqual({ model: '', effort: '' });
+    const claude = { model: 'opus', effort: 'medium', harness: 'claude', harnessModel: 'opus' };
+    expect(recordedDefaults(claude, 'claude')).toEqual({ model: 'opus', effort: 'medium' });
+    expect(recordedDefaults(claude, 'codex')).toEqual({ model: '', effort: '' });
+    // A run from before agents were recorded names Claude's defaults whatever ran.
+    expect(recordedDefaults({ model: 'opus', effort: 'medium' }, 'agy')).toEqual({ model: '', effort: '' });
+    expect(defaultChoiceLabel('')).toBe('default');
+    expect(defaultChoiceLabel('opus')).toBe('default (opus)');
   });
   it('blocks a model or effort the agent does not offer', () => {
     const owns = (a: string) => a !== 'claude';
