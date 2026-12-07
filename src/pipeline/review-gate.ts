@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { exists } from '../util.js';
-import { Exit, at, setAside, stop, tick, type Ctx } from './context.js';
+import { at, setAside, stop, tick, type Ctx } from './context.js';
 import { checkStageAgent, runAgent, stageModelKey } from './agent.js';
 import { redCommitTestFiles, resultsAt } from './gates.js';
 import { resumeCommand } from './hints.js';
@@ -14,7 +14,7 @@ import type { AgentStage, From } from './context.js';
 export interface Finding { kind: 'blocker' | 'missing-test'; file: string; criterion: string; reason: string }
 export interface Verdict { verdict: 'pass' | 'changes'; findings: Finding[] }
 export interface RoundFinding extends Finding { status: 'open' | 'fixed' | 'still open' }
-export interface ReviewRound { round: number; verdict: 'pass' | 'changes'; findings: RoundFinding[]; outcome: string }
+export interface ReviewRound { round: number; verdict: 'pass' | 'changes'; findings: RoundFinding[]; outcome: string; fixLoop?: boolean; redDone?: boolean }
 
 const same = (a: Finding, b: Finding): boolean => a.file === b.file && a.criterion === b.criterion;
 export const describeFinding = (f: Finding): string => `[${f.kind === 'blocker' ? 'blocker' : 'missing test'}] ${f.file}: ${f.criterion}: ${f.reason}`;
@@ -171,28 +171,38 @@ const saveRounds = (ctx: Ctx, rounds: ReviewRound[]): void => {
 };
 
 const findingsText = (round: number, findings: Finding[]): string => [
-  `Review findings (round ${round}) that this task must fix. Write a test for each, that fails now for the stated reason and runs the real code; a finding that is already satisfied by the code needs no test but is reported as a wrong finding:`,
+  `Review findings (round ${round}) that this task must fix:`,
+  `- [blocker]: write a test that fails on the current tree for the stated reason and runs the real code. A blocker the code already satisfies needs no test and is reported as a wrong finding.`,
+  `- [missing test]: write a new test (new, unique name) of the behaviour already built. It must pass on the current tree and fail on the code from before Implement.`,
   ...findings.map(f => `- ${describeFinding(f)}`),
 ].join('\n');
 
 /** Red tests with the findings in its prompt, then Implement (and Test repair, as in the main run). */
-async function fixCycle(ctx: Ctx, round: number, findings: Finding[], sync: RoundSync): Promise<void> {
+async function fixCycle(ctx: Ctx, round: number, findings: Finding[], sync: RoundSync, redPassed: () => void): Promise<void> {
   await sync('red-tests');
   ctx.promptExtra = { REVIEW_FINDINGS: findingsText(round, findings) };
+  let failing: boolean;
   try {
-    await redTestsStage(ctx);
-  } catch (e) {
-    if (e instanceof Exit && /^RED GATE FAILED/.test(e.reason || '')) {
-      const text = `a Review finding was wrong or already fixed: its test passes before Implement. ${e.reason}\nFindings: ${findings.map(describeFinding).join('; ')}`;
-      keepError(ctx, 'review', text);
-      ctx.err(`ERROR: ${text}`);
-    }
-    throw e;
+    ({ failing } = await redTestsStage(ctx, {
+      round,
+      findings: findings.map(describeFinding),
+      blockers: findings.filter(f => f.kind === 'blocker').map(describeFinding),
+    }));
   } finally { ctx.promptExtra = undefined; }
+  redPassed();
   if (!ctx.origRedSha) ctx.origRedSha = ctx.redSha;
   await tick();
   resultsAt(ctx, ctx.origRedSha, `${ctx.log}/red.json`, redCommitTestFiles(ctx));
   await tick();
+  if (!failing) {
+    ctx.out(`Implement skipped for Review round ${round}: every finding is missing-test and the new tests already pass on the current tree`);
+    const decPath = at(ctx, `${ctx.docs}/decisions.md`);
+    fs.mkdirSync(path.dirname(decPath), { recursive: true });
+    if (!fs.existsSync(decPath)) fs.writeFileSync(decPath, `# Decisions for ${ctx.slug}\n`);
+    const date = new Date().toISOString().slice(0, 10);
+    fs.appendFileSync(decPath, `\n## Review round ${round}: Implement skipped (${date})\n\nAll findings were missing-test and their tests already pass on the current tree.\n`);
+    return;
+  }
   await sync('implement');
   const green = await implementStage(ctx);
   if (!green) {
@@ -207,6 +217,19 @@ async function fixCycle(ctx: Ctx, round: number, findings: Finding[], sync: Roun
 export type RoundSync = (stage: From) => Promise<void>;
 
 /**
+ * A fix loop whose Red tests did not pass, run again: Resume at Red tests gives the same findings to the same gate instead
+ * of starting Red tests afresh. False otherwise: once its tests are committed, a resume reuses them like any other.
+ */
+export async function resumeFixCycle(ctx: Ctx, syncStage: RoundSync): Promise<boolean> {
+  const rounds = readReviewRounds(ctx.root, ctx.log);
+  const last = rounds[rounds.length - 1];
+  if (!last || last.verdict !== 'changes' || last.redDone || !/^fix loop \d+ of \d+$/.test(last.outcome)) return false;
+  await fixCycle(ctx, last.round, last.findings, async s => { if (ctx.config.review.syncEachRound) await syncStage(s); },
+    () => { last.redDone = true; saveRounds(ctx, rounds); });
+  return true;
+}
+
+/**
  * Review: report, then loop Red tests -> Implement -> Review until it passes or review.maxLoops fixes were tried. With
  * review.syncEachRound (the default), each round inside the loop syncs the branch with GitHub first, as every stage does.
  */
@@ -214,10 +237,11 @@ export async function reviewLoop(ctx: Ctx, syncStage?: RoundSync): Promise<void>
   const { maxLoops, syncEachRound } = ctx.config.review;
   const sync: RoundSync = async s => { if (syncEachRound && syncStage) await syncStage(s); };
   const rounds = readReviewRounds(ctx.root, ctx.log);
-  let loops = 0;
+  let loops = rounds.filter(r => r.fixLoop || /^fix loop \d+ of \d+$/.test(r.outcome)).length;
+  let cycled = false;
   for (;;) {
     const round = rounds.length + 1;
-    if (loops > 0) await sync('review');
+    if (cycled) await sync('review');
     stage(ctx, `5/6 Review${round > 1 ? ` (round ${round})` : ''}`);
     await tick();
     await checkStageAgent(ctx, ctx.config.review.mode === 'multi' ? reviewerStage(1) : 'review');
@@ -244,8 +268,10 @@ export async function reviewLoop(ctx: Ctx, syncStage?: RoundSync): Promise<void>
       stop(ctx, lines.join('\n'), 1, 'review');
     }
     loops++;
+    entry.fixLoop = true;
     entry.outcome = `fix loop ${loops} of ${maxLoops}`;
     saveRounds(ctx, rounds);
-    await fixCycle(ctx, round, v.findings, sync);
+    await fixCycle(ctx, round, v.findings, sync, () => { entry.redDone = true; saveRounds(ctx, rounds); });
+    cycled = true;
   }
 }

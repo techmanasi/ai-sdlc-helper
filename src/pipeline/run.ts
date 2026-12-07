@@ -28,7 +28,7 @@ export { applyStageAgentEnv };
 import { keepSetupError } from '../config/agent-check.js';
 import { appendRound, priorStarts } from './observe.js';
 import { redCommitTestFiles, resultsAt } from './gates.js';
-import { reviewLoop } from './review-gate.js';
+import { resumeFixCycle, reviewLoop } from './review-gate.js';
 import { adoptKeptAttempt, resolveConflictsStage } from './resolve-conflicts.js';
 import {
   implementStage, markStage, planStage, redTestsStage, resumeAtTests, finaliseStage, specStage,
@@ -321,6 +321,7 @@ async function stages(ctx: Ctx, onPastRedTests: () => void): Promise<void> {
   // A start from Spec writes the code again: an earlier pull request's CI failure, merge failure and review comments are about code
   // that is being redone, and an agent given them works on those instead of the task. Moved aside like the logs.
   if (fromN <= 1) setAside(ctx, ['ci-failure.md', 'merge-failure.md', 'pr-comments.md'].map(f => `${ctx.docs}/${f}`));
+  if (fromN <= 2) setAside(ctx, [`${ctx.log}/review-rounds.json`]);
 
   // Baseline of already-dirty files, so Finalise commits only what this cycle changed (never the developer's own work).
   const baseline = path.join(ctx.root, ctx.log, 'baseline.json');
@@ -336,13 +337,17 @@ async function stages(ctx: Ctx, onPastRedTests: () => void): Promise<void> {
   // branch). (A kept attempt, SDLC_ON_ATTEMPT=1, starts at Implement only: adoptKeptAttempt stops any other start, so it
   // never gets here.)
   if (fromN <= 3) { await sync('red-tests'); await ensurePushable(ctx, { resume: 'red-tests', fresh: ctx.from === 'spec' || ctx.from === 'plan' }); }
-  if (fromN <= 3) await redTestsStage(ctx);
-  else resumeAtTests(ctx);
+  // A resume at Red tests inside a Review fix loop runs that loop's Red tests and Implement, then goes to Review.
+  const resumedFix = fromN === 3 && await resumeFixCycle(ctx, sync);
+  if (!resumedFix) {
+    if (fromN <= 3) await redTestsStage(ctx);
+    else resumeAtTests(ctx);
+  }
   if (!ctx.origRedSha) ctx.origRedSha = ctx.redSha;
   await tick();
   onPastRedTests();
 
-  if (fromN <= 5) {
+  if (fromN <= 5 && !resumedFix) {
     const redJson = path.join(ctx.root, ctx.log, 'red.json');
     if (!fs.existsSync(redJson)) {
       resultsAt(ctx, ctx.origRedSha, `${ctx.log}/red.json`, redCommitTestFiles(ctx));

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { runSuites, summary, holds, mergeResults, type RunAll } from '../runners/run.js';
 import { suiteFiles } from '../runners/files.js';
 import { testRunDefaults } from '../config/settings.js';
@@ -142,6 +143,61 @@ export function newPassingTests(ctx: Ctx, base: string, files: string[]): { file
     if (!known) found.push({ file: t.file, name: t.name });
   }
   return found;
+}
+
+export interface FixJudgement {
+  failing: boolean;
+  newPassing: { file: string; name: string }[];
+  rejected: { file: string; name: string }[];
+  unreadable?: string;
+}
+
+/** Judges fix-loop Red tests: checks for current-tree failures and verifies any new passing tests failed at origRed. */
+export function judgeFixTests(ctx: Ctx, origRed: string, base: string, files: string[]): FixJudgement {
+  let report: RunResult;
+  try {
+    report = JSON.parse(fs.readFileSync(at(ctx, `${ctx.log}/tests.json`), 'utf8')) as RunResult;
+    if (!Array.isArray(report.tests)) throw new Error('tests.json has no tests list');
+  } catch (e) {
+    const why = (e as Error).message;
+    keepError(ctx, 'red gate: read the per-test results', why);
+    return { failing: false, newPassing: [], rejected: [], unreadable: why };
+  }
+  const wanted = new Set(files);
+  const failing = report.tests.some(t => t.status === 'failed' && (!t.file || wanted.has(t.file)))
+    || (report.suiteErrors || []).some(e => e.file === null || wanted.has(e.file));
+  const newPassing = newPassingTests(ctx, base, files);
+  if (!newPassing.length) return { failing, newPassing, rejected: [] };
+  if (!origRed) return { failing, newPassing, rejected: newPassing };
+
+  const specs = ctx.layout.testPathspecs;
+  const copy = [...new Set([
+    ...ctx.git.testsChangedSince(origRed, specs),
+    ...ctx.git.lines('ls-files', '--others', '--exclude-standard', '--', ...specs),
+    ...newPassing.map(t => t.file),
+  ])];
+  const rel = `${ctx.log}/fix-red-${randomUUID()}.json`;
+  let before: RunResult;
+  try {
+    resultsAt(ctx, origRed, rel, copy, [...new Set(newPassing.map(t => t.file))]);
+    before = JSON.parse(fs.readFileSync(at(ctx, rel), 'utf8')) as RunResult;
+    if (!Array.isArray(before.tests)) throw new Error('fix-red results have no tests list');
+  } catch (e) {
+    keepError(ctx, 'red gate: read fix-loop baseline results', (e as Error).message);
+    return { failing, newPassing, rejected: newPassing };
+  } finally {
+    setAside(ctx, [rel]);
+  }
+  const rejected = newPassing.filter(t => {
+    const matching = before.tests.filter(r => r.file === t.file && norm(r.name) === norm(t.name));
+    if (matching.length > 0) {
+      const hasFailed = matching.some(r => r.status === 'failed');
+      const hasPassed = matching.some(r => r.status === 'passed');
+      return !(hasFailed && !hasPassed);
+    }
+    return !(before.suiteErrors || []).some(e => e.file === t.file);
+  });
+  return { failing, newPassing, rejected };
 }
 
 /**
