@@ -771,7 +771,7 @@ export function Run({ slug }: { slug: string }) {
             {unique(catalog.harnesses).map(h => <option value={h}>{h}</option>)}
           </select>
         )}
-        <ModelSelect name={name} models={models} value={selectedModel} harness={activeHarness} taken={taken} onRefresh={refreshCatalog}
+        <ModelSelect name={name} models={models} value={selectedModel} harness={activeHarness} taken={taken} onRefresh={refreshCatalog} problem={catalog?.modelProblems?.[activeHarness]}
           multipleProvider={multipleProvider}
           defaultLabel={defaultChoiceLabel(inUse.model)}
           onChange={model => { setEnvVar(envKey('MODEL', key), model); setEnvVar(envKey('EFFORT', key), ''); }} />
@@ -835,7 +835,7 @@ export function Run({ slug }: { slug: string }) {
                   {unique(catalog.harnesses).map(h => <option value={h}>{h}</option>)}
                 </select>
                 <span style={{ display: 'inline-block', width: '220px', maxWidth: '100%' }}>
-                  <ModelSelect name="run" onRefresh={refreshCatalog}
+                  <ModelSelect name="run" onRefresh={refreshCatalog} problem={catalog.modelProblems?.[envObj.SDLC_FORCE_AGENT || catalog.config?.agent?.harness || 'claude']}
                     models={forceModels}
                     value={envObj.SDLC_FORCE_MODEL || ''}
                     harness={envObj.SDLC_FORCE_AGENT || catalog.config?.agent?.harness || 'claude'}

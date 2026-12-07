@@ -99,7 +99,7 @@ export function Pickers({ id, pick, set, data, harness, inherit, onRefresh }: {
         <option value="">{inherit.agent ? `default (${inherit.agent})` : 'choose'}</option>
         {unique(data.harnesses).map(h => <option value={h}>{h}</option>)}
       </select>
-      <ModelSelect name={id} models={models} value={pick.model} harness={harness} onRefresh={onRefresh}
+      <ModelSelect name={id} models={models} value={pick.model} harness={harness} onRefresh={onRefresh} problem={data.modelProblems?.[harness]}
         defaultLabel={inherit.model ? `default (${inherit.model})` : 'default'}
         onChange={model => {
           const next = selectedInfo(models, model || inherit.model);
@@ -263,7 +263,7 @@ function EditSetup({ name, onSaved }: { name: string; onSaved(): void }) {
         }}>
           {unique(data.harnesses).map(h => <option value={h}>{h}</option>)}
         </select>
-        <ModelSelect name="project default" models={defModels} value={def.model} harness={def.harness} onRefresh={refreshModels}
+        <ModelSelect name="project default" models={defModels} value={def.model} harness={def.harness} onRefresh={refreshModels} problem={data.modelProblems?.[def.harness]}
           defaultLabel={scope === 'personal' && defFile.model && def.harness === (defFile.harness || 'claude') ? `project file (${defFile.model})` : 'per-stage default'}
           onChange={model => setDef({ ...def, model, effort: compatibleEffort(selectedInfo(defModels, model || inheritedModel), def.effort) })} />
         {defInfo?.supportsEffort === false

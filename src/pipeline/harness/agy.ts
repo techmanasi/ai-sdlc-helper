@@ -75,7 +75,13 @@ export class AgyHarness implements AgentHarness {
       return fallback;
     };
     if (!binary) return standIn('agy was not found on PATH');
-    const result = spawnSync(binary, ['models'], { env, encoding: 'utf8', timeout: LIST_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
+    // Not spawnSync: the UI server lists models while it serves other requests.
+    const result = await new Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }>(done => {
+      execFile(binary, ['models'], { env, encoding: 'utf8', timeout: LIST_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (e, stdout, stderr) => {
+        const code = (e as (Error & { code?: number | string }) | null)?.code;
+        done({ status: !e ? 0 : typeof code === 'number' ? code : null, stdout, stderr, ...(e && typeof code !== 'number' ? { error: e } : {}) });
+      });
+    });
     if (result.status !== 0) {
       const said = result.error ? result.error.message : (result.stderr || '').trim().split('\n').pop() || '';
       return standIn(`'agy models' ${result.status === null ? 'did not finish' : `exited ${result.status}`}${said ? `: ${said.slice(0, 300)}` : ''}`);
