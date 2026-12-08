@@ -33,7 +33,7 @@ printf '%s\\n' '{"type":"turn.started"}'
 printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"stub codex"}}'
 printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}'
 `, { mode: 0o755 });
-    const r = await pipeline(f, { AGENT_SPEC: 'codex' });
+    const r = await pipeline(f, { AGENT_SPEC: 'codex', SDLC_ALLOW_CODEX_AUTO_APPROVE: '1' });
     expect(r.status).toBe(1);
     const args = read(f.fake, 'codex-args.txt');
     expect(args).toContain('read files with the shell (rg, sed -n, cat, git show)');
