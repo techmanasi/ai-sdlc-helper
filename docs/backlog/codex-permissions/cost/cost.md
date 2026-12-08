@@ -1,10 +1,10 @@
 # Cost of codex-permissions
 
-Written by the pipeline at 2026-12-08 08:27 from `logs/attempts.jsonl`; updated with each stage's commit.
+Written by the pipeline at 2026-12-08 08:35 from `logs/attempts.jsonl`; updated with each stage's commit.
 `≈` marks dollars estimated from the model's list price (the agent reported tokens only); `free` is a model that cost
 nothing; `no price` is a round with tokens whose model has no known price.
 
-**Total: $1.97 · 4.31M tokens · 37m 01s run time · 19m 41s agent time · 7 runs**
+**Total: $3.04 · 4.32M tokens · 45m 06s run time · 22m 24s agent time · 7 runs**
 
 8 rounds with tokens and no price are not in the dollar figures.
 
@@ -15,8 +15,10 @@ nothing; `no price` is a round with tokens whose model has no known price.
 | Spec | 3 | 3m 35s | 2m 56s | 2 | gemini-4-hydrogen-medium | 195.0k | 19.5k | 0 | 0 | 214.6k | no price |
 | Plan | 2 | 5m 02s | 4m 39s | 2 | sonnet | 52 | 38.7k | 2.62M | 329.7k | 38.8k | $1.97 |
 | Red tests | 3 | 16m 49s | 8m 19s | 5 | gpt-6.1-terra | 3.86M | 13.9k | 3.65M | 0 | 3.87M | no price |
-| Implement | 1 | 11m 14s | 3m 47s | 2 | gemini-4-hydrogen-medium | 165.4k | 15.4k | 0 | 0 | 180.8k | no price |
-| **Total** |  | **37m 01s** | **19m 41s** | **11** |  | 4.22M | 87.5k | 6.27M | 329.7k | **4.31M** | **$1.97** |
+| Implement | 1 | 16m 25s | 3m 47s | 2 | gemini-4-hydrogen-medium | 165.4k | 15.4k | 0 | 0 | 180.8k | no price |
+| Review | 1 | 2m 54s | 2m 43s | 1 | opus | 46 | 11.3k | 1.49M | 68.6k | 11.3k | $1.07 |
+| Finalise | 1 | 0s | 0s | 0 | — | 0 | 0 | 0 | 0 | 0 | — |
+| **Total** |  | **45m 06s** | **22m 24s** | **12** |  | 4.22M | 98.8k | 7.76M | 398.3k | **4.32M** | **$3.04** |
 
 ## By run
 
@@ -28,7 +30,7 @@ nothing; `no price` is a round with tokens whose model has no known price.
 | 3 | 2026-12-08 02:32 | spec | paused | 3m 35s | 2 | 120.8k | $0.78 |
 | 4 | 2026-12-08 02:36 | plan | failed | 11m 39s | 3 | 2.48M | $1.19 |
 | 5 | 2026-12-08 02:49 | red-tests | paused | 23s | 1 | 21.9k | no price |
-| 6 | 2026-12-08 08:07 | red-tests | running | 19m 38s | 4 | 1.58M | no price |
+| 6 | 2026-12-08 08:07 | red-tests | running | 27m 43s | 5 | 1.59M | $1.07 |
 
 ### Run 1: 2026-12-08 02:26, from spec, failed
 
@@ -67,4 +69,6 @@ nothing; `no price` is a round with tokens whose model has no known price.
 | Stage | Time | Agent time | Rounds | Models | Tokens | Cost |
 | --- | --: | --: | --: | --- | --: | --: |
 | Red tests | 8m 18s | 3m 26s | 2 | gpt-6.1-terra | 1.40M | no price |
-| Implement | 11m 14s | 3m 47s | 2 | gemini-4-hydrogen-medium | 180.8k | no price |
+| Implement | 16m 25s | 3m 47s | 2 | gemini-4-hydrogen-medium | 180.8k | no price |
+| Review | 2m 54s | 2m 43s | 1 | opus | 11.3k | $1.07 |
+| Finalise | 0s | 0s | 0 | — | 0 | — |

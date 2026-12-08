@@ -1,7 +1,7 @@
 {
   "version": 1,
   "slug": "codex-permissions",
-  "generatedAt": "2026-12-08T08:27:35",
+  "generatedAt": "2026-12-08T08:35:40",
   "priced": true,
   "runs": [
     {
@@ -290,7 +290,7 @@
       "from": "red-tests",
       "ended": null,
       "state": null,
-      "wallSec": 1178,
+      "wallSec": 1663,
       "stages": [
         {
           "stage": "Red tests",
@@ -316,7 +316,7 @@
         {
           "stage": "Implement",
           "passes": 1,
-          "wallSec": 674,
+          "wallSec": 985,
           "models": [
             "gemini-4-hydrogen-medium"
           ],
@@ -333,18 +333,58 @@
             "estimatedUsd": 0,
             "unpriced": 2
           }
+        },
+        {
+          "stage": "Review",
+          "passes": 1,
+          "wallSec": 174,
+          "models": [
+            "opus"
+          ],
+          "usage": {
+            "rounds": 1,
+            "durationSec": 162.8,
+            "turns": 28,
+            "tokens": 11313,
+            "input": 46,
+            "output": 11267,
+            "cacheRead": 1487915,
+            "cacheWrite": 68585,
+            "costUsd": 1.071787,
+            "estimatedUsd": 0,
+            "unpriced": 0
+          }
+        },
+        {
+          "stage": "Finalise",
+          "passes": 1,
+          "wallSec": 0,
+          "models": [],
+          "usage": {
+            "rounds": 0,
+            "durationSec": 0,
+            "turns": 0,
+            "tokens": 0,
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 0
+          }
         }
       ],
       "usage": {
-        "rounds": 4,
-        "durationSec": 432.581368,
-        "turns": 4,
-        "tokens": 1576150,
-        "input": 1556247,
-        "output": 19903,
-        "cacheRead": 1268736,
-        "cacheWrite": 0,
-        "costUsd": null,
+        "rounds": 5,
+        "durationSec": 595.3813680000001,
+        "turns": 32,
+        "tokens": 1587463,
+        "input": 1556293,
+        "output": 31170,
+        "cacheRead": 2756651,
+        "cacheWrite": 68585,
+        "costUsd": 1.071787,
         "estimatedUsd": 0,
         "unpriced": 4
       }
@@ -417,7 +457,7 @@
     {
       "stage": "Implement",
       "passes": 1,
-      "wallSec": 674,
+      "wallSec": 985,
       "models": [
         "gemini-4-hydrogen-medium"
       ],
@@ -434,20 +474,60 @@
         "estimatedUsd": 0,
         "unpriced": 2
       }
+    },
+    {
+      "stage": "Review",
+      "passes": 1,
+      "wallSec": 174,
+      "models": [
+        "opus"
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 162.8,
+        "turns": 28,
+        "tokens": 11313,
+        "input": 46,
+        "output": 11267,
+        "cacheRead": 1487915,
+        "cacheWrite": 68585,
+        "costUsd": 1.071787,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
+    },
+    {
+      "stage": "Finalise",
+      "passes": 1,
+      "wallSec": 0,
+      "models": [],
+      "usage": {
+        "rounds": 0,
+        "durationSec": 0,
+        "turns": 0,
+        "tokens": 0,
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
     }
   ],
   "usage": {
-    "rounds": 11,
-    "durationSec": 1181.067091,
-    "turns": 106,
-    "tokens": 4308911,
-    "input": 4221362,
-    "output": 87549,
-    "cacheRead": 6271940,
-    "cacheWrite": 329704,
-    "costUsd": 1.9679379999999997,
+    "rounds": 12,
+    "durationSec": 1343.8670909999998,
+    "turns": 134,
+    "tokens": 4320224,
+    "input": 4221408,
+    "output": 98816,
+    "cacheRead": 7759855,
+    "cacheWrite": 398289,
+    "costUsd": 3.039725,
     "estimatedUsd": 0,
     "unpriced": 8
   },
-  "wallSec": 2221
+  "wallSec": 2706
 }
