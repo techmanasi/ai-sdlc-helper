@@ -7,7 +7,7 @@ import {
   withProject, withoutProject, writeRegistry, type ProjectOverrides,
 } from '../registry/projects.js';
 import { backlogDirOf, doctor, doctorOk } from '../registry/doctor.js';
-import { SETUP_BRANCH, commitOnSetupBranch, ghReady, openPullRequest, pushBranch, setupBase } from '../registry/setupBranch.js';
+import { SETUP_BRANCH, commitOnSetupBranch, setupPrRepo, openPullRequest, pushBranch, setupBase } from '../registry/setupBranch.js';
 import type { ParsedArgs } from './args.js';
 import type { Io } from './main.js';
 
@@ -43,7 +43,7 @@ interface AddOptions { name?: string; yes: boolean; commit: boolean; push: boole
  * Offers to commit <files> on a setup branch from main, push it, and open a pull request, one question each. A flag answers
  * its question (and those before it); --yes does not. Each step needs the one before it; a failure stops the rest.
  */
-async function setupBranch(io: Io, env: NodeJS.ProcessEnv, root: string, files: string[], opts: AddOptions): Promise<void> {
+async function setupBranch(io: Io, env: NodeJS.ProcessEnv, root: string, files: string[], opts: AddOptions, prRepo: string | null): Promise<void> {
   const ask = async (flag: boolean, question: string) => flag || (!!io.ask && yes(await io.ask(question)));
   const base = setupBase(root, env);
   if (!base) { io.out(`WARNING: no main or master branch to start the setup branch from; ${files.join(', ')} not committed`); return; }
@@ -60,12 +60,13 @@ async function setupBranch(io: Io, env: NodeJS.ProcessEnv, root: string, files: 
   if (!await ask(doPush, `\nPush ${commit.branch} to origin? [y/N]: `)) { io.out(`Not pushed. To push: git push -u origin ${commit.branch}`); return; }
   try { pushBranch(root, commit.branch, env); } catch (e) { io.err(`ERROR: ${(e as Error).message}`); return; }
   io.out(`Pushed ${commit.branch} to origin.`);
-  if (!ghReady(root, env)) { io.out(`No authenticated gh CLI; open a pull request for ${commit.branch} yourself.`); return; }
+  prRepo ??= setupPrRepo(root, env);
+  if (!prRepo) { io.out(`Open a pull or merge request for ${commit.branch} on the origin host.`); return; }
   if (!await ask(opts.pr, `\nOpen a pull request into ${commit.base}? [y/N]: `)) {
     io.out(`No pull request. To open one: gh pr create --base ${commit.base} --head ${commit.branch}`);
     return;
   }
-  try { io.out(`Pull request: ${openPullRequest(root, commit.branch, commit.base, files, env)}`); } catch (e) { io.err(`ERROR: ${(e as Error).message}`); }
+  try { io.out(`Pull request: ${openPullRequest(root, commit.branch, commit.base, files, env, prRepo)}`); } catch (e) { io.err(`ERROR: ${(e as Error).message}`); }
 }
 
 async function add(io: Io, env: NodeJS.ProcessEnv, start: string, opts: AddOptions): Promise<number> {
@@ -100,6 +101,12 @@ async function add(io: Io, env: NodeJS.ProcessEnv, start: string, opts: AddOptio
   if (!opts.yes && !io.ask) { io.err('\nERROR: confirm with --yes'); return 2; }
   const confirm = async (question: string) => opts.yes || yes(await io.ask!(question));
   if (!await confirm(`\nRegister ${name} (${root})? [y/N]: `)) { io.out('Nothing was changed.'); return 0; }
+  const needsPr = opts.pr && (offerConfig || offerIndex);
+  const prRepo = needsPr ? setupPrRepo(root, env) : null;
+  if (needsPr && !prRepo) {
+    io.err('ERROR: --pr requires a GitHub origin with gh authenticated on its push host. Use --push to push only, then open a request on the origin host.');
+    return 1;
+  }
   const done: string[] = [];
   if (offerConfig && await confirm(`Write ${CONFIG_FILE} with these settings? [y/N]: `)) {
     fs.writeFileSync(path.join(root, CONFIG_FILE), `${JSON.stringify(detectedSettings(config!), null, 2)}\n`);
@@ -114,7 +121,7 @@ async function add(io: Io, env: NodeJS.ProcessEnv, start: string, opts: AddOptio
   const latest = withProject(readRegistry(env), { name, path: root, overrides: opts.overrides });
   writeRegistry(latest.entries, env);
   io.out(`${latest.updated ? 'Updated' : 'Registered'} ${name} in ${registryFile(env)}${done.length ? `; wrote ${done.join(', ')}` : ''}.`);
-  if (done.length) await setupBranch(io, env, root, done, opts);
+  if (done.length) await setupBranch(io, env, root, done, opts, prRepo);
   return 0;
 }
 

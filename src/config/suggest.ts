@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { CONFIG_FILE, exists, has, readJson, readSettings, rel, type Json } from '../util.js';
+import { CONFIG_FILE, exists, has, parseJson, readJson, readSettings, rel, type Json } from '../util.js';
 import { shellArgv } from '../shell.js';
 import {
   PLACEHOLDER_TEST, RUNNERS, SCAN_DEPTH, SKIP_DIRS, detect, detectPackage, packageManager, typeScriptEvidence,
@@ -194,6 +194,10 @@ export function suggest(dir: string, root = dir, { language, testDir }: { langua
   }
   const existing = (dir === root ? detect(root) : [detectPackage(dir, root)].filter(d => d !== null)).filter(f => f && f.runner);
   if (existing.length) return { status: 'has-tests', dir: rel(root, dir), existing: existing.map(f => ({ dir: f!.dir, runner: f!.runner! })) };
+  const current = pkg.scripts?.test;
+  if (typeof current === 'string' && current.trim() && !PLACEHOLDER_TEST.test(current)) {
+    return { status: 'unsupported', dir: rel(root, dir), reason: `package.json already has a test script ("${current}"); declare its suite with a runner in ${CONFIG_FILE}` };
+  }
   const project = describeProject(dir, root, pkg);
   if (language) Object.assign(project, { language, languageSource: 'confirmed' });
   const { ranked, notSuggested } = rankRunners(project);
@@ -346,7 +350,7 @@ export function provision(dir: string, runner: string, {
   if (blocked) return { ok: false, error: blocked.reason };
   if (!s.suggestions.some(x => x.runner === runner)) return { ok: false, error: `unknown framework "${runner}" (use ${s.suggestions.map(x => x.runner).join(', ')})` };
   const pkgFile = path.join(dir, 'package.json');
-  const current = (JSON.parse(fs.readFileSync(pkgFile, 'utf8')).scripts || {}).test;
+  const current = readJson(pkgFile).scripts?.test;
   if (typeof current === 'string' && current.trim() && !PLACEHOLDER_TEST.test(current)) {
     return { ok: false, error: `package.json already has a test script ("${current}"); remove it first, or add the suite to ${CONFIG_FILE} by hand` };
   }
@@ -370,10 +374,10 @@ export function provision(dir: string, runner: string, {
     written.push(f.path);
   }
   const raw = fs.readFileSync(pkgFile, 'utf8');
-  const pkg = JSON.parse(raw);
+  const pkg = parseJson(raw);
   const indent = (raw.match(/^[ \t]+(?=")/m) || ['  '])[0];
   pkg.scripts = { ...(pkg.scripts || {}), test: plan.script };
-  fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, indent) + (raw.endsWith('\n') ? '\n' : ''));
+  fs.writeFileSync(pkgFile, (raw.startsWith('\uFEFF') ? '\uFEFF' : '') + JSON.stringify(pkg, null, indent) + (raw.endsWith('\n') ? '\n' : ''));
   written.push('package.json (scripts.test)');
   if (!install) return { ok: true, plan, written, skipped, steps };
   // The example test runs on the project's Node, as the pipeline will run it.

@@ -75,7 +75,7 @@ function findRoot(dir: string): string {
 }
 
 const packageVersion = (): string => {
-  try { return readJson(new URL('../../package.json', import.meta.url).pathname).version; } catch { return 'unknown'; }
+  try { return readJson(new URL('../../package.json', import.meta.url)).version; } catch { return 'unknown'; }
 };
 
 function printSuggestions(io: Io, s: Extract<Suggest, { status: 'suggestions' }>): void {
@@ -235,9 +235,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
   if (cmd === 'fetch') {
     const url = dirArg;
     if (!url || extra) { io.err('ERROR: usage: ai-sdlc-helper fetch <https-url>'); return 2; }
-    const problem = fetchProblem(url, fetchHosts(env));
+    const hosts = fetchHosts(env);
+    const problem = fetchProblem(url, hosts);
     if (problem) { io.err(`ERROR: fetch: ${problem}`); return 2; }
-    try { io.out((await fetchUrl(url)).replace(/\n$/, '')); return 0; } catch (e) { io.err(`ERROR: fetch: ${(e as Error).message}`); return 1; }
+    try { io.out((await fetchUrl(url, { hosts })).replace(/\n$/, '')); return 0; } catch (e) { io.err(`ERROR: fetch: ${(e as Error).message}`); return 1; }
   }
   if (cmd === 'skill') {
     const text = dirArg ? renderSkill(dirArg, path.resolve(cwd, extra || '.'), { env }) : null;

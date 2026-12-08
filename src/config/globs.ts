@@ -23,8 +23,24 @@ export function globToRegex(glob: string): string {
       re += j > i ? glob.slice(i, j + 1) : '\\[';
       i = j > i ? j : i;
     } else if (c === '{') {
-      const j = glob.indexOf('}', i);
-      re += `(?:${glob.slice(i + 1, j).split(',').map(globToRegex).map(r => r.slice(1, -1)).join('|')})`;
+      let depth = 1;
+      let start = i + 1;
+      const options: string[] = [];
+      let j = start;
+      for (; j < glob.length; j++) {
+        if (glob[j] === '[') {
+          const close = glob.indexOf(']', j + 1);
+          if (close !== -1) j = close;
+        } else if (glob[j] === '{') depth++;
+        else if (glob[j] === '}' && --depth === 0) break;
+        else if (glob[j] === ',' && depth === 1) {
+          options.push(glob.slice(start, j));
+          start = j + 1;
+        }
+      }
+      if (depth) throw new Error(`unmatched { in glob "${glob}"; close the brace or use [{] for a literal brace`);
+      options.push(glob.slice(start, j));
+      re += `(?:${options.map(globToRegex).map(r => r.slice(1, -1)).join('|')})`;
       i = j;
     } else re += /[.+^$()|\\]/.test(c) ? `\\${c}` : c;
   }
