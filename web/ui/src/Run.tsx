@@ -29,7 +29,7 @@ import { StepLinks, StepText } from './StepText';
 import { ciChecksUrl, prUrl } from './stepWords';
 import { useSyncLabel } from './useSyncLabel';
 import { useStream } from './useStream';
-import { applyRunEvent } from './stream';
+import { runEventHandlers } from './runPage';
 import { staleLabel } from './stale';
 import { foldAll, foldAllView, roundFoldKey, roundFoldView, roundFromHash, roundHash, roundSectionId, toggleRoundFold, type FoldedRounds } from './roundFold';
 import { buildDocTree, defaultDirOpen, isStageDirOpen, recordStageDir, type DocTreeNode, type StageDirState } from './tree';
@@ -358,7 +358,7 @@ export function Run({ slug }: { slug: string }) {
   usePoll(load, v?.state, `${project}/${slug}`, streaming);
   useStream({
     url: streaming ? api.runEventsUrl(project, slug) : null,
-    on: { snapshot: d => setV(p => applyRunEvent(p, 'snapshot', d)), run: d => setV(p => applyRunEvent(p, 'run', d)), tail: d => setV(p => applyRunEvent(p, 'tail', d)) },
+    on: runEventHandlers(setV, setError),
     poll: () => load(),
     banner: on => setError(on ? 'Lost the connection to the server; retrying…' : ''),
   });

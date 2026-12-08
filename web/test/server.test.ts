@@ -522,3 +522,83 @@ describe('editing a project\'s setup', () => {
     expect(r.json.activeRuns).toEqual(['ask-one']);
   });
 });
+
+describe('release regressions', () => {
+  test('authentication tolerates unrelated malformed cookies and rejects an invalid token cookie', async () => {
+    const session = (cookie: string, token = false) => request('GET', '/api/session', { token, headers: { cookie } });
+    expect((await session(`prefs=100%; sdlc_t=${server.token}`)).status).toBe(200);
+    expect((await session('sdlc_t=%', true)).status).toBe(200);
+    expect((await session('sdlc_t=%')).status).toBe(401);
+  });
+
+  test('malformed paths give a client error on API and static routes', async () => {
+    for (const route of ['/api/projects/%ZZ', '/%ZZ']) expect((await get(route)).status).toBe(400);
+  });
+
+  test('warmup reports an unreadable project list and settles', async () => {
+    await server.close();
+    server = await startServer({ port: 0, env: { ...env, SDLC_WARM_PR_CACHE: '1' }, cwd: repo, warmPrDelayMs: 50 });
+    const file = path.join(env.AI_SDLC_HELPER_CONFIG_DIR!, 'projects.json');
+    fs.writeFileSync(file, '{');
+    const warn = vi.spyOn(process.stdout, 'write');
+    try {
+      await server.prWarmup();
+      expect(warn.mock.calls.some(([s]) => String(s).includes('projects.json'))).toBe(true);
+      expect(fs.readFileSync(file, 'utf8')).toBe('{');
+      expect((await get('/')).status).toBe(200);
+    } finally { warn.mockRestore(); }
+  });
+
+  test.each([null, 'text', 123, []].map(body => ({ body })))('editor refuses non-object body $body', async ({ body }) => {
+    const r = await request('PUT', '/api/editor', { body });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toMatch(/body.*object/i);
+  });
+
+  test('settings refuse null project configuration without changing it', async () => {
+    await post('/api/projects', { path: repo });
+    const file = path.join(repo, 'sdlc.config.json');
+    fs.writeFileSync(file, 'null');
+    for (const r of [await get('/api/projects/shop/settings'), await post('/api/projects/shop/overrides', { patch: { agent: { effort: 'high' } } })]) {
+      expect(r.status).toBe(400);
+      expect(JSON.stringify(r.json)).toMatch(/sdlc.config.json.*object/);
+    }
+    expect(fs.readFileSync(file, 'utf8')).toBe('null');
+  });
+
+  test('discard-stage checks agent choices from the requested stage', async () => {
+    const r = await post('/api/projects/shop/runs/ask-one/discard-stage', { stage: 'review', env: { MODEL_SPEC: 'nonexistent-spec-model' } });
+    // Validation passes. The action itself refuses because there is no worktree.
+    expect(r.status).toBe(200);
+    expect(r.json.ok).toBe(false);
+  });
+});
+
+test('item files are read from their verified canonical path', async () => {
+  const dir = path.join(repo, 'Docs/backlog/ask-one');
+  fs.symlinkSync('brief.md', path.join(dir, 'alias.md'));
+  const read = vi.spyOn(fs, 'readFileSync');
+  try {
+    const r = await get('/api/projects/shop/runs/ask-one/file?path=alias.md');
+    expect(r.status).toBe(200);
+    expect(r.json.text).toBe('# ask-one\n');
+    expect(read.mock.calls.map(([file]) => file)).not.toContain(path.join(dir, 'alias.md'));
+  } finally { read.mockRestore(); }
+});
+
+test('an item read refuses a resolved path outside its folder before opening it', async () => {
+  const dir = path.join(repo, 'Docs/backlog/ask-one');
+  const candidate = path.join(dir, 'note.md');
+  fs.writeFileSync(candidate, 'test fixture');
+  const resolved = fs.realpathSync;
+  const differentFolder = path.join(base, 'other', 'note.md');
+  const paths = vi.spyOn(fs, 'realpathSync').mockImplementation((file, options) =>
+    file === candidate ? differentFolder : resolved(file, options));
+  const read = vi.spyOn(fs, 'readFileSync');
+  try {
+    const r = await get('/api/projects/shop/runs/ask-one/file?path=note.md');
+    expect(r.status).toBe(400);
+    expect(r.json.error).toContain('not a file of ask-one');
+    expect(read.mock.calls.map(([file]) => file)).not.toContain(differentFolder);
+  } finally { read.mockRestore(); paths.mockRestore(); }
+});

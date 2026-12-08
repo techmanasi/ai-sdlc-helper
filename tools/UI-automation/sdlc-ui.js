@@ -972,6 +972,7 @@
   function snapshot() {
     const r = route();
     const base = { route: r, top: top(), toasts: toasts(), errors: errors() };
+    if (r.startsWith('/run/') && base.errors.length && !$(SELECTORS.heroTitle)) return base;
     if (r.startsWith('/run/')) return { ...base, run: run() };
     if (r === '/completed') return { ...base, tasks: completedTabs(), panels: panelTitles() };
     if (r === '/board') {

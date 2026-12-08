@@ -17,8 +17,10 @@ export class HttpError extends Error {
 /** The hosts a request may name: this server's port on the loopback names only (a rebound DNS name is refused). */
 export const allowedHosts = (port: number): string[] => [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
 
-const cookies = (req: http.IncomingMessage): Record<string, string> => Object.fromEntries((req.headers.cookie || '')
-  .split(';').map(c => c.trim().split('=')).filter(p => p.length === 2).map(([k, v]) => [k, decodeURIComponent(v)]));
+export function decodePathPart(part: string): string {
+  try { return decodeURIComponent(part); }
+  catch { throw new HttpError(400, 'invalid URL encoding: check the address'); }
+}
 
 /** Constant-time comparison, so the token cannot be guessed one character at a time. */
 export function same(a: string, b: string): boolean {
@@ -30,7 +32,12 @@ export function same(a: string, b: string): boolean {
 
 export const hasToken = (req: http.IncomingMessage, token: string): boolean => {
   const header = req.headers[TOKEN_HEADER];
-  return same(cookies(req)[COOKIE] || '', token) || (typeof header === 'string' && same(header, token));
+  if (typeof header === 'string' && same(header, token)) return true;
+  const prefix = COOKIE + '=';
+  const cookie = (req.headers.cookie || '').split(';').map(c => c.trim()).reverse().find(c => c.startsWith(prefix));
+  if (!cookie) return false;
+  try { return same(decodeURIComponent(cookie.slice(prefix.length)), token); }
+  catch { return false; }
 };
 
 /**
@@ -56,7 +63,30 @@ export async function readBody(req: http.IncomingMessage): Promise<any> {
   }
   const text = Buffer.concat(chunks).toString('utf8');
   if (!text) return {};
-  try { return JSON.parse(text); } catch { throw new HttpError(400, 'the body is not valid JSON'); }
+  let body;
+  try { body = JSON.parse(text); } catch { throw new HttpError(400, 'the body is not valid JSON'); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'body must be an object');
+  return body;
+}
+
+function eventWriteFailed(res: http.ServerResponse, error: unknown): void {
+  process.stdout.write(`WARNING: event stream write failed: ${String(error)}\n`);
+  res.destroy();
+}
+
+export function openEventStream(res: http.ServerResponse): void {
+  res.on('error', err => eventWriteFailed(res, err));
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+}
+
+export function writeEvent(res: http.ServerResponse, text: string, done?: () => void): void {
+  if (res.destroyed || res.writableEnded) { done?.(); return; }
+  const finished = (err?: Error | null) => {
+    if (err) eventWriteFailed(res, err);
+    done?.();
+  };
+  try { res.write(text, finished); }
+  catch (e) { eventWriteFailed(res, e); done?.(); }
 }
 
 export function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
@@ -102,7 +132,7 @@ const pickEncoding = (accept: string): 'br' | 'gzip' | null => {
 export function sendStatic(res: http.ServerResponse, dir: string, urlPath: string, request?: http.IncomingMessage): boolean {
   const req = request ?? res.req; // the response knows its request (Node 15.7+), so callers need not pass it
   const root = path.resolve(dir);
-  let file = path.resolve(root, `.${decodeURIComponent(urlPath)}`);
+  let file = path.resolve(root, `.${decodePathPart(urlPath)}`);
   if (file !== root && !file.startsWith(root + path.sep)) throw new HttpError(404, 'not found');
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html');
   if (!fs.existsSync(file)) return false;
@@ -130,7 +160,10 @@ export function sendStatic(res: http.ServerResponse, dir: string, urlPath: strin
   if (COMPRESSIBLE.has(ext)) headers.Vary = 'Accept-Encoding';
   if (!enc) {
     res.writeHead(200, headers);
-    fs.createReadStream(file).pipe(res);
+    fs.createReadStream(file).on('error', err => {
+      process.stdout.write(`WARNING: could not serve ${file}: ${err.message}\n`);
+      res.destroy();
+    }).pipe(res);
     return true;
   }
   const key = `${file}|${st.mtimeMs}|${st.size}|${enc}`;

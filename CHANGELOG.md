@@ -80,6 +80,8 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   that repeat after one Red tests retry.
 
 ### Fixed
+- The web server no longer fails on a stray browser cookie, a broken project list, a closed event stream or a malformed
+  request, and the web app shows readable errors instead of raw JSON or silence.
 - A test file pattern with an unclosed or nested brace no longer hangs the command; `fetch` checks every redirect against
   the allowed hosts; `add --pr` refuses early on a non-GitHub remote; a `package.json` with a byte-order mark is read;
   `--version` works from a path with spaces; the Node minimum is stated as 18.18.
