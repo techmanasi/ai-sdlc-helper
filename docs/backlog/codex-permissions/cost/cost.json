@@ -1,7 +1,7 @@
 {
   "version": 1,
   "slug": "codex-permissions",
-  "generatedAt": "2026-12-08T08:15:01",
+  "generatedAt": "2026-12-08T08:19:23",
   "priced": true,
   "runs": [
     {
@@ -290,12 +290,12 @@
       "from": "red-tests",
       "ended": null,
       "state": null,
-      "wallSec": 424,
+      "wallSec": 686,
       "stages": [
         {
           "stage": "Red tests",
           "passes": 1,
-          "wallSec": 418,
+          "wallSec": 498,
           "models": [
             "gpt-6.1-terra"
           ],
@@ -312,20 +312,41 @@
             "estimatedUsd": 0,
             "unpriced": 2
           }
+        },
+        {
+          "stage": "Implement",
+          "passes": 1,
+          "wallSec": 182,
+          "models": [
+            "gemini-4-hydrogen-medium"
+          ],
+          "usage": {
+            "rounds": 1,
+            "durationSec": 153.557623,
+            "turns": 1,
+            "tokens": 125223,
+            "input": 112574,
+            "output": 12649,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 1
+          }
         }
       ],
       "usage": {
-        "rounds": 2,
-        "durationSec": 205.7,
-        "turns": 2,
-        "tokens": 1395395,
-        "input": 1390869,
-        "output": 4526,
+        "rounds": 3,
+        "durationSec": 359.25762299999997,
+        "turns": 3,
+        "tokens": 1520618,
+        "input": 1503443,
+        "output": 17175,
         "cacheRead": 1268736,
         "cacheWrite": 0,
         "costUsd": null,
         "estimatedUsd": 0,
-        "unpriced": 2
+        "unpriced": 3
       }
     }
   ],
@@ -375,7 +396,7 @@
     {
       "stage": "Red tests",
       "passes": 3,
-      "wallSec": 929,
+      "wallSec": 1009,
       "models": [
         "gpt-6.1-terra"
       ],
@@ -392,20 +413,41 @@
         "estimatedUsd": 0,
         "unpriced": 4
       }
+    },
+    {
+      "stage": "Implement",
+      "passes": 1,
+      "wallSec": 182,
+      "models": [
+        "gemini-4-hydrogen-medium"
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 153.557623,
+        "turns": 1,
+        "tokens": 125223,
+        "input": 112574,
+        "output": 12649,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 1
+      }
     }
   ],
   "usage": {
-    "rounds": 9,
-    "durationSec": 954.1857229999999,
-    "turns": 104,
-    "tokens": 4128156,
-    "input": 4055984,
-    "output": 72172,
+    "rounds": 10,
+    "durationSec": 1107.743346,
+    "turns": 105,
+    "tokens": 4253379,
+    "input": 4168558,
+    "output": 84821,
     "cacheRead": 6271940,
     "cacheWrite": 329704,
     "costUsd": 1.9679379999999997,
     "estimatedUsd": 0,
-    "unpriced": 6
+    "unpriced": 7
   },
-  "wallSec": 1467
+  "wallSec": 1729
 }
