@@ -27,7 +27,7 @@ function repo(branch = 'main', withOrigin = false): { dir: string; origin?: stri
 function envWithGh(authed: boolean): { env: NodeJS.ProcessEnv; log: string } {
   const bin = tmp('ai-sdlc-bin-');
   const log = path.join(bin, 'gh.log');
-  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho "$@" >> "${log}"\n[ "$1" = auth ] && exit ${authed ? 0 : 1}\necho https://example.com/pr/1\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho "$@" >> "${log}"\n[ "$1" = auth ] && [ "$4" != github.com ] && exit 1\n[ "$1" = auth ] && exit ${authed ? 0 : 1}\necho https://example.com/pr/1\n`, { mode: 0o755 });
   return { env: { PATH: `${bin}:/usr/bin:/bin`, AI_SDLC_HELPER_CONFIG_DIR: tmp('ai-sdlc-cfg-') }, log };
 }
 
@@ -93,6 +93,13 @@ describe('the setup branch', () => {
 });
 
 describe('add: commit, push and pull request', () => {
+  // Exercise a GitHub SSH URL while sending every push to a temporary bare repo.
+  function sshOrigin(dir: string, origin: string, host: string, env: NodeJS.ProcessEnv) {
+    sh(dir, 'remote', 'set-url', 'origin', `git@${host}:team/project.git`);
+    const ssh = path.join(tmp('ai-sdlc-ssh-'), 'ssh');
+    fs.writeFileSync(ssh, '#!/bin/sh\nexec git-receive-pack "$TEST_ORIGIN"\n', { mode: 0o755 });
+    Object.assign(env, { GIT_SSH_COMMAND: `"${ssh}"`, GIT_SSH_VARIANT: 'ssh', TEST_ORIGIN: origin });
+  }
   const added = (dir: string, ...flags: string[]) => ['add', dir, '--yes', ...flags];
 
   test('--yes alone writes the files and does not answer the commit question: no answer means no commit', async () => {
@@ -128,23 +135,26 @@ describe('add: commit, push and pull request', () => {
     const { env } = envWithGh(false);
     const r = await cli(added(dir, '--push'), env);
     expect(r.stdout).toContain('Pushed chore/sdlc-setup to origin');
-    expect(r.stdout).toContain('No authenticated gh CLI');
+    expect(r.stdout).toContain('Open a pull or merge request');
     expect(sh(origin!, 'branch', '--list', 'chore/sdlc-setup').stdout).toContain('chore/sdlc-setup');
   });
 
   test('--pr runs commit, push and pr create into main and prints the URL', async () => {
-    const { dir } = repo('main', true);
+    const { dir, origin } = repo('main', true);
     const { env, log } = envWithGh(true);
+    sshOrigin(dir, origin!, 'github.com', env);
     const r = await cli(added(dir, '--pr'), env);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('Pull request: https://example.com/pr/1');
     const calls = fs.readFileSync(log, 'utf8');
+    expect(calls).toContain('--repo github.com/team/project');
     expect(calls).toContain('pr create --base main --head chore/sdlc-setup --title chore: setup ai-sdlc-helper');
   });
 
   test('answers y, y, y commit, push and open the pull request in that order', async () => {
-    const { dir } = repo('main', true);
+    const { dir, origin } = repo('main', true);
     const { env, log } = envWithGh(true);
+    sshOrigin(dir, origin!, 'github.com', env);
     const r = await cli(['add', dir, '--yes'], env, ['y', 'y', 'y']);
     expect(r.asked).toEqual([
       expect.stringContaining('Commit sdlc.config.json, Docs/backlog/index.md on a new branch chore/sdlc-setup from main?'),
@@ -174,5 +184,16 @@ describe('add: commit, push and pull request', () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('WARNING: no main or master branch');
     expect(sh(dir, 'log', '--oneline').stdout.trim().split('\n')).toHaveLength(1);
+  });
+  test('first-run add refuses an implied push when origin cannot take a GitHub PR', async () => {
+    const { dir, origin } = repo('main', true);
+    const { env } = envWithGh(true);
+    sshOrigin(dir, origin!, 'gitlab.com', env);
+    const r = await cli(['add', dir, '--yes', '--pr'], env);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/GitHub.*--push/);
+    expect(fs.existsSync(path.join(dir, 'sdlc.config.json'))).toBe(false);
+    expect(sh(dir, 'branch', '--list', 'chore/*').stdout).toBe('');
+    expect(sh(origin!, 'branch', '--list').stdout).toBe('');
   });
 });

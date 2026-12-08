@@ -616,3 +616,21 @@ describe('the typecheck command of a project', () => {
     expect(typecheckOf({})).toBeNull();
   });
 });
+
+test('first-run BOM package is recognised by detection and suggest', () => {
+  const dir = project({ 'package.json': '\uFEFF{"scripts":{"test":"jest"}}' });
+  expect(detect(dir)).toMatchObject([{ runner: 'jest' }]);
+  expect(suggest(dir).status).toBe('has-tests');
+  const empty = project({ 'package.json': '\uFEFF{}' });
+  expect(provision(empty, 'node-test', { install: false }).ok).toBe(true);
+  expect(fs.readFileSync(path.join(empty, 'package.json'), 'utf8')[0]).toBe('\uFEFF');
+});
+
+test('first-run suggest explains how to keep an unrecognised test script', async () => {
+  const dir = project({ 'package.json': { scripts: { test: 'tape test/*.js' } } });
+  const s = suggest(dir);
+  expect(s.status).toBe('unsupported');
+  expect(s.reason).toContain('tape test/*.js');
+  expect(s.reason).toMatch(/runner.*sdlc\.config\.json/);
+  expect((await cli('suggest', dir)).stdout).toContain(s.reason);
+});

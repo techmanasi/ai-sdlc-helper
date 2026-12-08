@@ -39,7 +39,7 @@ export interface DoctorOptions {
   runTests?: boolean;
 }
 
-export const MIN_NODE = 18;
+export const MIN_NODE = '18.18';
 
 /** How long a sign-in question may take: gh asks the network. */
 const SIGN_IN_TIMEOUT_MS = 10_000;
@@ -67,8 +67,8 @@ export function doctor(dir: string, opts: DoctorOptions = {}): Check[] {
   const checks: Check[] = [];
   const add = (c: Check) => { checks.push(c); };
 
-  const major = Number(node.split('.')[0]);
-  add({ name: 'tool Node', ok: major >= MIN_NODE, required: true, detail: `the tool runs on Node ${node} (needs ${MIN_NODE} or newer)`,
+  const [major, minor] = node.split('.').map(Number);
+  add({ name: 'tool Node', ok: major > 18 || (major === 18 && minor >= 18), required: true, detail: `the tool runs on Node ${node} (needs ${MIN_NODE} or newer)`,
     fix: `install Node ${MIN_NODE} or newer for the tool (the project may keep its own version)` });
 
   const gitV = spawn('git', ['--version'], { env });
