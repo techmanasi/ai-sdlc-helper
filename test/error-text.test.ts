@@ -8,3 +8,8 @@ test('error, a list of errors, else the text or the status', () => {
   expect(errorText(null, 'gateway down', '502')).toBe('gateway down');
   expect(errorText(null, '', '502 Bad Gateway')).toBe('502 Bad Gateway');
 });
+
+test('command failures show stderr and message-less refusals show the HTTP status', () => {
+  expect(errorText({ err: ['git refused', 'check the branch'], projects: [] }, '{...}', '409 Conflict')).toBe('git refused; check the branch');
+  expect(errorText({ ok: false, archived: false }, '{...}', '400 Bad Request')).toBe('400 Bad Request');
+});

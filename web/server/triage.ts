@@ -11,7 +11,7 @@ import {
   pendingTriageQuestions, registryDir, removeTriageWorktree, renderSkill, triageAnsweredMessage, triageContinueMessage,
   triageItemPrompt, triageRunDir, triageSplitPrompt, triageTools, type DraftStatus, type RunContext, type TriageItem, type TriageState,
 } from 'ai-sdlc-helper';
-import { HttpError, sendJson } from './http.js';
+import { HttpError, openEventStream, sendJson, writeEvent } from './http.js';
 
 export interface TriageHost {
   env: NodeJS.ProcessEnv;
@@ -155,9 +155,9 @@ export function triageRoutes(host: TriageHost) {
   // --- SSE ---
 
   function openStream(res: http.ServerResponse, e: Live): void {
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    openEventStream(res);
     res.flushHeaders();
-    const ping = setInterval(() => res.write(': ping\n\n'), PING_MS);
+    const ping = setInterval(() => writeEvent(res, ': ping\n\n'), PING_MS);
     res.on('close', () => { clearInterval(ping); e.listeners.delete(res); });
   }
 
@@ -169,7 +169,7 @@ export function triageRoutes(host: TriageHost) {
     try { fs.appendFileSync(path.join(runDirAbs(e.run), 'events.jsonl'), `${JSON.stringify({ event: name, data: payload })}\n`); } catch { /* worktree gone */ }
     const block = sseBlock(name, payload);
     const sent: Promise<void>[] = [];
-    for (const res of e.listeners) sent.push(new Promise(ok => { res.write(block, () => ok()); }));
+    for (const res of e.listeners) sent.push(new Promise(ok => { writeEvent(res, block, () => ok()); }));
     if (name === 'done') {
       for (const res of e.listeners) sent.push(new Promise(ok => { res.end(() => ok()); }));
       e.listeners.clear();
@@ -442,7 +442,7 @@ export function triageRoutes(host: TriageHost) {
         replay += sseBlock(ev.event, ev.data);
       }
     } catch { /* no events yet */ }
-    if (replay) res.write(replay);
+    if (replay) writeEvent(res, replay);
     e.listeners.add(res);
   }
 

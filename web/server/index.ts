@@ -16,7 +16,7 @@ import {
   closeGoneRuns, loadOpencodePrices, parseReviewLimit, REVIEW_LIMIT_ENV, REVIEW_LIMIT_REQUIREMENT,
   inspectCodeSearch, executableBuild, codeIndexers, fileErrors, applyPatch, runBehaviourErrors, runEnvSet, type RunBehaviour, writeWaitSignal,
 } from 'ai-sdlc-helper';
-import { COOKIE, HttpError, guard, hasToken, readBody, same, sendJson, sendStatic } from './http.js';
+import { COOKIE, HttpError, decodePathPart, openEventStream, guard, hasToken, readBody, same, sendJson, sendStatic, writeEvent } from './http.js';
 import { triageRoutes } from './triage.js';
 import { createRunStreams, type RunSource, type StreamTimings } from './watch.js';
 import { BOARD_WATCH_TIMINGS, createBoardWatch, type BoardWatch, type BoardWatchTimings } from './board-watch.js';
@@ -171,6 +171,9 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const reg = new DefaultHarnessRegistry();
   for (const warning of loadDeclaredAgents(env)) console.warn(`WARNING: ${warning}`);
   for (const declared of defaultRegistry.list()) if (!reg.get(declared.id)) reg.register(declared);
+  function requireConfigObject(value: unknown): void {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, `fix ${CONFIG_FILE}: expected a JSON object`);
+  }
   /** The agent settings a save of <patch> to sdlc.config.json would newly break; null when editSettings may go ahead. */
   const agentSaveRefusal = async (p: { path: string }, patch: Record<string, unknown>, hash?: string): Promise<{ errors: string[]; hash: string } | null> => {
     if (!('agent' in patch)) return null;
@@ -179,6 +182,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (hash !== undefined && hash !== hashOf(text)) return null; // editSettings says the file changed
     let current: Record<string, any>;
     try { current = text ? JSON.parse(text) : {}; } catch { return null; } // and that it is not JSON
+    requireConfigObject(current);
     const next = applyPatch(current, patch);
     if (fileErrors(next).length) return null; // and what breaks the schema
     const errors = await saveProblems(current.agent || {}, next.agent || {}, env);
@@ -195,6 +199,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (overrideErrors(next).length) return [];
     let file: Record<string, any> = {};
     try { file = JSON.parse(fs.readFileSync(path.join(p.path, CONFIG_FILE), 'utf8')); } catch { /* no project file */ }
+    requireConfigObject(file);
     return saveProblems(mergeAgent(file.agent, current.agent), mergeAgent(file.agent, next.agent), env);
   };
 
@@ -333,7 +338,12 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     const file = path.resolve(dir, rel);
     if (!rel || (file !== dir && !file.startsWith(dir + path.sep))) throw new HttpError(400, `not a file of ${slug}: '${rel}'`);
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new HttpError(404, `no file ${rel} for ${slug}`);
-    return file;
+    const realDir = fs.realpathSync(dir);
+    const realFile = fs.realpathSync(file);
+    if (!realFile.startsWith(realDir + path.sep) || realDir !== path.join(fs.realpathSync(path.dirname(dir)), slug)) {
+      throw new HttpError(400, `not a file of ${slug}: '${rel}'`);
+    }
+    return realFile;
   }
 
   const triage = triageRoutes({ env, claude: opts.claude || 'claude', project, projects, contextFor });
@@ -342,7 +352,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const savingOptions = new Map<string, Promise<unknown>>();
 
   async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> {
-    const parts = url.pathname.split('/').filter(Boolean).slice(1).map(decodeURIComponent); // after "api"
+    const parts = url.pathname.split('/').filter(Boolean).slice(1).map(decodePathPart); // after "api"
     const method = req.method || 'GET';
     // A launch of a run that arrives while its options are still being saved waits for them, so it cannot start on the
     // old choice. Registered before the body is read: the save counts from the moment its request is here.
@@ -573,12 +583,13 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (what === 'doctor' && method === 'GET') return send(200, { checks: doctor(p.path, { env }) });
     if (what === 'board' && method === 'GET') return send(200, boardView(contextFor(p)));
     if (what === 'settings' && method === 'GET') {
-      const r = resolve(p.path, { env });
       const file = path.join(p.path, 'sdlc.config.json');
       const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
       const entry = readRegistry(env).find(e => e.name === p.name);
       let fileJson: Record<string, any> = {};
       try { fileJson = raw ? JSON.parse(raw) : {}; } catch { /* the settings errors already say so */ }
+      requireConfigObject(fileJson);
+      const r = resolve(p.path, { env });
       const fileAgent = Object.fromEntries(Object.entries((fileJson.agent || {}) as Record<string, unknown>).filter(([k]) => ['harness', 'model', 'effort', 'stages'].includes(k)));
       const personalAgent = (entry?.overrides?.agent || undefined) as Record<string, any> | undefined;
       return send(200, {
@@ -709,7 +720,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         return send(200, { slug, text: fs.existsSync(issuesFile) ? fs.readFileSync(issuesFile, 'utf8') : null });
       }
       if (method !== 'POST') throw new HttpError(405, 'use POST');
-      if (action === 'start' || action === 'restart' || (action === 'discard-stage' && body.resume !== false)) await refuseBadChoice(p, body.env, fromOf(body.from));
+      if (action === 'start' || action === 'restart' || (action === 'discard-stage' && body.resume !== false)) await refuseBadChoice(p, body.env, fromOf(action === 'discard-stage' ? body.stage : body.from));
       const ctx = contextFor(p, envOf(body.env));
       if (action === 'start') {
         const from = fromOf(body.from);
@@ -893,7 +904,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   function boardFeed(p: Project): BoardFeed {
     const had = feeds.get(p.name);
     if (had) return had;
-    const all = (text: string): void => { for (const c of feed.clients) c.write(text); };
+    const all = (text: string): void => { for (const c of feed.clients) writeEvent(c, text); };
     const tick = (why: string): void => {
       if (feed.busy) return;
       feed.busy = true;
@@ -952,10 +963,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   /** Live updates: the board of a project whenever it changes, as SSE "board" events. */
   async function events(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> {
     const p = await project(url.searchParams.get('project') || '');
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    openEventStream(res);
     const feed = boardFeed(p);
     // The text is what every page gets; no page holds the board object, so none can change it for the others.
-    if (feed.last) res.write(boardEvent(feed.last));
+    if (feed.last) writeEvent(res, boardEvent(feed.last));
     feed.clients.add(res);
     req.on('close', () => {
       feed.clients.delete(res);
@@ -979,8 +990,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       dirs: () => runPaths(ctx, slug).dirs,
       outFile: () => runPaths(ctx, slug).out,
     });
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-    const leave = runStreams.join(`${p.name}/${slug}`, source, { send: (event, data) => { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } });
+    openEventStream(res);
+    const leave = runStreams.join(`${p.name}/${slug}`, source, { send: (event, data) => { writeEvent(res, `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } });
     req.on('close', leave);
   }
 
@@ -998,7 +1009,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       // A request that may change a project (a start, a settings save, a palette command) drops its cached context,
       // before it is handled and again when it is answered, so the next read sees the change whatever its mtime.
       if (req.method !== 'GET' && url.pathname.startsWith('/api/projects/')) {
-        const name = decodeURIComponent(url.pathname.split('/')[3] || '');
+        const name = decodePathPart(url.pathname.split('/')[3] || '');
         dropContext(name);
         res.once('close', () => dropContext(name));
       }
@@ -1023,7 +1034,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       if (!hasToken(req, token)) throw new HttpError(401, 'not signed in: open the URL that ai-sdlc-helper ui printed');
       if (url.pathname === '/api/events') return events(req, res, url);
       const runStream = /^\/api\/projects\/([^/]+)\/runs\/([^/]+)\/events$/.exec(url.pathname);
-      if (runStream && req.method === 'GET') return runEvents(req, res, decodeURIComponent(runStream[1]), slugOf(decodeURIComponent(runStream[2])));
+      if (runStream && req.method === 'GET') return runEvents(req, res, decodePathPart(runStream[1]), slugOf(decodePathPart(runStream[2])));
       if (url.pathname.startsWith('/api/')) return api(req, res, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'use GET');
       if (env.SDLC_DEV === '1' && url.pathname === '/') {
@@ -1123,7 +1134,12 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
   if (env.SDLC_WARM_PR_CACHE === '0') warmDone();
   else {
-    warmTimer = setTimeout(() => { warmTimer = null; void warmAll().finally(warmDone); }, opts.warmPrDelayMs ?? 3000);
+    warmTimer = setTimeout(() => {
+      warmTimer = null;
+      void warmAll().catch(e => {
+        process.stdout.write(`WARNING: could not warm project PR statuses: ${String(e)}\n`);
+      }).finally(warmDone);
+    }, opts.warmPrDelayMs ?? 3000);
     warmTimer.unref();
   }
 

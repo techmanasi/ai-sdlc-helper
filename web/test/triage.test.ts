@@ -591,3 +591,16 @@ describe('authentication', () => {
     }
   });
 });
+
+it('concurrent starts and resumes each launch only one session', async () => {
+  scenario({ sleepMs: { split: 30000 } });
+  const streams = [sse('POST', T, { report: 'first' }), sse('POST', T, { report: 'second' })];
+  expect((await Promise.all(streams.map(s => s.status))).sort()).toEqual([200, 409]);
+  await until(() => calls().length, n => n === 1);
+  const id = await runId();
+  await post(`${T}/stop`, { runId: id });
+  scenario({});
+  const replies = await Promise.all([post(`${T}/resume`, { runId: id }), post(`${T}/resume`, { runId: id })]);
+  expect(replies.map(r => r.status).sort()).toEqual([200, 409]);
+  expect(calls()).toHaveLength(2);
+});

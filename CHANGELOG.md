@@ -80,6 +80,8 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   that repeat after one Red tests retry.
 
 ### Fixed
+- The web server no longer fails on a stray browser cookie, a broken project list, a closed event stream or a malformed
+  request, and the web app shows readable errors instead of raw JSON or silence.
 - Branch sync stops instead of aborting a merge you have in progress, or force-pushing over a merge on origin.
 - Resolve conflicts no longer drops edits to `brief.md`.
 - Finalise leaves a backlog item open when the requested pull request could not be opened.
