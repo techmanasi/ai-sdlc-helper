@@ -6,6 +6,7 @@ import { Completed } from './Completed';
 import { useStream } from './useStream';
 import { NewItem } from './NewItem';
 import { Projects } from './Projects';
+import { routeSlug } from './runPage';
 import { Run } from './Run';
 import { Settings } from './Settings';
 import { Ctx, ErrorBox, Future } from './ui';
@@ -209,11 +210,14 @@ export function App() {
     );
   } else if (fatal) screen = <ErrorBox error={fatal} />;
   else if (!project) screen = <Projects projects={projects} reload={loadProjects} />;
-  else if (route.startsWith('/run/')) screen = <Run slug={decodeURIComponent(route.slice(5))} key={project + route} />;
-  else if (route === '/completed') screen = <Completed />;
+  else if (route.startsWith('/run/')) {
+    const slug = routeSlug(route.slice(5));
+    screen = slug ? <Run slug={slug} key={project + route} /> : <ErrorBox error="Invalid run address. Open the run from the board." />;
+  } else if (route === '/completed') screen = <Completed />;
   else if (route.startsWith('/edit/')) {
     const [, , from, s] = route.split('/');
-    screen = <NewItem key={route} taken={[]} edit={{ slug: decodeURIComponent(s), back: from === 'run' ? `/run/${s}` : '/board' }} />;
+    const slug = routeSlug(s);
+    screen = slug ? <NewItem key={route} taken={[]} edit={{ slug, back: from === 'run' ? `/run/${s}` : '/board' }} /> : <ErrorBox error="Invalid item address. Open the item from the board." />;
   } else if (route === '/new') screen = <NewItem taken={(board?.items || []).map(i => i.slug)} />;
   else if (route === '/projects') screen = <Projects projects={projects} reload={loadProjects} />;
   else if (route === '/settings') screen = <Settings />;

@@ -4,7 +4,7 @@ import { api, type Board as BoardData, type RunCard, type RunView } from './api'
 import { usePoll } from './usePoll';
 import { useSyncLabel } from './useSyncLabel';
 import { useStream } from './useStream';
-import { applyRunEvent } from './stream';
+import { previewRun, runEventHandlers } from './runPage';
 import { awaitsMerge } from './stages';
 import { PIPELINE, boardCost, currentStage, stageName } from './insights';
 import { PrCi } from './PrCi';
@@ -134,20 +134,20 @@ function RunCost({ r }: { r: RunCard }) {
 }
 
 function Drawer({ slug }: { slug: string }) {
-  const { project, go } = useApp();
+  const { project, go, toast } = useApp();
   const [v, setV] = useState<RunView | null>(null);
   useEffect(() => {
     let live = true;
-    const load = () => api.run(project, slug, { parts: 'live,tail' }).then(x => { if (live) setV(x); }).catch(() => {});
+    const load = () => previewRun(api.run(project, slug, { parts: 'live,tail' }), x => { if (live) setV(x); }, message => { if (live) toast(message); });
     load();
     return () => { live = false; };
   }, [project, slug]);
   const streaming = v?.state === 'running' || v?.state === 'paused';
-  const reload = () => api.run(project, slug, { parts: 'live,tail' }).then(x => setV(x)).catch(() => {});
+  const reload = () => previewRun(api.run(project, slug, { parts: 'live,tail' }), setV, toast);
   usePoll(reload, v?.state, `${project}/${slug}`, streaming);
   useStream({
     url: streaming ? api.runEventsUrl(project, slug) : null,
-    on: { snapshot: d => setV(p => applyRunEvent(p, 'snapshot', d)), run: d => setV(p => applyRunEvent(p, 'run', d)), tail: d => setV(p => applyRunEvent(p, 'tail', d)) },
+    on: runEventHandlers(setV, toast),
     poll: reload,
   });
   if (!v) return null;
