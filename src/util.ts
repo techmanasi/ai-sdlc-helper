@@ -10,7 +10,8 @@ export const ASSETS_DIR = fileURLToPath(new URL('../assets', import.meta.url));
 
 export type Json = Record<string, any>;
 
-export const readJson = (file: string): any => JSON.parse(fs.readFileSync(file, 'utf8'));
+export const parseJson = (raw: string): any => JSON.parse(raw.replace(/^\uFEFF/, ''));
+export const readJson = (file: string | URL): any => parseJson(fs.readFileSync(file, 'utf8'));
 export const exists = (file: string): boolean => fs.existsSync(file);
 
 /** <dir> as a path from <root> with forward slashes, "." for the root itself. */

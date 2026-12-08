@@ -62,3 +62,22 @@ describe('fetch', () => {
     expect(await run(['fetch', 'ftp://unpkg.com/x'])).toMatchObject({ status: 2 });
   });
 });
+
+test('first-run fetch refuses an off-list redirect before requesting it', async () => {
+  const f = fakeRequest({
+    'https://github.com/read': { status: 302, location: '//other.example/read' },
+    'https://other.example/read': { status: 200, body: 'off-list content' },
+  });
+  await expect(fetchUrl('https://github.com/read', { request: f.request })).rejects.toThrow('host other.example is not allowed');
+  expect(f.calls.map(call => call.url)).toEqual(['https://github.com/read']);
+});
+
+test('redirects use the configured host list for every hop', async () => {
+  const f = fakeRequest({
+    'https://one.example/a': { status: 302, location: 'https://two.example/b' },
+    'https://two.example/b': { status: 302, location: 'https://github.com/end' },
+  });
+  const hosts = ['one.example', 'two.example'];
+  await expect(fetchUrl('https://one.example/a', { hosts, request: f.request })).rejects.toThrow('host github.com is not allowed');
+  expect(f.calls.map(call => call.url)).toEqual(['https://one.example/a', 'https://two.example/b']);
+});

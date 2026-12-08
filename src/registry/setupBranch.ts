@@ -64,16 +64,23 @@ export function pushBranch(root: string, branch: string, env: NodeJS.ProcessEnv)
   if (r.status !== 0) throw new Error(`git push: ${failure(r)}`);
 }
 
-/** True when the gh CLI is installed and logged in. */
-export const ghReady = (root: string, env: NodeJS.ProcessEnv): boolean => {
-  const r = run('gh', root, ['auth', 'status'], env);
-  return !r.error && r.status === 0;
-};
+/** The repository origin pushes to, when gh is authenticated on that host. */
+export function setupPrRepo(root: string, env: NodeJS.ProcessEnv): string | null {
+  const remote = git(root, ['remote', 'get-url', '--push', '--all', 'origin'], env);
+  if (remote.status !== 0) return null;
+  const url = remote.stdout.trim();
+  // Git accepts both URL and scp-style SSH remotes. Refuse local paths and multiple destinations.
+  const match = /^(?:https?:\/\/|ssh:\/\/(?:git@)?|git@)([\w.-]+)[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url);
+  if (!match) return null;
+  const [, host, owner, repo] = match;
+  if (run('gh', root, ['auth', 'status', '--hostname', host], env).status !== 0) return null;
+  return `${host}/${owner}/${repo}`;
+}
 
 /** Opens a pull request from <branch> into <base> and returns its URL. Throws Error with the gh message. */
-export function openPullRequest(root: string, branch: string, base: string, files: string[], env: NodeJS.ProcessEnv): string {
+export function openPullRequest(root: string, branch: string, base: string, files: string[], env: NodeJS.ProcessEnv, repo: string): string {
   const body = `Adds ${files.join(', ')}.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)`;
-  const r = run('gh', root, ['pr', 'create', '--base', base, '--head', branch, '--title', 'chore: setup ai-sdlc-helper', '--body', body], env);
+  const r = run('gh', root, ['pr', 'create', '--base', base, '--head', branch, '--title', 'chore: setup ai-sdlc-helper', '--body', body, '--repo', repo], env);
   if (r.status !== 0) throw new Error(`gh pr create: ${failure(r)}`);
   return r.stdout.trim().split('\n').pop() ?? '';
 }
