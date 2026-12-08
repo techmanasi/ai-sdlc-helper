@@ -80,6 +80,9 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   that repeat after one Red tests retry.
 
 ### Fixed
+- A test file pattern with an unclosed or nested brace no longer hangs the command; `fetch` checks every redirect against
+  the allowed hosts; `add --pr` refuses early on a non-GitHub remote; a `package.json` with a byte-order mark is read;
+  `--version` works from a path with spaces; the Node minimum is stated as 18.18.
 - Branch sync stops instead of aborting a merge you have in progress, or force-pushing over a merge on origin.
 - Resolve conflicts no longer drops edits to `brief.md`.
 - Finalise leaves a backlog item open when the requested pull request could not be opened.

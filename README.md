@@ -11,7 +11,7 @@ It works with the project's own language, test framework and database: it detect
 A recorded run in a small demo project, sped up.
 
 ## Requirements
-- Node 18 or newer to run the tool. Your project may use any Node version: when it asks for another one (`.nvmrc`, `.node-version`, `.tool-versions`, `volta.node` or `engines.node`), its commands run through fnm, Volta, nvm or npx.
+- Node 18.18 or newer to run the tool. Your project may use any Node version: when it asks for another one (`.nvmrc`, `.node-version`, `.tool-versions`, `volta.node` or `engines.node`), its commands run through fnm, Volta, nvm or npx.
 - git.
 - An agent CLI on PATH, signed in, for the pipeline: [Claude Code](https://claude.com/claude-code) (`claude`) by default, or `codex`, `agy` or `opencode` for the stages set to use them.
 - [GitHub CLI](https://cli.github.com) (`gh`), signed in, for pull requests, their status in the web app, and running the full test suite in CI (`tests.fullSuite: "ci"`).
@@ -161,8 +161,9 @@ Usage: ai-sdlc-helper <command> [dir] [options]
   skill <name> [dir]               a skill's text for this project
   fetch <https-url>                one GET request, the body on stdout: the web read stage agents may run (hosts:
                                    the npm registry, unpkg, jsDelivr, GitHub; AI_SDLC_HELPER_FETCH_HOSTS overrides)
-  add [dir] [--name <name>] [--worktree-base <dir>] [--max-parallel <n>] [--yes]
-                                   register a project (its git root): shows the settings, offers sdlc.config.json and a backlog index
+  add [dir] [--name <name>] [--worktree-base <dir>] [--max-parallel <n>] [--yes] [--commit] [--push] [--pr]
+                                   register a project (its git root): shows the settings, offers sdlc.config.json and a backlog index,
+                                   then to commit them on chore/sdlc-setup from main, push it and open a PR (--yes does not answer these)
   list [--json]                    the registered projects
   remove <name>                    forget a registered project (its files are kept)
   doctor [dir | --project <name>] [--run-tests]
@@ -177,7 +178,7 @@ Usage: ai-sdlc-helper <command> [dir] [options]
                                    a runner's own report as RunResult tests and suiteErrors (JSON)
   testcheck <check> ...            Test repair checks (exit 1 with REJECT lines): precheck <now.json> <test-issues.md> <max>,
                                    diffcheck <red_sha> <test-issues.md>, namecheck <red.json> <now.json>,
-                                   redcheck <red.json> <repaired.json>, claimed <test-issues.md>,
+                                   redcheck <red.json> <repaired.json> [<test-issues.md>], claimed <test-issues.md>,
                                    unclaimed <now.json> <test-issues.md>, retry-plan [key]..., retry-args [key]...,
                                    merge-retry <now.json> <test-issues.md> <flaky.md> <retry.json>...,
                                    resumecheck <red_sha> <test-issues.md> <slug> [<lock_sha>]
@@ -197,33 +198,43 @@ Usage: ai-sdlc-helper <command> [dir] [options]
                                    the user-level model registry (custom providers)
   backlog [status[,status...]] [--status <list>] [--json]
                                    the backlog items with their status
-  start <slug> [--from <stage>] [--project <name>]
+  start <slug> [--from <stage>] [--agent <agent>] [--model <model>] [--effort <effort>] [--project <name>]
                                    start (or resume) the pipeline of a backlog item in its own worktree and branch;
                                    exit 3 too many running, 4 already running, 5 already merged
   stop <slug>                      interrupt a running pipeline and everything it started
-  restart <slug> [--from <stage>] [--yes]
+  restart <slug> [--from <stage>] [--agent <agent>] [--model <model>] [--effort <effort>] [--yes]
                                    stop, discard and start again from scratch (without --yes: show what goes, exit 6)
   discard <slug> [--yes] [--stop]  delete its worktree, branch and run record; the branch tip is saved first
+  discard-stage <slug> [--from <stage>] [--stop]
+                                   restore uncommitted code and tests, keep the item's documents, and leave the run ready to retry
   delete-copies <slug>|--all [--yes]
-                                   delete the copies of an item's files kept for resuming its steps
+                                   preview the item's kept copies (exit 6), or delete them with --yes
   status [--json]                  one line per recorded run
   watch <slug> [--follow [seconds]]
                                    its status.json, run state, uncommitted files and the end of run.out;
                                    --follow refreshes (every 3 s) until the run ends
   changes <slug> [--json] | changes --all [<slug>...]
                                    files a pipeline changed in its worktree: "<changed> <uncommitted>", or JSON
-  (stages: spec, plan, red-tests, implement, test-repair, review; the run commands take --project <name>)
-  pipeline [slug] [--from spec|plan|red-tests|implement|test-repair|review] [--cwd <checkout>]
+  (stages: spec, plan, red-tests, implement, test-repair, review, finalise, resolve-conflicts; the run commands take --project <name>)
+  pipeline [slug] [--from spec|plan|red-tests|implement|test-repair|review|finalise] [--agent claude|agy|codex|opencode]
+           [--model <model>] [--effort low|medium|high|xhigh|max|minimal|thinking|ultra] [--cwd <checkout>]
                                    run the SDLC pipeline for a backlog item (default: the first pending one) in the
                                    checkout (default: the current folder); FROM=<stage> in the environment works too.
-                                   Exit 0 shipped, 1 failed, 2 paused (questions to answer, refused actions to decide)
+                                   --agent, --model and --effort (or SDLC_FORCE_AGENT, SDLC_FORCE_MODEL, SDLC_FORCE_EFFORT) apply
+                                   to every stage of this run and win over the project's settings (--agent=codex works too).
+                                   Exit 0 finalised, 1 failed, 2 paused (questions to answer, refused actions to decide)
   triage [dir] [--report "<text>" | --file <path>] [--print] [--commit] [--model <model>]
                                    turn a report (a bug, a feature request, an error) into backlog items: a Claude agent
                                    reads the code, asks what it cannot settle, and writes <backlog>/<slug>/brief.md and
                                    the index line; then the new items are listed and, on a yes or --commit, committed on
                                    the current branch (never pushed). --print runs the agent headless (no questions:
                                    unknowns go under "Open questions"), also when there is no terminal
-  ui [--port <n>] [--no-open]      the local web app on 127.0.0.1 (default port 4477, the next free one if taken): the
+  archive [slug] [--all] [--days <N>] [--cwd <path>]
+                                   move completed task(s) into the ## Archive section of index.md
+  unarchive <slug> [--cwd <path>]
+                                   move an archived task back to the active section of index.md
+  ui [--port <n>] [--no-open]      the local web app on 127.0.0.1 (default 4477, tries the next free port if busy;
+                                   --port and SDLC_UI_PORT use a fixed port): the
                                    board, runs, questions, refused actions, backlog and settings; prints its URL and
                                    opens it unless --no-open. Runs go on when it stops (Ctrl-C).
   help, --help, --version

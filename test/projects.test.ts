@@ -244,7 +244,7 @@ describe('doctor', () => {
     const which = (name: string) => (name === 'claude' ? '/bin/claude' : null);
     const checks = doctor(dir, { env: { PATH: '/usr/bin:/bin' }, spawn, which, nodeVersion: '16.20.0' });
     const by = Object.fromEntries(checks.map(c => [c.name, c]));
-    expect(by['tool Node']).toMatchObject({ ok: false, required: true, detail: 'the tool runs on Node 16.20.0 (needs 18 or newer)' });
+    expect(by['tool Node']).toMatchObject({ ok: false, required: true, detail: 'the tool runs on Node 16.20.0 (needs 18.18 or newer)' });
     expect(by.git).toMatchObject({ ok: false, detail: 'git is not on PATH', fix: 'install git' });
     expect(by['git repository'].ok).toBe(false);
     expect(by['claude CLI']).toMatchObject({ ok: true, detail: '/bin/claude' });
@@ -267,3 +267,9 @@ describe('projectDir', () => {
     expect(() => projectDir('nope', plain, env)).toThrow(/"nope" is not a registered project or a folder \(registered: shop\)/);
   });
 });
+
+test.each([['18.13.0', false], ['18.17.9', false], ['18.18.0', true], ['20.0.0', true]] as const)(
+  'first-run doctor checks Node %s against the package minimum', (nodeVersion, ok) => {
+    const checks = doctor(project({}), { nodeVersion, spawn: () => ({ status: 1, stdout: '', stderr: '' }), which: () => null });
+    expect(checks.find(c => c.name === 'tool Node')).toMatchObject({ ok, detail: expect.stringContaining('18.18') });
+  });

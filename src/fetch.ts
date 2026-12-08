@@ -20,15 +20,19 @@ export function fetchProblem(url: string, hosts: string[]): string | null {
 }
 
 /** One GET of <url>: resolves with its body. Redirects are followed (https only, at most 5). Tests pass their own request. */
-export function fetchUrl(url: string, { request = https.request, limits = FETCH_LIMITS } = {}): Promise<string> {
+export function fetchUrl(url: string, { request = https.request, limits = FETCH_LIMITS, hosts = DEFAULT_FETCH_HOSTS } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const get = (target: string, redirects: number) => {
       const req = request(target, { method: 'GET', headers: { 'user-agent': 'ai-sdlc-helper', accept: '*/*' }, timeout: limits.timeoutMs }, res => {
         const status = res.statusCode || 0;
         if (status >= 300 && status < 400 && res.headers.location) {
           res.resume();
-          const next = new URL(res.headers.location, target).toString();
+          let next: string;
+          try { next = new URL(res.headers.location, target).href; }
+          catch { return reject(new Error(`invalid redirect URL from ${target}`)); }
           if (!next.startsWith('https://')) return reject(new Error(`redirect to a non-https URL: ${next}`));
+          const problem = fetchProblem(next, hosts);
+          if (problem) return reject(new Error(problem));
           if (redirects >= limits.maxRedirects) return reject(new Error(`more than ${limits.maxRedirects} redirects`));
           return get(next, redirects + 1);
         }
