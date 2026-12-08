@@ -128,6 +128,19 @@ const ranLines = (wt: string) => fs.readFileSync(path.join(wt, 'ran.txt'), 'utf8
 const MERGED = (slug: string) => ['commit', '--allow-empty', '-q', '-m', `[red-tests] test(${slug}): add failing tests and spec/plan docs`];
 
 describe('start', () => {
+  test('start refuses a checkout belonging to another project', async () => {
+    const wt = path.join(wts, 'alpha');
+    fs.mkdirSync(wt, { recursive: true });
+    git(wt, 'init', '-q', '-b', 'main');
+    git(wt, 'commit', '--allow-empty', '-qm', 'foreign project');
+    const result = await cli(['start', 'alpha']);
+    if (result.status === 0) await finished('alpha');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(wt);
+    expect(fs.existsSync(path.join(wt, 'ran.txt'))).toBe(false);
+    expect(fs.existsSync(path.join(wt, 'sdlc.config.json'))).toBe(false);
+  });
+
   test('--agent, --model and --effort reach the pipeline as SDLC_FORCE_*, over the shell\'s; without them nothing is set', async () => {
     const stub = path.join(tmp, 'force-stub.sh');
     fs.writeFileSync(stub, '#!/bin/sh\necho "${SDLC_FORCE_AGENT:-}/${SDLC_FORCE_MODEL:-}/${SDLC_FORCE_EFFORT:-}" > force.txt\n', { mode: 0o755 });
@@ -428,6 +441,41 @@ describe('stop and status', () => {
 });
 
 describe('discard and restart', () => {
+  test('discard refuses an unrelated directory at the worktree path', async () => {
+    const wt = path.join(wts, 'alpha');
+    fs.mkdirSync(wt, { recursive: true });
+    const notes = path.join(wt, 'notes.txt');
+    fs.writeFileSync(notes, 'personal notes');
+    const result = await cli(['discard', 'alpha', '--yes']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(wt);
+    expect(fs.readFileSync(notes, 'utf8')).toBe('personal notes');
+  });
+
+  test('an unrelated linked checkout in the same repository stays intact', async () => {
+    const wt = path.join(wts, 'alpha');
+    git(repo, 'worktree', 'add', '-qb', 'personal', wt);
+    const notes = path.join(wt, 'notes.txt');
+    fs.writeFileSync(notes, 'personal notes');
+    const refused = await cli(['discard', 'alpha', '--yes']);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain(wt);
+    expect(fs.readFileSync(notes, 'utf8')).toBe('personal notes');
+  });
+
+  test('a locked worktree survives discard and restart with its record and branch', async () => {
+    expect((await cli(['start', 'alpha'])).status).toBe(0);
+    const before = await finished('alpha');
+    git(repo, 'worktree', 'lock', before.worktree);
+    for (const command of ['discard', 'restart']) {
+      const result = await cli([command, 'alpha', '--yes']);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/locked/i);
+      expect(record('alpha')).toEqual(before);
+      expect(git(before.worktree, 'branch', '--show-current')).toBe('sdlc/alpha');
+    }
+  });
+
   test('a choice saved before the first start is discarded too, behind --yes', async () => {
     saveRunOptions(reg(), 'alpha', { autoAccept: false });
     const ask = await cli(['discard', 'alpha']);
@@ -591,6 +639,10 @@ describe('discard and restart', () => {
     expect(fs.readFileSync(path.join(docs, 'specs-1.md'), 'utf8')).toBe('spec\n'); // credited to Spec as well: not taken back
     expect(fs.readFileSync(path.join(docs, 'plan-1.md'), 'utf8')).toBe('plan\n');
     expect(fs.existsSync(path.join(docs, 'test-cases-1.md'))).toBe(false);
+    // Whatever was removed is still in git, including a file someone added in the folder by hand.
+    const copy = /copy of the folder as it was: ([0-9a-f]{40})/.exec(r.stdout)![1];
+    expect(git(wt, 'show', `${copy}:in-flight.txt`)).toBe('made after the last mark');
+    expect(git(repo, 'for-each-ref', '--format=%(objectname)', 'refs/sdlc-discarded/alpha')).toBe(copy);
     expect(fs.existsSync(path.join(wt, 'stage-change.txt'))).toBe(false);
     expect(fs.existsSync(path.join(wt, 'in-flight.txt'))).toBe(false); // changed since the last mark: the stage in progress
     expect(fs.existsSync(path.join(docs, 'logs/status.json'))).toBe(true);
@@ -1005,6 +1057,16 @@ describe('undo last start', () => {
     fs.writeFileSync(path.join(wt, 'new.txt'), 'made by the wrong stage\n');
     const ctx = runContext(repo, baseEnv());
     expect(readCheckpoint(ctx, 'alpha')?.head).toBe(head);
+
+    git(wt, 'switch', '-qc', 'personal');
+    git(wt, 'commit', '-q', '--allow-empty', '-m', 'personal work');
+    const personal = git(wt, 'rev-parse', 'HEAD');
+    const refused = await undoLast(ctx, 'alpha', { stop: true });
+    expect(refused.code).toBe(1);
+    expect(refused.err.join(' ')).toContain('sdlc/alpha');
+    expect(git(wt, 'rev-parse', 'personal')).toBe(personal);
+    expect(readCheckpoint(ctx, 'alpha')?.head).toBe(head);
+    git(wt, 'switch', '-q', 'sdlc/alpha');
 
     const r = await undoLast(ctx, 'alpha', { stop: true });
     expect(r.code).toBe(0);

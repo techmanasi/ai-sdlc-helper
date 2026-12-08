@@ -63,6 +63,28 @@ const git = (cwd: string, args: string[], env: NodeJS.ProcessEnv) =>
 const gitOk = (cwd: string, args: string[], env: NodeJS.ProcessEnv) => git(cwd, args, env).status === 0;
 
 const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+/** Git's linked-worktree entry and its checkout must point back to one another. */
+function worktreeProblem(ctx: RunContext, wt: string, slug: string, rec: Partial<RunRecord> | null): string | undefined {
+  try {
+    if (fs.realpathSync(wt) === fs.realpathSync(ctx.root)) return `${wt} is the project checkout. Choose a separate run worktree base.`;
+    const dotGit = path.join(wt, '.git');
+    const admin = git(wt, ['rev-parse', '--absolute-git-dir'], ctx.env);
+    if (admin.status !== 0) throw new Error(admin.stderr.trim());
+    const dir = fs.realpathSync(admin.stdout.trim());
+    const entries = fs.realpathSync(path.join(ctx.reg, '..', 'worktrees'));
+    if (fs.lstatSync(wt).isDirectory() && fs.lstatSync(dotGit).isFile() && path.dirname(dir) === entries) {
+      const checkout = fs.readFileSync(path.join(dir, 'gitdir'), 'utf8').trimEnd();
+      if (fs.realpathSync(path.resolve(dir, checkout)) === fs.realpathSync(dotGit)) {
+        if (rec?.worktree === wt || isRunBranch(headBranchOf(wt), ctx.branchPrefix, slug)) return;
+        return `Cannot identify ${wt} as the worktree for ${slug}. Check the run record and worktree base.`;
+      }
+    }
+  } catch (e) {
+    return `Cannot verify the worktree at ${wt}: ${(e as Error).message}. Check the path and the project's worktree base.`;
+  }
+  return `${wt} is not a linked worktree of ${ctx.root}. Check the path and the project's worktree base.`;
+}
+
 const positiveInt = (v: string) => /^[1-9]\d*$/.test(v);
 
 /**
@@ -397,10 +419,18 @@ export function start(ctx: RunContext, slug: string, opts: StartOptions = {}): O
       }
     }
     const wt = rec?.worktree && exists(path.join(rec.worktree, '.git')) ? rec.worktree : path.join(ctx.wtBase, slug);
+    const reuse = !!fs.lstatSync(wt, { throwIfNoEntry: false });
+    if (reuse) {
+      const problem = worktreeProblem(ctx, wt, slug, rec);
+      if (problem) {
+        fs.appendFileSync(log, problem + '\n');
+        return fail(1, problem);
+      }
+    }
     let branch = chooseBranch(ctx, slug, rec, wt);
     const base = pickBase(ctx);
     let created = false;
-    if (!exists(path.join(wt, '.git'))) {
+    if (!reuse) {
       if (!base) return refuse(1, 'the repository has no commit to start the branch from; commit first, or set SDLC_BASE');
       // Fail before creating anything. An item whose red-tests commit is already in the base was merged: its branch is
       // stale, and running it again would redo finished work on old code.
@@ -570,7 +600,7 @@ export function closeGoneRuns(ctx: RunContext): string[] {
 }
 
 /** What a run started from: the branch tip, the whole worktree (untracked files too, as a commit under refs/sdlc-checkpoints) and the record. */
-export interface Checkpoint { head: string; snapshot: string; from: string; at: string; record: Partial<RunRecord> | null }
+export interface Checkpoint { branch?: string; head: string; snapshot: string; from: string; at: string; record: Partial<RunRecord> | null }
 
 /** Commits the whole worktree (tracked and untracked, not ignored) without touching its index, HEAD or files; '' when git refuses. */
 const snapshotWorktree = (wt: string, message: string, env: NodeJS.ProcessEnv): string => snapshotFiles(wt, env, message);
@@ -596,7 +626,7 @@ function takeCheckpoint(ctx: RunContext, slug: string, wt: string, from: string 
     const snapshot = head && snapshotWorktree(wt, `sdlc checkpoint of ${slug}`, ctx.env);
     if (!snapshot) throw new Error('Could not snapshot the worktree');
     keepCheckpoint(ctx, wt, slug, snapshot);
-    const cp: Checkpoint = { head, snapshot, from: from || 'where it stopped', at: now(), record: rec };
+    const cp: Checkpoint = { branch: headBranchOf(wt), head, snapshot, from: from || 'where it stopped', at: now(), record: rec };
     fs.writeFileSync(regFile(ctx, slug, 'checkpoint'), `${JSON.stringify(cp)}\n`);
   } catch (e) {
     process.stderr.write(`WARNING: could not save the checkpoint for ${slug}: ${String(e)}\n`);
@@ -625,6 +655,13 @@ export async function undoLast(ctx: RunContext, slug: string, opts: { stop?: boo
     if (!opts.stop) return fail(4, `${slug} is running: stop it first, or pass --stop`);
     if (!await stopRun(ctx, slug, rec!)) return fail(1, `could not stop ${slug} (pid ${rec!.pid})`);
   }
+  const problem = worktreeProblem(ctx, wt, slug, rec);
+  if (problem) return fail(1, problem);
+  const expected = cp.branch ?? cp.record?.branch;
+  if (!expected || !isRunBranch(expected, ctx.branchPrefix, slug)) {
+    return fail(1, `Cannot verify the checkpoint branch for ${slug}. Inspect the saved checkpoint ${cp.snapshot} before restoring it manually.`);
+  }
+  if (headBranchOf(wt) !== expected) return fail(1, `Switch ${wt} to ${expected} before undoing this start.`);
   if (!gitOk(wt, ['cat-file', '-e', `${cp.snapshot}^{commit}`], ctx.env)) return fail(1, `The saved state ${cp.snapshot.slice(0, 7)} is gone from git`);
   const undone = snapshotWorktree(wt, `sdlc state of ${slug} before undo`, ctx.env);
   try {
@@ -682,6 +719,14 @@ export async function discardStage(ctx: RunContext, slug: string, opts: StageDis
   // Another stage's files (the Spec and Plan documents are uncommitted until the red-tests commit) are never touched.
   const own = (name: string): boolean => stageKey(name) === stage;
   const work = stageWork(marks, { root: wt }, own);
+  // "Changed since the last mark" can include something added by hand, so the folder is saved in git before anything goes.
+  let copy = '';
+  if (work.length) {
+    copy = snapshotWorktree(wt, `sdlc state of ${slug} before discarding ${stage}`, ctx.env);
+    if (!copy || !gitOk(wt, ['update-ref', `refs/sdlc-discarded/${slug}/${copy}`, copy], ctx.env)) {
+      return fail(1, `Could not save a copy of ${wt}, so nothing was discarded`);
+    }
+  }
   const tracked = new Set(git(wt, ['ls-tree', '-r', '--name-only', '-z', 'HEAD'], ctx.env).stdout.split('\0').filter(Boolean));
   for (const file of work) {
     if (tracked.has(file)) git(wt, ['restore', '--source=HEAD', '--staged', '--worktree', '--', file], ctx.env);
@@ -701,7 +746,8 @@ export async function discardStage(ctx: RunContext, slug: string, opts: StageDis
   };
   try { fs.writeFileSync(statusFile, `${JSON.stringify(ready)}\n`); } catch (e) { return fail(1, `Discarded ${work.length} file(s) made by ${stage}, but could not write ${statusFile}: ${(e as Error).message}`); }
   fs.appendFileSync(path.join(wt, ctx.backlogDir, slug, 'logs', 'run.out'), `stage ${stage} discarded; ready to retry\n`);
-  return ok(`Discarded ${work.length} file(s) made by ${stage} in ${wt}; ready to retry. Resume with: ai-sdlc-helper start ${slug} --from ${stage}`);
+  const kept = copy ? ` A copy of the folder as it was: ${copy} (get a file back with: git -C "${wt}" restore --source=${copy} -- <file>).` : '';
+  return ok(`Discarded ${work.length} file(s) made by ${stage} in ${wt}; ready to retry. Resume with: ai-sdlc-helper start ${slug} --from ${stage}.${kept}`);
 }
 
 /**
@@ -709,9 +755,17 @@ export async function discardStage(ctx: RunContext, slug: string, opts: StageDis
  * local branch (only the one the run is on now) and its record. The branch tip is saved first in <reg>/<slug>.discarded. Without --yes it only says what
  * would go (exit 6). A running pipeline is refused (exit 4) unless --stop stops it first; nothing there: exit 1.
  */
-export async function discard(ctx: RunContext, slug: string, opts: DiscardOptions = {}): Promise<Outcome> {
+export async function discard(ctx: RunContext, slug: string, opts: DiscardOptions = {}): Promise<Outcome & { nothingToDiscard?: boolean }> {
   const rec = readRecord(ctx.reg, slug);
   const wt = rec?.worktree || path.join(ctx.wtBase, slug);
+  if (fs.lstatSync(wt, { throwIfNoEntry: false })) {
+    const problem = worktreeProblem(ctx, wt, slug, rec);
+    if (problem) return fail(1, problem);
+    const current = headBranchOf(wt);
+    if (current && !isRunBranch(current, ctx.branchPrefix, slug)) {
+      return fail(1, `${wt} is on ${current}. Save your work and switch back to the run branch before discarding ${slug}.`);
+    }
+  }
   // Only the branch the run is on now (read from its worktree before that goes): a run that moved is on <slug>_N while its
   // record may still name the first branch. No other branch is deleted, whatever its name.
   const live = liveBranchOf(ctx, slug, rec);
@@ -722,7 +776,7 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
   // A choice saved before the first start is all there may be: it is discarded too, behind --yes like the rest.
   const choices = !opts.keepOptions && exists(runOptionsFile(ctx.reg, slug));
   if (!hasWt && !tip && !rec && !exists(wt)) {
-    if (!choices) return fail(1, `Nothing to discard for ${slug}`);
+    if (!choices) return { ...fail(1, `Nothing to discard for ${slug}`), nothingToDiscard: true };
     const what = [`Discard ${slug}: its saved run options (auto-accept); it has no worktree, branch or run record`];
     if (!opts.yes) return { code: 6, out: [...what, 'Nothing deleted. Run again with --yes to discard it.'], err: [] };
     dropRunOptions(ctx.reg, slug);
@@ -762,9 +816,17 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
     keepError({ root: ctx.reg, log: '' }, `archive ${slug} before discard`, String(e));
     return fail(1, `Could not archive ${slug} before discard: ${String(e)}`);
   }
-  if (exists(wt) && !gitOk(ctx.root, ['worktree', 'remove', '--force', wt], ctx.env)) fs.rmSync(wt, { recursive: true, force: true });
-  git(ctx.root, ['worktree', 'prune'], ctx.env);
-  if (tip) git(ctx.root, ['branch', '-D', branch], ctx.env);
+  if (exists(wt)) {
+    const remove = git(ctx.root, ['worktree', 'remove', '--force', wt], ctx.env);
+    if (remove.status !== 0) return fail(1, `Could not remove worktree ${wt}: ${remove.stderr.trim()}. Inspect the worktree before retrying.`);
+  } else {
+    const prune = git(ctx.root, ['worktree', 'prune'], ctx.env);
+    if (prune.status !== 0) return fail(1, `git worktree prune failed: ${prune.stderr.trim()}`);
+  }
+  if (tip) {
+    const deleted = git(ctx.root, ['branch', '-D', branch], ctx.env);
+    if (deleted.status !== 0) return fail(1, `Could not remove branch ${branch}: ${deleted.stderr.trim()}`);
+  }
   for (const ext of ['json', 'interrupt', 'wrapper.log', 'setup-pending']) fs.rmSync(regFile(ctx, slug, ext), { force: true });
   if (!opts.keepOptions) dropRunOptions(ctx.reg, slug);
   if (!tip) return { code: 0, out: [...out, `Discarded ${slug}.`], err: [] };
@@ -784,7 +846,7 @@ export async function restart(ctx: RunContext, slug: string, opts: StartOptions 
   }
   // A restart is the same run again: its saved choices (auto-accept) stay.
   const d = await discard(ctx, slug, { yes: opts.yes, stop: true, keepOptions: true });
-  if (d.code !== 0 && d.code !== 1) return d; // 1: nothing to discard, which is fine
+  if (d.code !== 0 && !d.nothingToDiscard) return d;
   const s = start(ctx, slug, { from: opts.from, force: opts.force, choices: opts.choices, note: opts.note });
   return { code: s.code, out: [...(d.code === 0 ? d.out : []), ...s.out], err: s.err };
 }
