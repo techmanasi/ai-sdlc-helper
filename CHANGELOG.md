@@ -85,6 +85,8 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   `--version` works from a path with spaces; the Node minimum is stated as 18.18.
 - Branch sync stops instead of aborting a merge you have in progress, or force-pushing over a merge on origin.
 - Resolve conflicts no longer drops edits to `brief.md`.
+- Start, Discard and Undo refuse a folder that is not the run's own (for example another project's checkout at the same path).
+- Branch sync stops instead of force-pushing over a merge on origin.
 - Finalise leaves a backlog item open when the requested pull request could not be opened.
 - Pipeline agents can run the full test suite with bare `ai-sdlc-helper run`, and permission pauses now show how to grant access and resume the current stage.
 - The progress of a PR sync was shared between projects with a run of the same name.
