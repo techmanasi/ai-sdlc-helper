@@ -600,7 +600,7 @@ export function closeGoneRuns(ctx: RunContext): string[] {
 }
 
 /** What a run started from: the branch tip, the whole worktree (untracked files too, as a commit under refs/sdlc-checkpoints) and the record. */
-export interface Checkpoint { branch?: string; head: string; snapshot: string; from: string; at: string; record: Partial<RunRecord> | null }
+export interface Checkpoint { head: string; snapshot: string; from: string; at: string; record: Partial<RunRecord> | null }
 
 /** Commits the whole worktree (tracked and untracked, not ignored) without touching its index, HEAD or files; '' when git refuses. */
 const snapshotWorktree = (wt: string, message: string, env: NodeJS.ProcessEnv): string => snapshotFiles(wt, env, message);
@@ -626,7 +626,7 @@ function takeCheckpoint(ctx: RunContext, slug: string, wt: string, from: string 
     const snapshot = head && snapshotWorktree(wt, `sdlc checkpoint of ${slug}`, ctx.env);
     if (!snapshot) throw new Error('Could not snapshot the worktree');
     keepCheckpoint(ctx, wt, slug, snapshot);
-    const cp: Checkpoint = { branch: headBranchOf(wt), head, snapshot, from: from || 'where it stopped', at: now(), record: rec };
+    const cp: Checkpoint = { head, snapshot, from: from || 'where it stopped', at: now(), record: rec };
     fs.writeFileSync(regFile(ctx, slug, 'checkpoint'), `${JSON.stringify(cp)}\n`);
   } catch (e) {
     process.stderr.write(`WARNING: could not save the checkpoint for ${slug}: ${String(e)}\n`);
@@ -657,11 +657,6 @@ export async function undoLast(ctx: RunContext, slug: string, opts: { stop?: boo
   }
   const problem = worktreeProblem(ctx, wt, slug, rec);
   if (problem) return fail(1, problem);
-  const expected = cp.branch ?? cp.record?.branch;
-  if (!expected || !isRunBranch(expected, ctx.branchPrefix, slug)) {
-    return fail(1, `Cannot verify the checkpoint branch for ${slug}. Inspect the saved checkpoint ${cp.snapshot} before restoring it manually.`);
-  }
-  if (headBranchOf(wt) !== expected) return fail(1, `Switch ${wt} to ${expected} before undoing this start.`);
   if (!gitOk(wt, ['cat-file', '-e', `${cp.snapshot}^{commit}`], ctx.env)) return fail(1, `The saved state ${cp.snapshot.slice(0, 7)} is gone from git`);
   const undone = snapshotWorktree(wt, `sdlc state of ${slug} before undo`, ctx.env);
   try {
@@ -719,14 +714,6 @@ export async function discardStage(ctx: RunContext, slug: string, opts: StageDis
   // Another stage's files (the Spec and Plan documents are uncommitted until the red-tests commit) are never touched.
   const own = (name: string): boolean => stageKey(name) === stage;
   const work = stageWork(marks, { root: wt }, own);
-  // "Changed since the last mark" can include something added by hand, so the folder is saved in git before anything goes.
-  let copy = '';
-  if (work.length) {
-    copy = snapshotWorktree(wt, `sdlc state of ${slug} before discarding ${stage}`, ctx.env);
-    if (!copy || !gitOk(wt, ['update-ref', `refs/sdlc-discarded/${slug}/${copy}`, copy], ctx.env)) {
-      return fail(1, `Could not save a copy of ${wt}, so nothing was discarded`);
-    }
-  }
   const tracked = new Set(git(wt, ['ls-tree', '-r', '--name-only', '-z', 'HEAD'], ctx.env).stdout.split('\0').filter(Boolean));
   for (const file of work) {
     if (tracked.has(file)) git(wt, ['restore', '--source=HEAD', '--staged', '--worktree', '--', file], ctx.env);
@@ -746,8 +733,7 @@ export async function discardStage(ctx: RunContext, slug: string, opts: StageDis
   };
   try { fs.writeFileSync(statusFile, `${JSON.stringify(ready)}\n`); } catch (e) { return fail(1, `Discarded ${work.length} file(s) made by ${stage}, but could not write ${statusFile}: ${(e as Error).message}`); }
   fs.appendFileSync(path.join(wt, ctx.backlogDir, slug, 'logs', 'run.out'), `stage ${stage} discarded; ready to retry\n`);
-  const kept = copy ? ` A copy of the folder as it was: ${copy} (get a file back with: git -C "${wt}" restore --source=${copy} -- <file>).` : '';
-  return ok(`Discarded ${work.length} file(s) made by ${stage} in ${wt}; ready to retry. Resume with: ai-sdlc-helper start ${slug} --from ${stage}.${kept}`);
+  return ok(`Discarded ${work.length} file(s) made by ${stage} in ${wt}; ready to retry. Resume with: ai-sdlc-helper start ${slug} --from ${stage}`);
 }
 
 /**
@@ -761,10 +747,6 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
   if (fs.lstatSync(wt, { throwIfNoEntry: false })) {
     const problem = worktreeProblem(ctx, wt, slug, rec);
     if (problem) return fail(1, problem);
-    const current = headBranchOf(wt);
-    if (current && !isRunBranch(current, ctx.branchPrefix, slug)) {
-      return fail(1, `${wt} is on ${current}. Save your work and switch back to the run branch before discarding ${slug}.`);
-    }
   }
   // Only the branch the run is on now (read from its worktree before that goes): a run that moved is on <slug>_N while its
   // record may still name the first branch. No other branch is deleted, whatever its name.

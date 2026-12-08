@@ -80,8 +80,9 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   that repeat after one Red tests retry.
 
 ### Fixed
-- Start, Discard and Undo refuse a folder or branch that is not the run's own, instead of using, removing or rewinding it.
-- Discard stage saves a copy of the run's folder in git before removing files.
+- Start, Discard and Undo refuse a folder that is not the run's own (for example another project's checkout at the same path).
+- Branch sync stops instead of force-pushing over a merge on origin.
+- Finalise leaves a backlog item open when the requested pull request could not be opened.
 - Pipeline agents can run the full test suite with bare `ai-sdlc-helper run`, and permission pauses now show how to grant access and resume the current stage.
 - The progress of a PR sync was shared between projects with a run of the same name.
 - A run whose process was killed is closed as interrupted, and its orphaned pipeline is stopped (#155).

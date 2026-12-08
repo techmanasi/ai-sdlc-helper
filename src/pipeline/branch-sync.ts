@@ -472,6 +472,11 @@ export async function syncBranch(ctx: Ctx, opts: { caller: string; resume: From 
   }
 
   // Diverged. K: the same patches (a rebase on one side only): a backup and a lease push.
+  // git cherry omits merges, including changes made while resolving their conflicts.
+  const merge = git.run('rev-list', '--merges', '-1', `${before}..${remote}`).trim();
+  if (merge) {
+    stop(ctx, `ERROR: origin/${branch} contains merge ${short(merge)}. Reconcile the branches manually to preserve its resolution, then resume: ${resumeCommand(ctx.slug, resume)}`, 1, resume);
+  }
   const cherry = git.lines('cherry', before, remote).map(l => l.trim()).filter(Boolean);
   const finding = (reason: string, text: string): PushFinding => ({ kind: reason === 'same-commits' ? 'same-commits' : 'diverged', reason, text, local: before, remote, base: baseRef });
   if (cherry.length && cherry.every(l => l.startsWith('-'))) {

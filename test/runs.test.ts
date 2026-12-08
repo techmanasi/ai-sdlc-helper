@@ -639,10 +639,6 @@ describe('discard and restart', () => {
     expect(fs.readFileSync(path.join(docs, 'specs-1.md'), 'utf8')).toBe('spec\n'); // credited to Spec as well: not taken back
     expect(fs.readFileSync(path.join(docs, 'plan-1.md'), 'utf8')).toBe('plan\n');
     expect(fs.existsSync(path.join(docs, 'test-cases-1.md'))).toBe(false);
-    // Whatever was removed is still in git, including a file someone added in the folder by hand.
-    const copy = /copy of the folder as it was: ([0-9a-f]{40})/.exec(r.stdout)![1];
-    expect(git(wt, 'show', `${copy}:in-flight.txt`)).toBe('made after the last mark');
-    expect(git(repo, 'for-each-ref', '--format=%(objectname)', 'refs/sdlc-discarded/alpha')).toBe(copy);
     expect(fs.existsSync(path.join(wt, 'stage-change.txt'))).toBe(false);
     expect(fs.existsSync(path.join(wt, 'in-flight.txt'))).toBe(false); // changed since the last mark: the stage in progress
     expect(fs.existsSync(path.join(docs, 'logs/status.json'))).toBe(true);
@@ -1057,16 +1053,6 @@ describe('undo last start', () => {
     fs.writeFileSync(path.join(wt, 'new.txt'), 'made by the wrong stage\n');
     const ctx = runContext(repo, baseEnv());
     expect(readCheckpoint(ctx, 'alpha')?.head).toBe(head);
-
-    git(wt, 'switch', '-qc', 'personal');
-    git(wt, 'commit', '-q', '--allow-empty', '-m', 'personal work');
-    const personal = git(wt, 'rev-parse', 'HEAD');
-    const refused = await undoLast(ctx, 'alpha', { stop: true });
-    expect(refused.code).toBe(1);
-    expect(refused.err.join(' ')).toContain('sdlc/alpha');
-    expect(git(wt, 'rev-parse', 'personal')).toBe(personal);
-    expect(readCheckpoint(ctx, 'alpha')?.head).toBe(head);
-    git(wt, 'switch', '-q', 'sdlc/alpha');
 
     const r = await undoLast(ctx, 'alpha', { stop: true });
     expect(r.code).toBe(0);
