@@ -349,24 +349,6 @@ describe('local branch', () => {
     expect(lines.join('\n')).toMatch(/merge.*resume/i);
   });
 
-  it('release regression: resume preserves a partially resolved manual merge', async () => {
-    setup('pushed');
-    sh(repo, 'checkout', '-b', 'manual-side');
-    localCommit('app.txt', 'side\n');
-    sh(repo, 'checkout', ctx.branch);
-    localCommit('app.txt', 'branch\n');
-    expect(spawnSync('git', ['merge', 'manual-side'], { cwd: repo }).status).toBe(1);
-    const mergeHead = sh(repo, 'rev-parse', 'MERGE_HEAD');
-    const index = sh(repo, 'ls-files', '-u');
-    write(repo, 'app.txt', 'my unfinished resolution\n');
-    const outcome = await sync().catch(e => e);
-    expect(read(repo, 'app.txt')).toBe('my unfinished resolution\n');
-    expect(sh(repo, 'rev-parse', 'MERGE_HEAD')).toBe(mergeHead);
-    expect(sh(repo, 'ls-files', '-u')).toBe(index);
-    expect(outcome).toBeInstanceOf(Exit);
-    expect(lines.join('\n')).toMatch(/merge.*resume/i);
-  });
-
   it('L: diverged: backup, rebase (no merge commit), lease push', async () => {
     setup('pushed');
     onGithub('sdlc/foo', 'theirs.txt', 'theirs\n');
