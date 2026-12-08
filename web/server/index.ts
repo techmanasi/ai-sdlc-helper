@@ -204,7 +204,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   };
 
   /** A request that chooses an agent, model or effort, or runs Codex without opt-in, is refused here with the run's own words. */
-  const refuseBadChoice = async (p: { path: string }, asked: unknown, from?: string, slug?: string, resumes?: boolean): Promise<void> => {
+  const refuseBadChoice = async (p: Project, asked: unknown, from?: string, slug?: string, resumes?: boolean): Promise<void> => {
     const extra = envOf(asked);
     const ctx = contextFor(p, extra);
     let savedChoices: Record<string, string> = {};
