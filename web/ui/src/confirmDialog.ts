@@ -26,7 +26,7 @@ export function confirmController<R extends ConfirmRequest>(onChange: (s: Confir
     open: (request: R) => { if (!s.busy) set({ request, busy: false, error: '' }); },
     cancel,
     backdrop: (onBackdrop: boolean) => { if (onBackdrop) cancel(); },
-    key: <T>(e: Pick<KeyInput, 'key'> & Partial<KeyInput>, items: readonly T[], focused: T | null | undefined) => { const result = dialogKey({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...e }, items, focused); if (result.kind === 'close') cancel(); return result; },
+    key: <T>(e: Pick<KeyInput, 'key'> & Partial<KeyInput>, items: readonly T[], focused: T | null | undefined) => { const result = dialogKey({ key: e.key, shiftKey: e.shiftKey ?? false, ctrlKey: e.ctrlKey ?? false, altKey: e.altKey ?? false, metaKey: e.metaKey ?? false }, items, focused); if (result.kind === 'close') cancel(); return result; },
     confirm: async (work: (request: R) => unknown) => {
       if (!s.request || s.busy) return;
       const request = s.request; set({ request, busy: true, error: '' });
