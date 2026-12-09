@@ -1,7 +1,7 @@
 {
   "version": 1,
   "slug": "ui-confirm-dialogs",
-  "generatedAt": "2026-12-10T01:55:40",
+  "generatedAt": "2026-12-10T02:02:05",
   "priced": true,
   "runs": [
     {
@@ -246,25 +246,25 @@
       "from": "review",
       "ended": null,
       "state": null,
-      "wallSec": 306,
+      "wallSec": 691,
       "stages": [
         {
           "stage": "Review",
-          "passes": 1,
-          "wallSec": 69,
+          "passes": 2,
+          "wallSec": 144,
           "models": [
             "opus"
           ],
           "usage": {
-            "rounds": 1,
-            "durationSec": 60.3,
-            "turns": 15,
-            "tokens": 6020,
-            "input": 18,
-            "output": 6002,
-            "cacheRead": 431288,
-            "cacheWrite": 47734,
-            "costUsd": 0.5882415999999999,
+            "rounds": 2,
+            "durationSec": 126.6,
+            "turns": 31,
+            "tokens": 12476,
+            "input": 40,
+            "output": 12436,
+            "cacheRead": 1026891,
+            "cacheWrite": 104128,
+            "costUsd": 1.2872822,
             "estimatedUsd": 0,
             "unpriced": 0
           }
@@ -291,7 +291,7 @@
         {
           "stage": "Implement",
           "passes": 1,
-          "wallSec": 71,
+          "wallSec": 381,
           "models": [],
           "usage": {
             "rounds": 1,
@@ -306,18 +306,37 @@
             "estimatedUsd": 0,
             "unpriced": 1
           }
+        },
+        {
+          "stage": "Finalise",
+          "passes": 1,
+          "wallSec": 0,
+          "models": [],
+          "usage": {
+            "rounds": 0,
+            "durationSec": 0,
+            "turns": 0,
+            "tokens": 0,
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 0
+          }
         }
       ],
       "usage": {
-        "rounds": 3,
-        "durationSec": 253.59999999999997,
-        "turns": 17,
-        "tokens": 906955,
-        "input": 893881,
-        "output": 13074,
-        "cacheRead": 1265848,
-        "cacheWrite": 47734,
-        "costUsd": 0.5882415999999999,
+        "rounds": 4,
+        "durationSec": 319.9,
+        "turns": 33,
+        "tokens": 913411,
+        "input": 893903,
+        "output": 19508,
+        "cacheRead": 1861451,
+        "cacheWrite": 104128,
+        "costUsd": 1.2872822,
         "estimatedUsd": 0,
         "unpriced": 2
       }
@@ -390,7 +409,7 @@
     {
       "stage": "Implement",
       "passes": 2,
-      "wallSec": 559,
+      "wallSec": 869,
       "models": [
         "gpt-6.1-terra"
       ],
@@ -410,38 +429,57 @@
     },
     {
       "stage": "Review",
-      "passes": 3,
-      "wallSec": 251,
+      "passes": 4,
+      "wallSec": 326,
       "models": [
         "opus"
       ],
       "usage": {
-        "rounds": 3,
-        "durationSec": 224.10000000000002,
-        "turns": 47,
-        "tokens": 22084,
-        "input": 64,
-        "output": 22020,
-        "cacheRead": 1675672,
-        "cacheWrite": 184328,
-        "costUsd": 2.2504144,
+        "rounds": 4,
+        "durationSec": 290.4,
+        "turns": 63,
+        "tokens": 28540,
+        "input": 86,
+        "output": 28454,
+        "cacheRead": 2271275,
+        "cacheWrite": 240722,
+        "costUsd": 2.949455,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
+    },
+    {
+      "stage": "Finalise",
+      "passes": 1,
+      "wallSec": 0,
+      "models": [],
+      "usage": {
+        "rounds": 0,
+        "durationSec": 0,
+        "turns": 0,
+        "tokens": 0,
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
         "estimatedUsd": 0,
         "unpriced": 0
       }
     }
   ],
   "usage": {
-    "rounds": 12,
-    "durationSec": 1083.5,
-    "turns": 89,
-    "tokens": 3425293,
-    "input": 3353256,
-    "output": 72037,
-    "cacheRead": 5608955,
-    "cacheWrite": 325741,
-    "costUsd": 3.1366623,
+    "rounds": 13,
+    "durationSec": 1149.8,
+    "turns": 105,
+    "tokens": 3431749,
+    "input": 3353278,
+    "output": 78471,
+    "cacheRead": 6204558,
+    "cacheWrite": 382135,
+    "costUsd": 3.8357029,
     "estimatedUsd": 0,
     "unpriced": 8
   },
-  "wallSec": 1586
+  "wallSec": 1971
 }

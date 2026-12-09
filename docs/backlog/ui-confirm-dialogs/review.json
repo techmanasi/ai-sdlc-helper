@@ -1,16 +1,1 @@
-{
-  "verdict": "changes",
-  "blockers": [
-    {
-      "file": "web/ui/src/Run.tsx",
-      "criterion": "Failure, retry and cancellation after failure behave as described (keep the dialog open, show the error, allow retry or cancel); a successful action keeps its existing outcome and closes the dialog",
-      "reason": "The Run APIs (stop, undo, discardStage, restart, discard) report a refusal by resolving with {ok:false, err:[...]}, not by throwing. Only Run.onConfirmed (Run.tsx:431-445) turns that into a thrown error, so the controller's error-then-retry path for real refusals runs only in component code and no test reaches it. It also reads `o.ok` without a null guard on line 440 (`r.action === 'discard-run' && o.ok !== false`), while line 441 uses `o?.ok`: a discard that resolves with no body throws a TypeError that shows up as a dialog error after the discard actually worked. Move the outcome handling into confirmDialog.ts, for example `confirmOutcome(label, o): { toast?: string; clearChoices: boolean }` that throws `Error('<label>: <err joined>')`, or `'<label>: refused'` when err is empty, on ok:false. Tests must show: {ok:false, err:['busy']} for 'Discard Plan' makes ctl.confirm keep the request open with error 'Discard Plan: busy'; {ok:false} gives '... : refused'; {ok:true, out:['a','b']} closes the dialog and yields toast 'b'; undefined/null closes without throwing; clearChoices is true only for discard-run when ok is not false."
-    },
-    {
-      "file": "web/ui/src/Run.tsx",
-      "criterion": "Restart preserves its existing outcome (the launch guards that applied before the change still apply); no action runs when it must not",
-      "reason": "The Restart guards (refuse while auto-accept is saving, refuse when the launch limit is reached, with the existing messages) were moved into Run.onConfirmed as component-only code (Run.tsx:432-435) and are untested. Move them into confirmDialog.ts, for example `confirmGuard(r, { autoPending: boolean, canLaunch: boolean, limitError: string }): string | null`, and call it from onConfirmed. Tests must show: restart with autoPending true gives 'Saving auto-accept; try again in a moment' and, run through ctl.confirm, api.restart is never called and the dialog stays open with that error; restart with canLaunch false gives limitError the same way; stop/undo/discard-stage/discard-run are not guarded."
-    }
-  ],
-  "missingTests": []
-}
+{"verdict": "pass", "blockers": [], "missingTests": []}
