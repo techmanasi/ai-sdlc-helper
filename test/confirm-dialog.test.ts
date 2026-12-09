@@ -22,6 +22,15 @@ function setup() {
   return { api, applyDraft, ctx, ctl, work: (r: ConfirmRequest) => confirmedCall(r, api, ctx) };
 }
 
+class FakeKey {
+  constructor(private value: string, private shift = false) {}
+  get key() { return this.value; }
+  get shiftKey() { return this.shift; }
+  get ctrlKey() { return false; }
+  get altKey() { return false; }
+  get metaKey() { return false; }
+}
+
 describe('confirmation actions', () => {
   it.each(cases.map((c, i) => ({ ...c, caseId: `C${52 + i}`, label: ['Stop', 'Undo', 'Discard Plan', 'Restart', 'Discard', 'Discard', 'Replace'][i] })))('$caseId identifies $id for action feedback', ({ request, label }) => {
     expect(actionLabel(request)).toBe(label);
@@ -131,6 +140,31 @@ describe('Run confirmation guards', () => {
 });
 
 describe('confirmation controller and helpers', () => {
+  it('C82 cancels on Escape with prototype-backed keyboard fields', async () => {
+    const { ctl, api, applyDraft, work } = setup();
+    ctl.open(cases[0].request);
+    expect(ctl.key(new FakeKey('Escape'), [], null)).toEqual({ kind: 'close' });
+    expect(ctl.state().request).toBeNull();
+    await ctl.confirm(work);
+    for (const fn of Object.values({ ...api, applyDraft })) expect(fn).not.toHaveBeenCalled();
+  });
+  it('C83 wraps Tab with prototype-backed keyboard fields', () => {
+    const { ctl } = setup(); ctl.open(cases[0].request);
+    expect(ctl.key(new FakeKey('Tab'), ['safe', 'confirm'], 'confirm')).toEqual({ kind: 'focus', target: 'safe' });
+  });
+  it('C84 wraps Shift-Tab with prototype-backed keyboard fields', () => {
+    const { ctl } = setup(); ctl.open(cases[0].request);
+    expect(ctl.key(new FakeKey('Tab', true), ['safe', 'confirm'], 'safe')).toEqual({ kind: 'focus', target: 'confirm' });
+  });
+  it('C85 prevents prototype-backed Escape from dismissing busy work', async () => {
+    const { ctl } = setup(); const request = cases[0].request;
+    ctl.open(request);
+    let finish!: () => void;
+    const pending = ctl.confirm(() => new Promise<void>(resolve => { finish = resolve; }));
+    ctl.key(new FakeKey('Escape'), [], null);
+    expect(ctl.state()).toEqual({ request, busy: true, error: '' });
+    finish(); await pending;
+  });
   it('C59 ignores confirmation and cancellation while closed', async () => {
     const { ctl } = setup(); const work = vi.fn();
     expect(ctl.cancel()).toBe(false);

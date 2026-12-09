@@ -31,6 +31,10 @@ The automated cases exercise the planned DOM-free controller and the UI automati
 | C75–C76 | Restart is blocked while auto-accept saves or the launch limit is reached; the error stays in the dialog and the API is not called. |
 | C77–C80 | Stop, Undo, stage Discard and run Discard bypass the restart guards. |
 | C81 | Restart is allowed when both guards pass. |
+| C82 | Escape from a prototype-backed keyboard event closes without an API call. |
+| C83 | Tab from a prototype-backed keyboard event wraps from confirm to safe. |
+| C84 | Shift-Tab from a prototype-backed keyboard event wraps from safe to confirm. |
+| C85 | Escape from a prototype-backed keyboard event cannot dismiss a busy dialog. |
 
 The new red cases require DOM-free exports `confirmOutcome(request, label, outcome)` and `confirmGuard(request, context)` in `confirmDialog.ts`, and the Run component must use them. `confirmOutcome` returns `{ toast?: string, clearChoices: boolean }` or throws for a refusal. Component wiring remains a review item because the helper tests alone do not establish that Run calls them.
 
