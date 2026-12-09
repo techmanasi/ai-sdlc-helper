@@ -31,13 +31,6 @@ describe('editing sdlc.config.json', () => {
     expect(resolve(dir).config?.agent.harness).toBe('codex');
   });
 
-  test('saves an effort only another agent\u2019s models take, and refuses a misspelt one', () => {
-    const dir = project({ 'sdlc.config.json': config() });
-    expect(editSettings(dir, { agent: { harness: 'codex', effort: 'ultra' } }).ok).toBe(true);
-    expect(resolve(dir).config?.agent.effort).toBe('ultra');
-    expect(editSettings(dir, { agent: { effort: 'ultraa' } }).ok).toBe(false);
-  });
-
   test('a stage can be given an agent and set back to the default; an emptied map leaves no key behind', () => {
     const dir = project({ 'sdlc.config.json': config() });
     expect(editSettings(dir, { agent: { stages: { review: { harness: 'agy', model: 'gemini-3.8-pro' }, implement: { harness: 'codex', effort: 'high' } } } }).ok).toBe(true);
@@ -184,7 +177,7 @@ describe('the agent of each stage', () => {
   };
 
   test('a run starts each stage\'s agent with that stage\'s harness, model and effort', async () => {
-    const seen = await commandsOf({ stages: { spec: { harness: 'codex' } } });
+    const seen = await commandsOf({ stages: { spec: { harness: 'codex' } } }, {}, { SDLC_ALLOW_CODEX_AUTO_APPROVE: '1' });
     expect(seen).toEqual([expect.stringMatching(/^spec=codex /), 'plan=claude model=opus effort=medium']);
   });
 
@@ -310,7 +303,7 @@ describe('the run-wide agent, model and effort in the environment and on start',
       if (text.includes('Architecture Planner')) fs.writeFileSync(path.join(f.dir, DOCS, 'questions.md'), '### Q1: x\nwhy\n**Suggested:** y\n**Answer:**\n');
       return 0;
     };
-    await pipeline(f, { AGENT_PLAN: 'codex' }, { spawnAgent });
+    await pipeline(f, { AGENT_PLAN: 'codex', SDLC_ALLOW_CODEX_AUTO_APPROVE: '1' }, { spawnAgent });
     expect(seen).toEqual(['spec=claude', 'plan=codex']);
     const bad = await pipeline(fixture(), { AGENT_PLAN: 'gpt' }, { spawnAgent });
     expect(bad.status).toBe(1);

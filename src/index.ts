@@ -77,7 +77,7 @@ export {
   finalise, type FinaliseOptions, type FinaliseResult,
   getPrFromBrief, recordPrInBrief, createOrGetPr, getPrStatus, getPrStatusCached, getPrStatusAsync, syncPrStatus, prPollOptions, PR_POLL_MS, keepPrStatusIn, forgetPrStatuses, PR_STATUS_FILE, fetchPrComments, type PrStatus, type PrRead, type CiState, type PrComment,
 } from './pipeline/finalise.js';
-export { choosesAgent, saveProblems, startProblems } from './config/agent-check.js';
+export { autoApproveProblems, choosesAgent, saveProblems, startProblems } from './config/agent-check.js';
 export { STAGE_DEFAULTS, resolveProvider, stageModel, providerEnv, type Provider } from './pipeline/models.js';
 export { agentSources, mergeAgent, personalAgentOf, type AgentSources, type Source } from './config/personal.js';
 export { overrideErrors, editOverrides, editSettings, hashOf, applyPatch, setRunBehaviour, type EditResult, type SettingsPatch } from './config/edit.js';

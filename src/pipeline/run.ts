@@ -26,7 +26,7 @@ import { formatRecoveryCli, stageRecoveryHint } from './hints.js';
 import { keepError } from './errors.js';
 import { applyForcedAgent, applyStageAgentEnv } from './overrides.js';
 export { applyStageAgentEnv };
-import { keepSetupError } from '../config/agent-check.js';
+import { autoApproveRefusal, keepSetupError } from '../config/agent-check.js';
 import { appendRound, priorStarts } from './observe.js';
 import { redCommitTestFiles, resultsAt } from './gates.js';
 import { resumeFixCycle, reviewLoop } from './review-gate.js';
@@ -124,6 +124,8 @@ export async function runPipeline(opts: PipelineOptions): Promise<number> {
   let roundOutcome: RoundOutcome = { cause: 'passed', next: 'stop' };
   try {
     ctx = await setup(opts, from, env, out, err);
+    const refusal = autoApproveRefusal(ctx.config, from, at(ctx, ctx.docs));
+    if (refusal) throw new SetupError(refusal);
     // Resolved model and effort of every stage, for the status file (and a bad value fails here, before any agent).
     const run = ctx;
     await validateStageCatalogs(modelEnvOf(run), from, line => {
