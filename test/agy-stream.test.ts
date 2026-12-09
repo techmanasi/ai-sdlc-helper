@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { AgyHarness, streamResult } from '../src/pipeline/harness/agy.js';
@@ -65,5 +66,13 @@ describe('agy stream-json output', () => {
     const args = (): string[] => new AgyHarness().compileStageArgs({ prompt: 'p', stage: 'implement', mode: 'acceptEdits', allowedCommands: [], cwd: '.' } as never).args;
     process.env.SDLC_AGY_OUTPUT = 'json';
     expect(args().slice(args().indexOf('--output-format'))[1]).toBe('json');
+  });
+});
+
+describe('agy stage rules', () => {
+  test('lets the agent read its own installed skills', () => {
+    const args = new AgyHarness().compileStageArgs({ prompt: 'p', stage: 'spec', mode: 'acceptEdits', allowedCommands: [], cwd: '.' } as never).args;
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1]!);
+    expect(settings.permissions.allow).toContain(`read_file(${path.join(os.homedir(), '.gemini', 'skills')})`);
   });
 });

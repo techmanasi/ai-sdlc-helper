@@ -20,6 +20,9 @@ import { EFFORT_LEVELS } from '../src/config/settings.js';
 import { CodexModelCatalogAdapter } from '../src/pipeline/harness/codex.js';
 import { pathWith } from './helpers.js';
 
+/** The rule agy always gets, so it can read its own installed skills. */
+const agySkills = (): string => `read_file(${path.join(os.homedir(), '.gemini', 'skills')})`;
+
 describe('Pluggable Agent Harness Subsystem', () => {
   async function checkListedEfforts(harness: AgyHarness | CodexHarness | OpencodeHarness | ClaudeHarness, env = {}) {
     const previous = defaultRegistry.get(harness.id)!;
@@ -145,7 +148,7 @@ esac
       expect(inv.args).toContain('--mode');
       expect(inv.args).toContain('accept-edits');
       expect(inv.args).toContain('--settings');
-      expect(inv.args).toContain(JSON.stringify({ permissions: { allow: ['command(npm test)', 'command(ai-sdlc-helper run)'] } }));
+      expect(inv.args).toContain(JSON.stringify({ permissions: { allow: ['command(npm test)', 'command(ai-sdlc-helper run)', agySkills()] } }));
     });
 
     it('compiles stage arguments with --dangerously-skip-permissions for bypass mode', () => {
@@ -370,13 +373,13 @@ esac
         .toEqual([{ action: 'my_idx_*', resource: '*', effect: 'allow' }]);
       const agy = new AgyHarness().compileStageArgs({ ...base, allowedCommands: ['mcp__graft', 'Bash(graft:*)'] });
       expect(JSON.parse(agy.args[agy.args.indexOf('--settings') + 1]).permissions.allow)
-        .toEqual(['mcp(graft/*)', 'command(graft:*)']);
+        .toEqual(['mcp(graft/*)', 'command(graft:*)', agySkills()]);
       expect(new ClaudeHarness().compileStageArgs({ ...base, allowedCommands: ['mcp__graft'] }).args).toContain('mcp__graft');
       // graphify: shell commands only, no MCP server to allow.
       const graphify = h.compileStageArgs({ ...base, allowedCommands: ['Bash(graphify:*)'] });
       expect(graphify.env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
       const agyGraphify = new AgyHarness().compileStageArgs({ ...base, allowedCommands: ['Bash(graphify:*)'] });
-      expect(JSON.parse(agyGraphify.args[agyGraphify.args.indexOf('--settings') + 1]).permissions.allow).toEqual(['command(graphify:*)']);
+      expect(JSON.parse(agyGraphify.args[agyGraphify.args.indexOf('--settings') + 1]).permissions.allow).toEqual(['command(graphify:*)', agySkills()]);
     });
 
     it('omits unsupported variants and omits --model for the account default', async () => {
@@ -432,6 +435,8 @@ esac
     it('keeps claude, agy and codex models and stage invocations unchanged', async () => {
       const previous = process.env.SDLC_AGY_OUTPUT;
       const previousAgy = process.env.AGY;
+      const previousHome = process.env.HOME;
+      process.env.HOME = '/home/golden';
       process.env.SDLC_AGY_OUTPUT = 'json';
       process.env.AGY = '/definitely-not-an-agy-binary';
       try {
@@ -458,6 +463,8 @@ esac
         }
         expect(golden).toMatchSnapshot();
       } finally {
+        if (previousHome === undefined) delete process.env.HOME;
+        else process.env.HOME = previousHome;
         if (previous === undefined) delete process.env.SDLC_AGY_OUTPUT;
         else process.env.SDLC_AGY_OUTPUT = previous;
         if (previousAgy === undefined) delete process.env.AGY;

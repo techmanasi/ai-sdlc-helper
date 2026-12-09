@@ -21,6 +21,11 @@ from reading the code; what Codex actually permits has not been tested.
 2. Opt in: a Codex stage runs only after a setting accepts the broader rights. Existing setups stop until it is set.
 3. Narrow: run Codex in the sandbox without automatic approval. Its behaviour under `codex exec` is unverified.
 
+## Decision, 2026-12-10
+
+The user: Codex auto-approval is always allowed, in all stages, so that runs need no one. The opt-in of #304 is removed;
+the README states the difference between the agents (option 1).
+
 ## Expected behaviour
 
 An option is chosen and built. Try option 3 in a scratch project before ruling it out.

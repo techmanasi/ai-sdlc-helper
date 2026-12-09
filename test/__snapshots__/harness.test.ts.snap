@@ -14,7 +14,7 @@ exports[`Pluggable Agent Harness Subsystem > existing harness golden regression 
         "--mode",
         "accept-edits",
         "--settings",
-        "{"permissions":{"allow":["command(*)"]}}",
+        "{"permissions":{"allow":["command(*)","read_file(/home/golden/.gemini/skills)"]}}",
         "--output-format",
         "json",
       ],
