@@ -879,7 +879,7 @@ export function Run({ slug }: { slug: string }) {
         {v.ci && (
           <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
             <span class="tag mono">CI</span>
-            {v.ci.pr && <a href={v.ci.pr} target="_blank" rel="noreferrer" class="tag mono" style={{ textDecoration: 'underline' }}>PR ↗</a>}
+            {v.ci.pr && !v.pr && <a href={v.ci.pr} target="_blank" rel="noreferrer" class="tag mono" style={{ textDecoration: 'underline' }}>PR ↗</a>}
             {v.ci.pr && <span class="tag mono">{v.ci.prDraft ? 'draft' : 'ready'}</span>}
             <span class={`tag mono ${v.ci.state.startsWith('green') ? 's-done' : v.ci.state.startsWith('red') ? 's-failed' : v.ci.state.startsWith('running') || v.ci.state === 'waiting' ? 's-running' : 's-paused'}`}>
               {v.ci.state}{v.ci.reason ? ` (${v.ci.reason})` : ''}
@@ -1429,12 +1429,12 @@ export function Run({ slug }: { slug: string }) {
                     )}
                     {v.prState === 'OPEN' && v.prDraft === true && (
                       <div class="banner">
-                        This pull request is a <strong>Draft PR</strong>: it is not ready for review yet. Use <strong>Mark as Ready for review</strong> above when it is.
+                        <span>This pull request is a <strong>Draft PR</strong>: it is not ready for review yet. Use <strong>Mark as Ready for review</strong> above when it is.</span>
                       </div>
                     )}
                     {v.prState === 'OPEN' && v.prDraft !== true && (
                       <div class="banner">
-                        Pull Request is open. Task will automatically move to <strong>Completed</strong> once this PR is merged on GitHub.
+                        <span>Pull Request is open. Task will automatically move to <strong>Completed</strong> once this PR is merged on GitHub.</span>
                       </div>
                     )}
                     {v.prState === 'MERGED' && (
