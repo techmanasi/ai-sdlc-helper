@@ -1,7 +1,7 @@
 {
   "version": 1,
   "slug": "ui-confirm-dialogs",
-  "generatedAt": "2026-12-10T01:44:15",
+  "generatedAt": "2026-12-10T01:46:37",
   "priced": true,
   "runs": [
     {
@@ -116,9 +116,9 @@
       "n": 3,
       "started": "2026-12-10T01:26:03",
       "from": "spec",
-      "ended": null,
-      "state": null,
-      "wallSec": 1092,
+      "ended": "2026-12-10T01:46:37",
+      "state": "failed",
+      "wallSec": 1234,
       "stages": [
         {
           "stage": "Spec",
@@ -164,23 +164,23 @@
         },
         {
           "stage": "Red tests",
-          "passes": 2,
-          "wallSec": 273,
+          "passes": 3,
+          "wallSec": 328,
           "models": [
             "gpt-6.1-terra"
           ],
           "usage": {
-            "rounds": 2,
-            "durationSec": 226.89999999999998,
-            "turns": 2,
-            "tokens": 1094203,
-            "input": 1086042,
-            "output": 8161,
-            "cacheRead": 1030272,
+            "rounds": 3,
+            "durationSec": 267.2,
+            "turns": 3,
+            "tokens": 1358897,
+            "input": 1349464,
+            "output": 9433,
+            "cacheRead": 1267584,
             "cacheWrite": 0,
             "costUsd": null,
             "estimatedUsd": 0,
-            "unpriced": 2
+            "unpriced": 3
           }
         },
         {
@@ -206,38 +206,38 @@
         },
         {
           "stage": "Review",
-          "passes": 1,
-          "wallSec": 95,
+          "passes": 2,
+          "wallSec": 182,
           "models": [
             "opus"
           ],
           "usage": {
-            "rounds": 1,
-            "durationSec": 86.2,
-            "turns": 17,
-            "tokens": 8500,
-            "input": 24,
-            "output": 8476,
-            "cacheRead": 631212,
-            "cacheWrite": 75445,
-            "costUsd": 0.8994184000000001,
+            "rounds": 2,
+            "durationSec": 163.8,
+            "turns": 32,
+            "tokens": 16064,
+            "input": 46,
+            "output": 16018,
+            "cacheRead": 1244384,
+            "cacheWrite": 136594,
+            "costUsd": 1.6621728,
             "estimatedUsd": 0,
             "unpriced": 0
           }
         }
       ],
       "usage": {
-        "rounds": 6,
-        "durationSec": 679.9000000000001,
-        "turns": 55,
-        "tokens": 2097095,
-        "input": 2047961,
-        "output": 49134,
-        "cacheRead": 3358991,
-        "cacheWrite": 216858,
-        "costUsd": 1.7856663,
+        "rounds": 8,
+        "durationSec": 797.8,
+        "turns": 71,
+        "tokens": 2369353,
+        "input": 2311405,
+        "output": 57948,
+        "cacheRead": 4209475,
+        "cacheWrite": 278007,
+        "costUsd": 2.5484207,
         "estimatedUsd": 0,
-        "unpriced": 4
+        "unpriced": 5
       }
     }
   ],
@@ -286,23 +286,23 @@
     },
     {
       "stage": "Red tests",
-      "passes": 2,
-      "wallSec": 273,
+      "passes": 3,
+      "wallSec": 328,
       "models": [
         "gpt-6.1-terra"
       ],
       "usage": {
-        "rounds": 2,
-        "durationSec": 226.89999999999998,
-        "turns": 2,
-        "tokens": 1094203,
-        "input": 1086042,
-        "output": 8161,
-        "cacheRead": 1030272,
+        "rounds": 3,
+        "durationSec": 267.2,
+        "turns": 3,
+        "tokens": 1358897,
+        "input": 1349464,
+        "output": 9433,
+        "cacheRead": 1267584,
         "cacheWrite": 0,
         "costUsd": null,
         "estimatedUsd": 0,
-        "unpriced": 2
+        "unpriced": 3
       }
     },
     {
@@ -328,38 +328,38 @@
     },
     {
       "stage": "Review",
-      "passes": 1,
-      "wallSec": 95,
+      "passes": 2,
+      "wallSec": 182,
       "models": [
         "opus"
       ],
       "usage": {
-        "rounds": 1,
-        "durationSec": 86.2,
-        "turns": 17,
-        "tokens": 8500,
-        "input": 24,
-        "output": 8476,
-        "cacheRead": 631212,
-        "cacheWrite": 75445,
-        "costUsd": 0.8994184000000001,
+        "rounds": 2,
+        "durationSec": 163.8,
+        "turns": 32,
+        "tokens": 16064,
+        "input": 46,
+        "output": 16018,
+        "cacheRead": 1244384,
+        "cacheWrite": 136594,
+        "costUsd": 1.6621728,
         "estimatedUsd": 0,
         "unpriced": 0
       }
     }
   ],
   "usage": {
-    "rounds": 7,
-    "durationSec": 712,
-    "turns": 56,
-    "tokens": 2246080,
-    "input": 2195931,
-    "output": 50149,
-    "cacheRead": 3492623,
-    "cacheWrite": 216858,
-    "costUsd": 1.7856663,
+    "rounds": 9,
+    "durationSec": 829.8999999999999,
+    "turns": 72,
+    "tokens": 2518338,
+    "input": 2459375,
+    "output": 58963,
+    "cacheRead": 4343107,
+    "cacheWrite": 278007,
+    "costUsd": 2.5484207,
     "estimatedUsd": 0,
-    "unpriced": 5
+    "unpriced": 6
   },
-  "wallSec": 1138
+  "wallSec": 1280
 }
