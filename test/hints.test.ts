@@ -148,7 +148,9 @@ describe('stageRecoveryHint diagnostics engine', () => {
 
     expect(recovery.stage).toBe(stage);
     expect(recovery.diagnosis).toContain('1 tool authorization(s)');
-    expect(recovery.autoAction?.command).toBe('ai-sdlc-helper permit add-user-auth allow all');
+    // The permit command only saves the decision: the hint says the stage is resumed after it, with the command.
+    expect(recovery.autoAction).toEqual({ label: 'Allow requested permissions', command: 'ai-sdlc-helper permit add-user-auth allow all' });
+    expect(recovery.manualAction?.instruction).toContain(`then resume: ai-sdlc-helper pipeline add-user-auth --from ${from}`);
     expect(recovery.escapeHatch?.command).toBe(`ai-sdlc-helper pipeline add-user-auth --from ${from}`);
     expect(recovery.manualAction?.file).toBe('permissions.json');
   });

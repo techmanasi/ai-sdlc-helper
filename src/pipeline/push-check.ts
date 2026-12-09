@@ -122,8 +122,11 @@ export function diagnosePush(ctx: Ctx, opts: { fresh: boolean; retried?: boolean
   }
 
   const diverged = (): PushFinding => {
+    // git cherry omits merges, including changes made while resolving their conflicts: a merge on origin is not
+    // "the same commits", and a lease push would replace it and lose its resolution.
+    const merge = (git.tryRun('rev-list', '--merges', '-1', `${local}..${remote}`) || '').trim();
     const cherry = (git.tryRun('cherry', local, remote as string) || '').split('\n').map(l => l.trim()).filter(Boolean);
-    if (cherry.length && cherry.every(l => l.startsWith('-'))) {
+    if (!merge && cherry.length && cherry.every(l => l.startsWith('-'))) {
       return found('same-commits', 'same-commits', 'origin holds the same commits from before a rebase', ctxOf);
     }
     return found('diverged', 'diverged', `${branch} and origin's branch have diverged`, ctxOf);

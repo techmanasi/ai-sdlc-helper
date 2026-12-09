@@ -80,6 +80,11 @@ release notes. Keep new work under `## [Unreleased]`, and rename that heading to
   that repeat after one Red tests retry.
 
 ### Fixed
+- Discard stage refuses a stage record that names a path outside the run's folder; a start refused after Discard no
+  longer sends the retry to the discarded branch; Discard moves aside the undo pointer so Undo does not offer the old
+  run; Stop leaves a process alone when a finished run's pid was reused; a merge on origin is never taken for "the same
+  commits" when pushing; the permission hint says to resume afterwards; `add --pr` on an origin that cannot take a pull
+  request still registers the project and skips only that step.
 - The web server no longer fails on a stray browser cookie, a broken project list, a closed event stream or a malformed
   request, and the web app shows readable errors instead of raw JSON or silence.
 - A test file pattern with an unclosed or nested brace no longer hangs the command; `fetch` checks every redirect against

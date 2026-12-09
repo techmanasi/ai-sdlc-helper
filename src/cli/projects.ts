@@ -61,7 +61,12 @@ async function setupBranch(io: Io, env: NodeJS.ProcessEnv, root: string, files: 
   try { pushBranch(root, commit.branch, env); } catch (e) { io.err(`ERROR: ${(e as Error).message}`); return; }
   io.out(`Pushed ${commit.branch} to origin.`);
   prRepo ??= setupPrRepo(root, env);
-  if (!prRepo) { io.out(`Open a pull or merge request for ${commit.branch} on the origin host.`); return; }
+  if (!prRepo) {
+    io.out(opts.pr
+      ? `No pull request: origin cannot take one (a GitHub origin with gh authenticated on its push host is needed). Open it yourself for ${commit.branch} on the origin host.`
+      : `Open a pull or merge request for ${commit.branch} on the origin host.`);
+    return;
+  }
   if (!await ask(opts.pr, `\nOpen a pull request into ${commit.base}? [y/N]: `)) {
     io.out(`No pull request. To open one: gh pr create --base ${commit.base} --head ${commit.branch}`);
     return;
@@ -101,12 +106,6 @@ async function add(io: Io, env: NodeJS.ProcessEnv, start: string, opts: AddOptio
   if (!opts.yes && !io.ask) { io.err('\nERROR: confirm with --yes'); return 2; }
   const confirm = async (question: string) => opts.yes || yes(await io.ask!(question));
   if (!await confirm(`\nRegister ${name} (${root})? [y/N]: `)) { io.out('Nothing was changed.'); return 0; }
-  const needsPr = opts.pr && (offerConfig || offerIndex);
-  const prRepo = needsPr ? setupPrRepo(root, env) : null;
-  if (needsPr && !prRepo) {
-    io.err('ERROR: --pr requires a GitHub origin with gh authenticated on its push host. Use --push to push only, then open a request on the origin host.');
-    return 1;
-  }
   const done: string[] = [];
   if (offerConfig && await confirm(`Write ${CONFIG_FILE} with these settings? [y/N]: `)) {
     fs.writeFileSync(path.join(root, CONFIG_FILE), `${JSON.stringify(detectedSettings(config!), null, 2)}\n`);
@@ -121,7 +120,8 @@ async function add(io: Io, env: NodeJS.ProcessEnv, start: string, opts: AddOptio
   const latest = withProject(readRegistry(env), { name, path: root, overrides: opts.overrides });
   writeRegistry(latest.entries, env);
   io.out(`${latest.updated ? 'Updated' : 'Registered'} ${name} in ${registryFile(env)}${done.length ? `; wrote ${done.join(', ')}` : ''}.`);
-  if (done.length) await setupBranch(io, env, root, done, opts, prRepo);
+  // --pr pushes and commits like --push; when origin cannot take a pull request, only that last step is skipped.
+  if (done.length) await setupBranch(io, env, root, done, opts, null);
   return 0;
 }
 

@@ -289,6 +289,28 @@ describe('diagnosePush', () => {
     sh(repo, 'remote', 'remove', 'origin');
     expect(diagnosePush(ctx, { fresh: true })).toMatchObject({ kind: 'ok', reason: 'no-origin' });
   });
+  it('does not take a merge on origin for the same commits: its resolution edits would be lost by a lease push', () => {
+    const ctx = setup('sdlc/');
+    commitFile(repo, 'a.txt', 'a\n', 'a');
+    commitFile(repo, 'b.txt', 'b\n', 'b');
+    sh(repo, 'push', '-q', 'origin', `sdlc/${slug}`);
+    const other = otherClone();
+    sh(other, 'checkout', '-q', '-B', `sdlc/${slug}`, `origin/sdlc/${slug}`);
+    // The same patches, rewritten (as a rebase here would leave them): git cherry calls them equivalent.
+    sh(other, 'rebase', '--force-rebase', '-q', 'main');
+    // A merge on origin with a resolution edit of its own: git cherry does not show merges at all.
+    fs.writeFileSync(path.join(other, 'resolution.txt'), 'only in the merge\n');
+    sh(other, 'add', 'resolution.txt');
+    const tree = sh(other, 'write-tree');
+    const merge = sh(other, 'commit-tree', tree, '-p', 'HEAD', '-p', 'main', '-m', 'merge main with a resolution');
+    sh(other, 'reset', '-q', '--hard', merge);
+    sh(other, 'push', '-q', '-f', 'origin', `sdlc/${slug}`);
+    sh(repo, 'fetch', '-q', 'origin');
+    const cherry = sh(repo, 'cherry', 'HEAD', `origin/sdlc/${slug}`).split('\n').filter(Boolean);
+    expect(cherry.length).toBeGreaterThan(0);
+    expect(cherry.every(l => l.startsWith('-'))).toBe(true);
+    expect(diagnosePush(ctx, { fresh: false })).toMatchObject({ kind: 'diverged', reason: 'diverged' });
+  });
   it('works in a single-branch clone, and with no branch on origin yet', () => {
     const base = setup('sdlc/');
     const single = path.join(root, 'single');

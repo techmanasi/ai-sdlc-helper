@@ -178,20 +178,22 @@ export function stageRecoveryHint(ctx: RecoveryContext): StageRecovery {
   const pendingPermsCount = (ctx.permissions || []).length;
 
   if (ctx.stage && isPaused && pendingPermsCount > 0 && unansweredCount === 0) {
+    // permit only saves the decision and exits: say that the stage is resumed after it, and with which command.
+    const resume = resumeCommand(ctx.slug, FROM_NAMES[normStage] ? normStage : toFromStage(ctx.stage, ctx.hasTestIssues));
     return {
       stage: ctx.stage,
       diagnosis: `${ctx.stage} agent requested ${pendingPermsCount} tool authorization(s) requiring user permission.`,
       autoAction: {
-        label: 'Allow requested permissions & resume',
+        label: 'Allow requested permissions',
         command: `ai-sdlc-helper permit ${ctx.slug} allow all`,
       },
       manualAction: {
         file: 'permissions.json',
-        instruction: 'Inspect and grant tool permissions in the permissions panel.',
+        instruction: `Inspect and grant tool permissions in the permissions panel, then resume: ${resume}`,
       },
       escapeHatch: {
         label: `Resume ${ctx.stage} stage with current permissions`,
-        command: resumeCommand(ctx.slug, FROM_NAMES[normStage] ? normStage : toFromStage(ctx.stage, ctx.hasTestIssues)),
+        command: resume,
       },
     };
   }
