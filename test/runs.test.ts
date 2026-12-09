@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { readRunOptions, runOptionsFile, saveRunOptions } from '../src/runs/options.js';
 import { main } from '../src/cli/main.js';
@@ -438,6 +438,36 @@ describe('stop and status', () => {
     expect(record('slow-one').message).toMatch(/^supervisor \d+ is gone \(killed or crashed\) during /);
     expect((await cli(['watch', 'slow-one'])).stdout).toContain('run: interrupted');
   });
+
+  test('stop leaves a live process alone when a finished run\'s pid was reused', async () => {
+    const child = spawn('sleep', ['300'], { stdio: 'ignore' });
+    try {
+      fs.mkdirSync(reg(), { recursive: true });
+      fs.writeFileSync(path.join(reg(), 'alpha.json'), JSON.stringify({
+        slug: 'alpha', worktree: '', pid: child.pid, started: '2026-01-01T00:00:00', state: 'exited', exit_code: '0',
+        interrupted: false, finished: '2026-01-01T00:01:00', message: '',
+      }));
+      const r = await cli(['stop', 'alpha']);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe('alpha is not running\n');
+      expect(alive(child.pid)).toBe(true);
+    } finally { child.kill('SIGKILL'); }
+  });
+
+  test('stop does not signal a live process whose start time is not the record\'s', async () => {
+    const child = spawn('sleep', ['300'], { stdio: 'ignore' });
+    try {
+      fs.mkdirSync(reg(), { recursive: true });
+      fs.writeFileSync(path.join(reg(), 'alpha.json'), JSON.stringify({
+        slug: 'alpha', worktree: '', pid: child.pid, started: '2026-01-01T00:00:00', state: 'running', exit_code: '',
+        interrupted: false, finished: '', message: '', supervisor: { pid: child.pid, start: 'Mon Jan  1 00:00:00 2001' },
+      }));
+      const r = await cli(['stop', 'alpha']);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe('alpha is not running\n');
+      expect(alive(child.pid)).toBe(true);
+    } finally { child.kill('SIGKILL'); }
+  });
 });
 
 describe('discard and restart', () => {
@@ -660,6 +690,32 @@ describe('discard and restart', () => {
     expect((await cli(['discard-stage', 'alpha'])).status).toBe(2); // nothing before Spec is left to discard
   });
 
+  test('discard-stage refuses an unrelated directory at the worktree path, as discard does', async () => {
+    const wt = path.join(wts, 'alpha');
+    const logs = path.join(wt, 'Docs/backlog/alpha/logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, 'status.json'), JSON.stringify({ stage: 'Implement' }));
+    fs.writeFileSync(path.join(logs, 'stage-files.json'), JSON.stringify({ marker: null, stages: { Implement: ['notes.txt'] } }));
+    fs.writeFileSync(path.join(wt, 'notes.txt'), 'personal notes');
+    const r = await cli(['discard-stage', 'alpha', '--from', 'implement']);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(wt);
+    expect(fs.readFileSync(path.join(wt, 'notes.txt'), 'utf8')).toBe('personal notes');
+  });
+
+  test('discard-stage never deletes a path stage-files.json puts outside the worktree', async () => {
+    expect((await cli(['start', 'alpha'])).status).toBe(0);
+    await finished('alpha');
+    const wt = path.join(wts, 'alpha');
+    const outside = path.join(wts, 'outside.txt');
+    fs.writeFileSync(outside, 'keep me\n');
+    credit(wt, { Implement: ['../outside.txt'] });
+    stoppedAt(wt, 'Implement');
+    const r = await cli(['discard-stage', 'alpha', '--from', 'implement']);
+    expect(fs.readFileSync(outside, 'utf8')).toBe('keep me\n');
+    expect(r.status).toBe(1);
+  });
+
   // A stopped run's status as the pipeline leaves it: the stage, the stop's state and the stage it said to resume at.
   const stopped = (wt: string, slug: string, stage: string, state: string, resumeFrom: string) => fs.writeFileSync(
     path.join(wt, `Docs/backlog/${slug}/logs/status.json`), JSON.stringify({ slug, state, stage, attempt: '2/2', note: 'waiting', resume_from: resumeFrom }));
@@ -725,6 +781,35 @@ describe('discard and restart', () => {
     expect(git(repo, 'rev-parse', 'sdlc/alpha')).toBe(old);
     // the new branch follows nothing yet, or the pipeline would take it for one deleted from GitHub
     expect(git(repo, 'for-each-ref', '--format=%(upstream)', `refs/heads/${record('alpha').branch}`)).toBe('');
+  });
+
+  test('a refused start after discard does not send the retry to the discarded branch', async () => {
+    expect((await cli(['start', 'alpha'])).status).toBe(0);
+    await finished('alpha');
+    const wt = record('alpha').worktree;
+    fs.writeFileSync(path.join(wt, 'Docs/backlog/alpha/work.md'), 'work\n');
+    git(wt, 'add', 'Docs/backlog/alpha/work.md');
+    git(wt, 'commit', '-q', '-m', 'feat(alpha): work');
+    const tip = git(repo, 'rev-parse', 'sdlc/alpha');
+    const origin = path.join(tmp, 'origin.git');
+    git(tmp, 'init', '-q', '--bare', origin);
+    git(repo, 'remote', 'add', 'origin', origin);
+    git(repo, 'push', '-q', 'origin', 'sdlc/alpha');
+    expect((await cli(['discard', 'alpha', '--yes'])).status).toBe(0);
+
+    // The next start is refused by the parallel cap, which records an exited run with no worktree.
+    expect((await cli(['start', 'slow-one'], { SDLC_MAX_PARALLEL: '1' })).status).toBe(0);
+    await sleeping('slow-one');
+    expect((await cli(['start', 'alpha'], { SDLC_MAX_PARALLEL: '1' })).status).toBe(3);
+    expect(record('alpha')).toMatchObject({ worktree: '', state: 'exited' });
+    expect((await cli(['stop', 'slow-one'])).status).toBe(0);
+
+    // The retry must not take the discarded branch (still on origin) for this attempt's.
+    expect((await cli(['start', 'alpha'])).status).toBe(0);
+    await finished('alpha');
+    expect(record('alpha').branch).not.toBe('sdlc/alpha');
+    expect(fs.existsSync(path.join(record('alpha').worktree, 'Docs/backlog/alpha/work.md'))).toBe(false);
+    expect(git(origin, 'rev-parse', 'sdlc/alpha')).toBe(tip);
   });
 
   test('a branch put back after discard, with the saved command, is continued', async () => {
@@ -1070,6 +1155,25 @@ describe('undo last start', () => {
     expect((await cli(['start', 'alpha'])).status).toBe(0);
     await finished('alpha');
     expect((await undoLast(runContext(repo, baseEnv()), 'alpha')).code).toBe(1);
+  });
+
+  test('discard forgets its checkpoint: a start in a fresh worktree offers no undo of the discarded run', async () => {
+    expect((await cli(['start', 'alpha'])).status).toBe(0);
+    await finished('alpha');
+    // A second start of the same worktree saves a checkpoint.
+    expect((await cli(['start', 'alpha'])).status).toBe(0);
+    await finished('alpha');
+    const ctx = runContext(repo, baseEnv());
+    expect(readCheckpoint(ctx, 'alpha')).not.toBeNull();
+
+    expect((await cli(['discard', 'alpha', '--yes'])).status).toBe(0);
+    // The start after a discard makes a new worktree, which takes no checkpoint: the old one must not come back.
+    expect((await cli(['start', 'alpha'])).status).toBe(0);
+    await finished('alpha');
+    expect(runView(ctx, 'alpha', { changes: false, checkPr: false }).undo).toBeNull();
+    const undone = await undoLast(ctx, 'alpha');
+    expect(undone.code).toBe(1);
+    expect(undone.err.join('\n')).toContain('Nothing to undo');
   });
 });
 
