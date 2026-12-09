@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { main } from '../src/cli/main.js';
 import { commitOnSetupBranch, freeBranch, pushBranch, setupBase } from '../src/registry/setupBranch.js';
+import { readRegistry } from '../src/registry/projects.js';
 import { project, tmp } from './helpers.js';
 
 const sh = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -185,15 +186,16 @@ describe('add: commit, push and pull request', () => {
     expect(r.stdout).toContain('WARNING: no main or master branch');
     expect(sh(dir, 'log', '--oneline').stdout.trim().split('\n')).toHaveLength(1);
   });
-  test('first-run add refuses an implied push when origin cannot take a GitHub PR', async () => {
+  test('first-run add --pr on an origin that cannot take a pull request registers and pushes, skipping only the PR', async () => {
     const { dir, origin } = repo('main', true);
     const { env } = envWithGh(true);
     sshOrigin(dir, origin!, 'gitlab.com', env);
     const r = await cli(['add', dir, '--yes', '--pr'], env);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/GitHub.*--push/);
-    expect(fs.existsSync(path.join(dir, 'sdlc.config.json'))).toBe(false);
-    expect(sh(dir, 'branch', '--list', 'chore/*').stdout).toBe('');
-    expect(sh(origin!, 'branch', '--list').stdout).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('No pull request');
+    expect(fs.existsSync(path.join(dir, 'sdlc.config.json'))).toBe(true);
+    expect(readRegistry(env).map(e => e.path)).toEqual([dir]);
+    expect(sh(dir, 'branch', '--list', 'chore/*').stdout).toContain('chore/sdlc-setup');
+    expect(sh(origin!, 'branch', '--list').stdout).toContain('chore/sdlc-setup');
   });
 });

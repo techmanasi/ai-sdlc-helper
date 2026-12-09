@@ -85,6 +85,26 @@ function worktreeProblem(ctx: RunContext, wt: string, slug: string, rec: Partial
   return `${wt} is not a linked worktree of ${ctx.root}. Check the path and the project's worktree base.`;
 }
 
+/**
+ * Whether <file>, named relative to <wt>, stays inside it once symlinks are resolved: a stage record can name
+ * anything, and a discard removes what it names.
+ */
+function insideWorktree(wt: string, file: string): boolean {
+  const root = path.resolve(wt);
+  const target = path.resolve(root, file);
+  const rel = path.relative(root, target);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  // The nearest folder that exists decides: a symlinked one inside the worktree must not lead the removal outside it.
+  let dir = path.dirname(target);
+  const rest: string[] = [];
+  while (!fs.existsSync(dir) && dir !== path.dirname(dir)) { rest.unshift(path.basename(dir)); dir = path.dirname(dir); }
+  try {
+    const real = path.resolve(fs.realpathSync(dir), ...rest, path.basename(target));
+    const fromRoot = path.relative(fs.realpathSync(root), real);
+    return !!fromRoot && !fromRoot.startsWith('..') && !path.isAbsolute(fromRoot);
+  } catch { return false; }
+}
+
 const positiveInt = (v: string) => /^[1-9]\d*$/.test(v);
 
 /**
@@ -452,7 +472,8 @@ export function start(ctx: RunContext, slug: string, opts: StartOptions = {}): O
       // the base. A closed pull request or a stranger's branch gets a new <slug>_<n> from origin's base.
       let startPoint = base;
       let track = false;
-      if (!rec && opts.from !== 'resolve-conflicts' && holdsDiscardedWork(ctx, slug, branch)) {
+      // A record with no worktree (a refused start) is not a run that owns this branch: the discarded-work guard still holds.
+      if (!rec?.worktree && opts.from !== 'resolve-conflicts' && holdsDiscardedWork(ctx, slug, branch)) {
         git(ctx.root, ['fetch', '-q', 'origin', base], ctx.env);
         const left = branch;
         branch = nextRunBranch(new Git(ctx.root, ctx.env), ctx.branchPrefix, slug);
@@ -679,7 +700,8 @@ export async function undoLast(ctx: RunContext, slug: string, opts: { stop?: boo
 export async function stop(ctx: RunContext, slug: string): Promise<Outcome> {
   const rec = readRecord(ctx.reg, slug);
   if (!rec) return fail(1, `No run recorded for ${slug}`);
-  if (!alive(rec.pid)) return ok(`${slug} is not running`);
+  // A finished run's pid may belong to another process now: only a running record whose process is still that one is stopped.
+  if (!isRunning(rec)) return ok(`${slug} is not running`);
   if (!await stopRun(ctx, slug, rec)) return fail(1, `could not stop ${slug} (pid ${rec.pid})`);
   return ok(`stopped ${slug}`);
 }
@@ -694,6 +716,8 @@ export async function discardStage(ctx: RunContext, slug: string, opts: StageDis
   const rec = readRecord(ctx.reg, slug);
   const wt = rec?.worktree || path.join(ctx.wtBase, slug);
   if (!isDir(wt)) return fail(1, `No worktree for ${slug}`);
+  const problem = worktreeProblem(ctx, wt, slug, rec);
+  if (problem) return fail(1, problem);
   if (isRunning(rec)) {
     if (!opts.stop) return fail(4, `${slug} is running: stop it first, or pass --stop`);
     if (!await stopRun(ctx, slug, rec!)) return fail(1, `could not stop ${slug} (pid ${rec!.pid})`);
@@ -714,6 +738,10 @@ export async function discardStage(ctx: RunContext, slug: string, opts: StageDis
   // Another stage's files (the Spec and Plan documents are uncommitted until the red-tests commit) are never touched.
   const own = (name: string): boolean => stageKey(name) === stage;
   const work = stageWork(marks, { root: wt }, own);
+  const outside = work.filter(f => !insideWorktree(wt, f));
+  if (outside.length) {
+    return fail(1, `Refusing to discard ${stage}: stage-files.json credits ${outside.join(', ')} to it, outside the worktree ${wt}. Fix or remove that entry, then retry.`);
+  }
   const tracked = new Set(git(wt, ['ls-tree', '-r', '--name-only', '-z', 'HEAD'], ctx.env).stdout.split('\0').filter(Boolean));
   for (const file of work) {
     if (tracked.has(file)) git(wt, ['restore', '--source=HEAD', '--staged', '--worktree', '--', file], ctx.env);
@@ -810,6 +838,9 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
     if (deleted.status !== 0) return fail(1, `Could not remove branch ${branch}: ${deleted.stderr.trim()}`);
   }
   for (const ext of ['json', 'interrupt', 'wrapper.log', 'setup-pending']) fs.rmSync(regFile(ctx, slug, ext), { force: true });
+  // The undo pointer of the discarded run must not offer an undo on the next run of this item, and is kept, not deleted:
+  // moved aside (the snapshot it names stays under refs/sdlc-checkpoints).
+  if (exists(regFile(ctx, slug, 'checkpoint'))) fs.renameSync(regFile(ctx, slug, 'checkpoint'), regFile(ctx, slug, `checkpoint.discarded-${Date.now()}`));
   if (!opts.keepOptions) dropRunOptions(ctx.reg, slug);
   if (!tip) return { code: 0, out: [...out, `Discarded ${slug}.`], err: [] };
   fs.mkdirSync(ctx.reg, { recursive: true });
