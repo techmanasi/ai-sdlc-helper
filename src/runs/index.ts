@@ -826,14 +826,17 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
     keepError({ root: ctx.reg, log: '' }, `archive ${slug} before discard`, String(e));
     return fail(1, `Could not archive ${slug} before discard: ${String(e)}`);
   }
-  if (exists(wt)) {
-    const remove = git(ctx.root, ['worktree', 'remove', '--force', wt], ctx.env);
-    if (remove.status !== 0) return fail(1, `Could not remove worktree ${wt}: ${remove.stderr.trim()}. Inspect the worktree before retrying.`);
-  } else {
-    const prune = git(ctx.root, ['worktree', 'prune'], ctx.env);
-    if (prune.status !== 0) return fail(1, `git worktree prune failed: ${prune.stderr.trim()}`);
+  // This worktree only, also when its folder is already gone: `git worktree prune` would drop the entry (and with it the
+  // staged changes) of any other worktree whose folder is out of reach, an unmounted disk's for one.
+  const missing = !exists(wt);
+  const remove = git(ctx.root, ['worktree', 'remove', '--force', wt], ctx.env);
+  if (remove.status !== 0 && !(missing && /is not a working tree/.test(remove.stderr))) {
+    return fail(1, `Could not remove worktree ${wt}: ${remove.stderr.trim()}. Inspect the worktree before retrying.`);
   }
   if (tip) {
+    // A ref keeps the branch's commits from git's cleanup, so the command printed below keeps working.
+    const kept = git(ctx.root, ['update-ref', `refs/sdlc-discarded/${slug}/${Date.now()}-${tip.slice(0, 12)}`, tip], ctx.env);
+    if (kept.status !== 0) return fail(1, `Could not keep the tip of ${branch}: ${kept.stderr.trim()}`);
     const deleted = git(ctx.root, ['branch', '-D', branch], ctx.env);
     if (deleted.status !== 0) return fail(1, `Could not remove branch ${branch}: ${deleted.stderr.trim()}`);
   }
