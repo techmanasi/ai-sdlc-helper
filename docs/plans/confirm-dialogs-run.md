@@ -29,3 +29,12 @@ into `main` wait for the user.
 | U2 | Warning that `gemini-4-hydrogen-medium` has no effort 'medium', on every start | Open |
 | U3 | A stage tile keeps showing the old agent after the picker changes it, until the run resumes | Open |
 | U4 | The board and index call this item a feature; its brief says improvement | Open |
+| U5 | The run header shows the pull request twice | Open |
+| U6 | The "Draft PR" notice breaks into five lines | Open |
+| U7 | Review asked, as missing tests, for code to be moved first; Implement was skipped and the findings repeated | Fixed (#317), seen working |
+| U8 | A fix round's red gate stop was labelled Process | Fixed (#318) |
+| U9 | Escape and Tab did not work in the new dialogs, with Review passed and tests green | Sent back through Review with the finding |
+| U10 | Two web apps on one machine signed each other out | Fixed (#319) |
+| U11 | The Resume menu of a finished run still shows an old red gate message | Open |
+
+Also asked for by the owner during the run: a Sync button inside the CI step (#316).
