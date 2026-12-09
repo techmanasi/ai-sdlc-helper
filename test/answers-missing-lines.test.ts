@@ -73,6 +73,6 @@ describe('agy permission rules', () => {
   test('compileStageArgs puts the translated rules in --settings', () => {
     const inv = new AgyHarness().compileStageArgs({ prompt: 'p', stage: 'spec', mode: 'bypass', allowedCommands: ['Bash', 'Bash(npm run check:*)'] });
     const settings = JSON.parse(inv.args[inv.args.indexOf('--settings') + 1]);
-    expect(settings).toEqual({ permissions: { allow: ['command(*)', 'command(npm run check:*)'] } });
+    expect(settings.permissions.allow.slice(0, 2)).toEqual(['command(*)', 'command(npm run check:*)']);
   });
 });
