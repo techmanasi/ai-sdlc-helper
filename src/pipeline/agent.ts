@@ -524,7 +524,11 @@ export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
   // With limit waiting on, the stage's own agent waits for the reset, so the check does not stop the run.
   if (limit && limitWait(ctx.env).retry > 0) { ctx.out(`   agent check: ${who} hit the usage limit (${limitText(limit, failure)}); the stage's agent waits for the reset`); return; }
   if (limit) stop(ctx, `agent check: ${who} hit the usage limit before the stage started: ${limitText(limit, failure)}`, 1, undefined, 'limit');
-  if (failure) stop(ctx, `agent check: ${who} failed before the stage started: ${failure.summary || `exit ${rc}`}`, 1, undefined, 'error');
+  if (failure) {
+    const line = `agent check: ${who} failed before the stage started: ${failure.summary || `exit ${rc}`}`;
+    keepError(ctx, 'agent check', [line, ...failure.details].join('\n'));
+    stop(ctx, line, 1, undefined, 'error');
+  }
   ctx.out(`   agent check: ${who} answered in ${Math.round((Date.now() - started) / 1000)}s`);
 }
 
