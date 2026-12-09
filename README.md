@@ -1,6 +1,6 @@
 # Software Factory
 
-**ai-sdlc-helper** runs an AI-driven SDLC pipeline on your project with AI coding agents: Spec, Plan, Red tests, Implement, Test repair, Review, Finalise and Resolve conflicts, each stage checked before the next starts. Claude Code is the default agent; Codex, Antigravity (`agy`) and OpenCode can run stages too.
+**ai-sdlc-helper** runs an AI-driven SDLC pipeline on your project with AI coding agents: Spec, Plan, Red tests, Implement, Test repair, Review, Finalise and Resolve conflicts, each stage checked before the next starts. Claude Code is the default agent; Codex, Antigravity (`agy`) and OpenCode can run stages too. Stage agents run unattended: Claude Code and Antigravity get an allow-list of the project's commands, while Codex (automatic approval inside its workspace sandbox) and OpenCode (`--auto`) have no per-command list and so may do more.
 
 It works with the project's own language, test framework and database: it detects the test runner (Jest, Vitest, Mocha, node:test, or any runner that writes JUnit XML), reads `sdlc.config.json` for anything detection cannot know, and sets up a test framework for projects that have none.
 

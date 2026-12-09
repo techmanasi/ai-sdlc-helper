@@ -8,7 +8,7 @@ import type { Json } from '../util.js';
 /** Where a setting comes from: the user's personal settings, the project's sdlc.config.json, or (absent) the built-in default. */
 export type Source = 'personal' | 'project';
 export const PERSONAL_ENV = 'SDLC_PERSONAL_AGENT';
-export const PERSONAL_KEYS = ['harness', 'model', 'effort', 'stages', 'allowCodexAutoApprove'] as const;
+export const PERSONAL_KEYS = ['harness', 'model', 'effort', 'stages'] as const;
 const FIELDS = ['harness', 'model', 'effort'] as const;
 const DEFAULT_HARNESS = 'claude';
 
@@ -48,12 +48,11 @@ export function mergeAgent(base: Json | undefined, personal: Json | undefined): 
   }
   const out: Json = { ...top };
   if (Object.keys(stages).length) out.stages = stages; else delete out.stages;
-  if (typeof personal.allowCodexAutoApprove === 'boolean') out.allowCodexAutoApprove = personal.allowCodexAutoApprove;
   return out;
 }
 
 export interface AgentSources {
-  harness?: Source; model?: Source; effort?: Source; allowCodexAutoApprove?: Source;
+  harness?: Source; model?: Source; effort?: Source;
   stages: Record<string, { harness?: Source; model?: Source; effort?: Source }>;
 }
 
@@ -61,9 +60,6 @@ export interface AgentSources {
 export function agentSources(merged: Json, personal: Json | undefined): AgentSources {
   const src = (m: Json, p: Json | undefined) => Object.fromEntries(FIELDS.filter(k => m[k]).map(k => [k, p && p[k] ? 'personal' : 'project']));
   const out: AgentSources = { ...src(merged, personal), stages: {} };
-  if (typeof merged.allowCodexAutoApprove === 'boolean') {
-    out.allowCodexAutoApprove = typeof personal?.allowCodexAutoApprove === 'boolean' ? 'personal' : 'project';
-  }
   for (const [st, m] of Object.entries((merged.stages || {}) as Json)) out.stages[st] = src(m as Json, personal && personal.stages && personal.stages[st]);
   return out;
 }

@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import { execFile, spawnSync } from 'node:child_process';
 import { which } from '../../shell.js';
@@ -122,10 +124,10 @@ export class AgyHarness implements AgentHarness {
       args.push('--dangerously-skip-permissions');
     }
 
-    if (opts.allowedCommands.length > 0) {
-      const perms = opts.allowedCommands.map(agyRule);
-      args.push('--settings', JSON.stringify({ permissions: { allow: perms } }));
-    }
+    // agy reads its own installed skills (the code indexer's among them) from outside the workspace; headless, that read
+    // is refused unless a rule names it.
+    const perms = [...opts.allowedCommands.map(agyRule), `read_file(${path.join(os.homedir(), '.gemini', 'skills')})`];
+    args.push('--settings', JSON.stringify({ permissions: { allow: perms } }));
 
     args.push('--output-format', agyStreamJson(this.defaultBinary) ? 'stream-json' : 'json');
 

@@ -208,14 +208,14 @@ export const modelEnvOf = (ctx: Ctx): ModelEnv => ({
   project: st => agentFor(ctx.config, st), force: ctx.force,
 });
 
-export const firstAgentStage = (from?: From): number => {
+/** Every stage's model and effort, for status.json; a bad value fails the run at the start. */
+const firstAgentStage = (from?: From): number => {
   if (!from) return 0;
   if (from === 'finalise') return AGENT_STAGES.indexOf('resolve-conflicts');
   const index = AGENT_STAGES.indexOf(from as AgentStage);
   return index >= 0 ? index : AGENT_STAGES.length;
 };
 
-/** Every stage's model and effort, for status.json; a bad value fails the run at the start. */
 export function stageModels(menv: ModelEnv, from?: From): Record<string, { model: string; effort: string }> {
   registryCheck(menv.registryFile);
   const out: Record<string, { model: string; effort: string }> = {};

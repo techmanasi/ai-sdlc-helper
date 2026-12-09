@@ -9,10 +9,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   AGENT_STAGES, CONFIG_FILE, DefaultHarnessRegistry, configDir, TRACE_FILE, startTrace, stopTrace, trace, traceSettings, agentSources, mergeAgent, registryFile, EFFORT_LEVELS, HARNESS_IDS, STAGE_DEFAULTS, addBacklogItem, syncPr, writeCiFailure, readRunDoc, readBacklogEdit, editBacklogItem, BacklogEditError, answerQuestions, archiveCompleted, archiveTask, boardView, boardInputs, boardIgnores, stampOf as fingerprintOf, prPollOptions, PR_POLL_MS, createPrForCompleted, markPrReadyForRun,
-  choosesAgent, saveProblems, startProblems, autoApproveProblems, overrideErrors, choicesIn, mergeChoices, defaultRegistry, loadDeclaredAgents,
+  choosesAgent, saveProblems, startProblems, overrideErrors, choicesIn, defaultRegistry, loadDeclaredAgents,
   decide, discard, doctor, editOverrides, editSettings, setRunBehaviour, getCompletedTaskDetailAsync, hashOf, completedListAsync, primeRepoPaths, warmCompletedPrs, keepError, main, readRegistry, repoRulesFile, resolve, resolveGit,
   editorArgv, editorChoices, editorSettingErrors, findContaining, normalizeEditor, readEditorSetting, registryDir, validateCustomEditor, writeEditorSetting,
-  restart, discardStage, undoLast, readRecord, alive, runContext, runView, runPaths, runTail, RUN_PARTS, type RunPart, start, stop, readRunOptions, saveRunOptions, pipelineEnv, type Outcome, type RunContext,
+  restart, discardStage, undoLast, readRecord, alive, runContext, runView, runPaths, runTail, RUN_PARTS, type RunPart, start, stop, saveRunOptions, type Outcome, type RunContext,
   closeGoneRuns, loadOpencodePrices, parseReviewLimit, REVIEW_LIMIT_ENV, REVIEW_LIMIT_REQUIREMENT,
   inspectCodeSearch, executableBuild, codeIndexers, fileErrors, applyPatch, runBehaviourErrors, runEnvSet, type RunBehaviour, writeWaitSignal,
 } from 'ai-sdlc-helper';
@@ -203,20 +203,11 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     return saveProblems(mergeAgent(file.agent, current.agent), mergeAgent(file.agent, next.agent), env);
   };
 
-  /** A request that chooses an agent, model or effort, or runs Codex without opt-in, is refused here with the run's own words. */
-  const refuseBadChoice = async (p: Project, asked: unknown, from?: string, slug?: string, resumes?: boolean): Promise<void> => {
+  /** A request that chooses an agent, model or effort the run would refuse is refused here, with the run's own words. */
+  const refuseBadChoice = async (p: { path: string }, asked: unknown, from?: string): Promise<void> => {
     const extra = envOf(asked);
-    const ctx = contextFor(p, extra);
-    let savedChoices: Record<string, string> = {};
-    if (slug) {
-      try { savedChoices = readRunOptions(ctx.reg, slug).choices || {}; } catch (e) { throw new HttpError(400, (e as Error).message); }
-    }
-    const runEnv = { ...pipelineEnv(ctx, slug ?? ''), ...mergeChoices(savedChoices, choicesIn(extra)) };
-    const v = resumes && slug ? runView(ctx, slug, { changes: false, tailLines: 0 }) : null;
-    const docsDir = v?.dir ? path.join(v.dir, ctx.backlogDir, slug!) : undefined;
-    const problems = choosesAgent(extra)
-      ? await startProblems(p.path, runEnv, from as Parameters<typeof startProblems>[2], docsDir)
-      : autoApproveProblems(p.path, runEnv, from as Parameters<typeof autoApproveProblems>[2], docsDir);
+    if (!choosesAgent(extra)) return;
+    const problems = await startProblems(p.path, { ...env, ...extra }, from as Parameters<typeof startProblems>[2]);
     if (problems.length) throw new HttpError(400, problems.join('; '));
   };
 
@@ -599,7 +590,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       try { fileJson = raw ? JSON.parse(raw) : {}; } catch { /* the settings errors already say so */ }
       requireConfigObject(fileJson);
       const r = resolve(p.path, { env });
-      const fileAgent = Object.fromEntries(Object.entries((fileJson.agent || {}) as Record<string, unknown>).filter(([k]) => ['harness', 'model', 'effort', 'stages', 'allowCodexAutoApprove'].includes(k)));
+      const fileAgent = Object.fromEntries(Object.entries((fileJson.agent || {}) as Record<string, unknown>).filter(([k]) => ['harness', 'model', 'effort', 'stages'].includes(k)));
       const personalAgent = (entry?.overrides?.agent || undefined) as Record<string, any> | undefined;
       return send(200, {
         ...r, raw, hash: hashOf(raw ?? ''), overrides: entry?.overrides || {}, registered: Boolean(entry),
@@ -729,9 +720,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         return send(200, { slug, text: fs.existsSync(issuesFile) ? fs.readFileSync(issuesFile, 'utf8') : null });
       }
       if (method !== 'POST') throw new HttpError(405, 'use POST');
-      if (action === 'start') await refuseBadChoice(p, body.env, fromOf(body.from), slug, true);
-      else if (action === 'restart') await refuseBadChoice(p, body.env, fromOf(body.from), slug, false);
-      else if (action === 'discard-stage' && body.resume !== false) await refuseBadChoice(p, body.env, fromOf(body.stage), slug, true);
+      if (action === 'start' || action === 'restart' || (action === 'discard-stage' && body.resume !== false)) await refuseBadChoice(p, body.env, fromOf(action === 'discard-stage' ? body.stage : body.from));
       const ctx = contextFor(p, envOf(body.env));
       if (action === 'start') {
         const from = fromOf(body.from);

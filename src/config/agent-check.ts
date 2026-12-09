@@ -2,11 +2,10 @@
 import path from 'node:path';
 import { exists, type Json } from '../util.js';
 import { applyForcedAgent, applyStageAgentEnv } from '../pipeline/overrides.js';
-import { envModels, firstAgentStage, registryFile, stageProblems } from '../pipeline/models.js';
+import { envModels, registryFile, stageProblems } from '../pipeline/models.js';
 import { keepError } from '../pipeline/errors.js';
-import { AGENT_STAGES, type AgentStage, type From } from '../pipeline/context.js';
-import { modeFor } from '../permissions/index.js';
-import { CODEX_AUTO_APPROVE_ENV, agentFor, forceOf, harnessFor, resolve, type Config, type Force } from './settings.js';
+import type { From } from '../pipeline/context.js';
+import { agentFor, forceOf, resolve, type Config } from './settings.js';
 
 const OVERRIDE = /^(SDLC_FORCE_(AGENT|MODEL|EFFORT)|SDLC_(MODEL|EFFORT)|(AGENT|MODEL|EFFORT)_[A-Z0-9_]+)$/;
 
@@ -31,63 +30,19 @@ export async function saveProblems(before: Json, after: Json, env: NodeJS.Proces
   return (await problems(after)).filter(p => !old.has(p));
 }
 
-type PreparedConfig = { config: Config; force: Force } | { errors: string[] };
-
-function prepareConfig(root: string, env: NodeJS.ProcessEnv): PreparedConfig {
-  const { config, errors } = resolve(root, { env });
-  if (!config) return { errors };
-  const bad = applyStageAgentEnv(config, env);
-  if (bad) return { errors: [bad] };
-  const { force, problem } = forceOf(() => undefined, env);
-  if (problem) return { errors: [`ERROR: ${problem}`] };
-  if (force.agent) applyForcedAgent(config, force.agent);
-  return { config, force };
-}
-
-/**
- * Why a run would refuse Codex under acceptEdits without an opt-in, or null when allowed.
- * Checks every write/execute stage reachable from <from> (including the Review fix loop when maxLoops > 0).
- */
-export function autoApproveRefusal(config: Config, from?: From, docsDir?: string): string | null {
-  if (config.agent.allowCodexAutoApprove) return null;
-  const runs = new Set<AgentStage>([
-    'spec', 'plan', 'red-tests', 'implement', 'test-repair', 'resolve-conflicts',
-    config.review.mode === 'multi' ? 'review-summary' : 'review',
-  ]);
-  const fixLoop = from !== 'finalise' && from !== 'resolve-conflicts' && config.review.maxLoops > 0;
-  const first = firstAgentStage(from);
-  const affected = AGENT_STAGES.filter((st, i) =>
-    runs.has(st)
-    && (i >= first || (fixLoop && ['red-tests', 'implement', 'test-repair'].includes(st)))
-    && harnessFor(config, st) === 'codex'
-    && (!docsDir || modeFor(docsDir, st) === 'acceptEdits'),
-  );
-  if (!affected.length) return null;
-  const more = affected.length - 1;
-  const suffix = more ? ` (and ${more} more stage${more > 1 ? 's' : ''})` : '';
-  return `ERROR: stage ${affected[0]}: Codex under acceptEdits runs with --approve-for-me in its workspace-write sandbox (automatic approval, no per-command allow-list). To allow it, set agent.allowCodexAutoApprove: true in sdlc.config.json (or in your personal agent settings), or set ${CODEX_AUTO_APPROVE_ENV}=1 in the environment${suffix}`;
-}
-
 /** Why a run of the project at <root> started with <env> would refuse its agent, model or effort. */
-export async function startProblems(root: string, env: NodeJS.ProcessEnv, from?: From, docsDir?: string): Promise<string[]> {
-  const prep = prepareConfig(root, env);
-  if ('errors' in prep) return prep.errors;
-  const { config, force } = prep;
-  const problems = await stageProblems(
+export async function startProblems(root: string, env: NodeJS.ProcessEnv, from?: From): Promise<string[]> {
+  const { config, errors } = resolve(root, { env });
+  if (!config) return errors;
+  const bad = applyStageAgentEnv(config, env);
+  if (bad) return [bad];
+  const { force, problem } = forceOf(() => undefined, env);
+  if (problem) return [`ERROR: ${problem}`];
+  if (force.agent) applyForcedAgent(config, force.agent);
+  return stageProblems(
     { env, fromFile: envModels(root, env), registryFile: registryFile(env), project: st => agentFor(config, st), force },
     { from, keys: true },
   );
-  const refusal = autoApproveRefusal(config, from, docsDir);
-  if (refusal) problems.push(refusal);
-  return problems;
-}
-
-/** Whether a run that chooses no agent, model or effort would still be refused for Codex auto-approval. */
-export function autoApproveProblems(root: string, env: NodeJS.ProcessEnv, from?: From, docsDir?: string): string[] {
-  const prep = prepareConfig(root, env);
-  if ('errors' in prep) return prep.errors.filter(e => e.startsWith(CODEX_AUTO_APPROVE_ENV));
-  const refusal = autoApproveRefusal(prep.config, from, docsDir);
-  return refusal ? [refusal] : [];
 }
 
 /** Keeps in the item's errors.log why a run refused to start, before it had a log of its own. */

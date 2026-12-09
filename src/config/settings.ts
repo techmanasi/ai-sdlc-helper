@@ -24,9 +24,6 @@ export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const MODEL_EFFORTS = ['minimal', 'thinking', 'ultra'] as const;
 export const ALL_EFFORTS = [...EFFORT_LEVELS, ...MODEL_EFFORTS] as const;
 
-/** The environment variable that opts in to Codex's automatic approval under acceptEdits. */
-export const CODEX_AUTO_APPROVE_ENV = 'SDLC_ALLOW_CODEX_AUTO_APPROVE';
-
 /** The run-wide agent, model and effort of a command line (--agent, --model, --effort) or of the environment (SDLC_FORCE_*). */
 export interface Force { agent?: string; model?: string; effort?: string }
 export const FORCE_ENV = { agent: 'SDLC_FORCE_AGENT', model: 'SDLC_FORCE_MODEL', effort: 'SDLC_FORCE_EFFORT' } as const;
@@ -84,7 +81,7 @@ export interface Config {
   typecheck: string | null;
   worktree: { base: string; link: string[] };
   git: { branchPrefix: string; base: string | null; conflictSuffixStart: number };
-  agent: { harness: HarnessName; model: string | null; effort: string | null; stages: Record<string, StageSetting>; allowCommands: string[]; allowCodexAutoApprove: boolean; codeSearch: string; codeIndexer: CodeIndexer | null; notesDir: string };
+  agent: { harness: HarnessName; model: string | null; effort: string | null; stages: Record<string, StageSetting>; allowCommands: string[]; codeSearch: string; codeIndexer: CodeIndexer | null; notesDir: string };
   finalise: { envExample: boolean; maxFileBytes: number };
   /** Review: how many times its findings may send the run back through Red tests and Implement, and whether one agent or several models review. */
   review: {
@@ -181,7 +178,7 @@ export const SCHEMA: Json = {
   agent: {
     harness: HARNESS_IDS, model: 'string', effort: [...ALL_EFFORTS],
     stages: { '*': { harness: HARNESS_IDS, model: 'string', effort: [...ALL_EFFORTS] } },
-    allowCommands: 'string[]', allowCodexAutoApprove: 'boolean', notesDir: 'string', codeSearch: 'string', codeSearchOrder: 'string[]', codeIndexers: { '*': INDEXER_SCHEMA } },
+    allowCommands: 'string[]', notesDir: 'string', codeSearch: 'string', codeSearchOrder: 'string[]', codeIndexers: { '*': INDEXER_SCHEMA } },
   finalise: { envExample: 'boolean', maxFileBytes: 'integer' },
   review: { maxLoops: 'reviewLimit', mode: ['single', 'multi'], reviewers: 'integer', syncEachRound: 'boolean' },
   ui: { timezone: 'string' },
@@ -189,7 +186,7 @@ export const SCHEMA: Json = {
   node: { version: 'string', manager: ['auto', ...NODE_MANAGERS, 'none'] },
 };
 
-/** Every way personal agent settings (harness, model, effort, stages, allowCodexAutoApprove) break the agent schema or name an unknown stage. */
+/** Every way personal agent settings (harness, model, effort, stages) break the agent schema or name an unknown stage. */
 export function personalErrors(agent: Json): string[] {
   const errors = Object.keys(agent).filter(k => !(PERSONAL_KEYS as readonly string[]).includes(k)).map(k => `agent.${k}: not a personal setting`);
   return errors.length ? errors : fileErrors({ agent });
@@ -332,13 +329,11 @@ export function resolve(root: string, { env = process.env, agentFrom }: { env?: 
   try { mine = findContaining(readRegistry(env), root)?.overrides || {}; } catch { /* a corrupt registry is reported by the commands that read it */ }
   const modes = ['local', 'ci'];
   const envMode = env.SDLC_FULL_SUITE || '';
-  const envAutoApprove = env[CODEX_AUTO_APPROVE_ENV] || '';
   const envWait = env.SDLC_CI_WAIT_MINUTES || '';
   const settingErrors: string[] = [];
   const runLimit = parseReviewLimit(env[REVIEW_LIMIT_ENV]);
   if (env[REVIEW_LIMIT_ENV] !== undefined && runLimit === undefined) settingErrors.push(`${REVIEW_LIMIT_ENV} ${REVIEW_LIMIT_REQUIREMENT}`);
   if (envMode && !modes.includes(envMode)) settingErrors.push(`SDLC_FULL_SUITE: must be one of ${modes.join(', ')} (got ${JSON.stringify(envMode)})`);
-  if (envAutoApprove && !['0', '1'].includes(envAutoApprove)) settingErrors.push(`${CODEX_AUTO_APPROVE_ENV}: must be 0 or 1 (got ${JSON.stringify(envAutoApprove)})`);
   if (envWait && !(/^\d+$/.test(envWait) && Number(envWait) >= 1)) settingErrors.push(`SDLC_CI_WAIT_MINUTES: must be a whole number of minutes, 1 or more (got ${JSON.stringify(envWait)})`);
   const personalSettingErrors: string[] = [];
   if (mine.fullSuite !== undefined && !modes.includes(mine.fullSuite)) personalSettingErrors.push(`fullSuite: must be one of ${modes.join(', ')} (got ${JSON.stringify(mine.fullSuite)})`);
@@ -417,7 +412,6 @@ export function resolve(root: string, { env = process.env, agentFrom }: { env?: 
       effort: (file.agent && file.agent.effort) || null,
       stages: (file.agent && file.agent.stages) || {},
       allowCommands: (file.agent && file.agent.allowCommands) || [],
-      allowCodexAutoApprove: envAutoApprove === '1' ? true : envAutoApprove === '0' ? false : file.agent?.allowCodexAutoApprove === true,
       codeSearch: search.codeSearch,
       codeIndexer: search.indexer,
       notesDir,
