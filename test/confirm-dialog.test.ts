@@ -1,0 +1,113 @@
+import { describe, it, expect, vi } from 'vitest';
+import { confirmController, confirmText, confirmedCall, loadDraft, returnTarget } from '../web/ui/src/confirmDialog.js';
+import type { ConfirmRequest } from '../web/ui/src/confirmDialog.js';
+
+const where = { worktree: '/work/tree', branch: 'feature/demo' };
+const cases: { id: string; request: ConfirmRequest; title: string; warning: string; confirmLabel: string; safeLabel: string; busyLabel: string; method: string; args: unknown[] }[] = [
+  { id: 'C1', request: { action: 'stop', ...where }, title: 'Stop the run?', warning: 'Stops the running agent. The worktree, branch, and files remain, and the run can be resumed.', confirmLabel: 'Confirm stop', safeLabel: 'Keep running', busyLabel: 'Stopping…', method: 'stop', args: ['p', 's'] },
+  { id: 'C2', request: { action: 'undo', ...where }, title: 'Undo the last start?', warning: 'Restores the branch and files to their state before the last start, stopping the run if it is running. What is thrown away is saved in git.', confirmLabel: 'Confirm undo', safeLabel: 'Keep it', busyLabel: 'Undoing…', method: 'undo', args: ['p', 's'] },
+  { id: 'C3', request: { action: 'discard-stage', stageKey: 'plan', stage: 'Plan', ...where }, title: 'Discard Plan?', warning: 'Deletes only the uncommitted files made by that stage. Other stages and commits remain.', confirmLabel: 'Confirm: discard Plan', safeLabel: 'Keep it', busyLabel: 'Discarding…', method: 'discardStage', args: ['p', 's', 'plan'] },
+  { id: 'C4', request: { action: 'restart', ...where }, title: 'Restart the whole run from Spec?', warning: 'Deletes the worktree and branch, saves the branch tip, and starts again from Spec.', confirmLabel: 'Confirm: discard and start again', safeLabel: 'Keep it', busyLabel: 'Restarting…', method: 'restart', args: ['p', 's', undefined, { A: 'B' }] },
+  { id: 'C5', request: { action: 'discard-run', ...where }, title: 'Discard the entire run?', warning: 'Deletes the worktree, branch, and run record; the branch tip is saved.', confirmLabel: 'Confirm discard', safeLabel: 'Keep it', busyLabel: 'Discarding…', method: 'discard', args: ['p', 's'] },
+  { id: 'C6', request: { action: 'discard-triage', runId: 'triage-1', ...where }, title: 'Discard the triage run?', warning: 'Deletes the triage run, its worktree, and drafts; this cannot be undone.', confirmLabel: 'Yes, discard', safeLabel: 'No', busyLabel: 'Discarding…', method: 'triageDiscard', args: ['p', 'triage-1'] },
+  { id: 'C7', request: { action: 'load-draft' }, title: 'Replace current form?', warning: 'Confirming replaces the current form with the draft without saving the current form. Cancelling leaves the form unchanged.', confirmLabel: 'Replace', safeLabel: 'Cancel', busyLabel: 'Replacing…', method: 'applyDraft', args: [] },
+];
+
+function setup() {
+  const api = { stop: vi.fn(), undo: vi.fn(), discardStage: vi.fn(), restart: vi.fn(), discard: vi.fn(), triageDiscard: vi.fn() };
+  const applyDraft = vi.fn();
+  const ctx = { project: 'p', slug: 's', env: { A: 'B' }, applyDraft };
+  const ctl = confirmController<ConfirmRequest>(vi.fn());
+  return { api, applyDraft, ctx, ctl, work: (r: ConfirmRequest) => confirmedCall(r, api, ctx) };
+}
+
+describe('confirmation actions', () => {
+  it.each(cases)('$id supplies exact dialog text and location', ({ request, title, warning, confirmLabel, safeLabel, busyLabel }) => {
+    expect(confirmText(request)).toEqual({ title, warning, confirmLabel, safeLabel, busyLabel, worktree: request.action === 'load-draft' ? '' : where.worktree, branch: request.action === 'load-draft' ? '' : where.branch });
+  });
+  it.each(cases.map((c, i) => ({ ...c, caseId: `C${8 + i}` })))('$caseId confirms $id with the correct action and arguments', async ({ request, method, args }) => {
+    const { api, applyDraft, ctl, work } = setup();
+    ctl.open(request);
+    await ctl.confirm(work);
+    const calls = { ...api, applyDraft };
+    for (const [name, fn] of Object.entries(calls)) {
+      if (name === method) { expect(fn).toHaveBeenCalledOnce(); expect(fn).toHaveBeenCalledWith(...args); }
+      else expect(fn).not.toHaveBeenCalled();
+    }
+    expect(ctl.state().request).toBeNull();
+  });
+  it.each(cases.flatMap((c, i) => ['safe', 'escape', 'backdrop'].map((way, j) => ({ ...c, way, caseId: `C${15 + i * 3 + j}` }))))('$caseId cancels $id via $way without invoking work', async ({ request, way }) => {
+    const { api, applyDraft, ctl, work } = setup();
+    ctl.open(request);
+    if (way === 'safe') ctl.cancel();
+    else if (way === 'escape') ctl.key({ key: 'Escape' }, [], null);
+    else ctl.backdrop(true);
+    await ctl.confirm(work);
+    expect(ctl.state().request).toBeNull();
+    for (const fn of Object.values({ ...api, applyDraft })) expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+describe('confirmation controller and helpers', () => {
+  it('C36 opens a request and publishes a new state', () => {
+    const changed = vi.fn();
+    const ctl = confirmController<ConfirmRequest>(changed);
+    ctl.open(cases[0].request);
+    expect(ctl.state()).toEqual({ request: cases[0].request, busy: false, error: '' });
+    expect(changed).toHaveBeenCalledWith(ctl.state());
+  });
+  it('C37 ignores clicks inside the dialog and unrelated keys', () => {
+    const { ctl } = setup(); ctl.open(cases[0].request);
+    ctl.backdrop(false);
+    expect(ctl.key({ key: 'Enter' }, ['safe', 'confirm'], 'safe')).toEqual({ kind: 'none' });
+    expect(ctl.state().request).toEqual(cases[0].request);
+  });
+  it('C38 wraps Tab from the last action to the first', () => {
+    const { ctl } = setup(); ctl.open(cases[0].request);
+    expect(ctl.key({ key: 'Tab' }, ['safe', 'confirm'], 'confirm')).toEqual({ kind: 'focus', target: 'safe' });
+  });
+  it('C39 prevents dismissal, replacement and duplicate work while busy', async () => {
+    const { ctl } = setup(); ctl.open(cases[0].request);
+    let finish!: () => void;
+    const work = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const pending = ctl.confirm(work);
+    expect(ctl.state().busy).toBe(true);
+    expect(ctl.cancel()).toBe(false);
+    ctl.key({ key: 'Escape' }, [], null); ctl.backdrop(true); ctl.open(cases[1].request);
+    await ctl.confirm(work);
+    expect(ctl.state().request).toEqual(cases[0].request);
+    expect(work).toHaveBeenCalledOnce();
+    finish(); await pending;
+    expect(ctl.state().request).toBeNull();
+  });
+  it('C40 reports failure and clears the error on a successful retry', async () => {
+    const { ctl } = setup(); ctl.open(cases[0].request);
+    await ctl.confirm(vi.fn().mockRejectedValue(new Error('failed')));
+    expect(ctl.state()).toEqual({ request: cases[0].request, busy: false, error: 'failed' });
+    const retry = vi.fn(() => { expect(ctl.state().error).toBe(''); });
+    await ctl.confirm(retry);
+    expect(retry).toHaveBeenCalledOnce(); expect(ctl.state().request).toBeNull();
+  });
+  it('C41 permits cancellation after failure', async () => {
+    const { ctl } = setup(); ctl.open(cases[0].request);
+    await ctl.confirm(vi.fn().mockRejectedValue(new Error('failed')));
+    expect(ctl.cancel()).toBe(true); expect(ctl.state().request).toBeNull();
+  });
+  it.each([{ id: 'C42', edited: false }, { id: 'C43', edited: true }])('$id routes draft loading when edited=$edited', ({ edited }) => {
+    const apply = vi.fn(); const ask = vi.fn(); loadDraft(edited, apply, ask);
+    expect(apply).toHaveBeenCalledTimes(edited ? 0 : 1); expect(ask).toHaveBeenCalledTimes(edited ? 1 : 0);
+  });
+  it.each([
+    { id: 'C44', navigated: false, opener: 'b', usable: ['a', 'b', 'c'], heading: 'h', main: 'm', expected: 'b' },
+    { id: 'C45', navigated: false, opener: 'b', usable: ['a', 'c'], heading: 'h', main: 'm', expected: 'c' },
+    { id: 'C46', navigated: false, opener: 'b', usable: ['a'], heading: 'h', main: 'm', expected: 'a' },
+    { id: 'C47', navigated: true, opener: 'b', usable: ['b'], heading: 'h', main: 'm', expected: 'h' },
+    { id: 'C48', navigated: true, opener: 'b', usable: ['b'], heading: null, main: 'm', expected: 'm' },
+    { id: 'C49', navigated: false, opener: 'b', usable: [], heading: 'h', main: 'm', expected: 'h' },
+  ])('$id selects focus return target', ({ navigated, opener, usable, heading, main, expected }) => {
+    expect(returnTarget({ navigated, opener, actions: ['a', 'b', 'c'], usable: x => usable.includes(x), heading, main })).toBe(expected);
+  });
+  it('C50 omits unavailable location values', () => {
+    expect(confirmText({ action: 'stop' })).toMatchObject({ worktree: '', branch: '' });
+  });
+});

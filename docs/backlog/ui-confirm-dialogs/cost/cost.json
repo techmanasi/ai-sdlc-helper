@@ -1,7 +1,7 @@
 {
   "version": 1,
   "slug": "ui-confirm-dialogs",
-  "generatedAt": "2026-12-10T01:29:50",
+  "generatedAt": "2026-12-10T01:32:25",
   "priced": true,
   "runs": [
     {
@@ -118,7 +118,7 @@
       "from": "spec",
       "ended": null,
       "state": null,
-      "wallSec": 227,
+      "wallSec": 382,
       "stages": [
         {
           "stage": "Spec",
@@ -144,7 +144,7 @@
         {
           "stage": "Plan",
           "passes": 1,
-          "wallSec": 169,
+          "wallSec": 178,
           "models": [
             "sonnet"
           ],
@@ -161,20 +161,41 @@
             "estimatedUsd": 0,
             "unpriced": 0
           }
+        },
+        {
+          "stage": "Red tests",
+          "passes": 1,
+          "wallSec": 146,
+          "models": [
+            "gpt-6.1-terra"
+          ],
+          "usage": {
+            "rounds": 1,
+            "durationSec": 128.7,
+            "turns": 1,
+            "tokens": 493529,
+            "input": 488558,
+            "output": 4971,
+            "cacheRead": 465280,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 1
+          }
         }
       ],
       "usage": {
-        "rounds": 2,
-        "durationSec": 202.6,
-        "turns": 35,
-        "tokens": 154130,
-        "input": 128420,
-        "output": 25710,
-        "cacheRead": 900707,
+        "rounds": 3,
+        "durationSec": 331.29999999999995,
+        "turns": 36,
+        "tokens": 647659,
+        "input": 616978,
+        "output": 30681,
+        "cacheRead": 1365987,
         "cacheWrite": 141413,
         "costUsd": 0.8862479,
         "estimatedUsd": 0,
-        "unpriced": 1
+        "unpriced": 2
       }
     }
   ],
@@ -203,7 +224,7 @@
     {
       "stage": "Plan",
       "passes": 1,
-      "wallSec": 169,
+      "wallSec": 178,
       "models": [
         "sonnet"
       ],
@@ -220,20 +241,41 @@
         "estimatedUsd": 0,
         "unpriced": 0
       }
+    },
+    {
+      "stage": "Red tests",
+      "passes": 1,
+      "wallSec": 146,
+      "models": [
+        "gpt-6.1-terra"
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 128.7,
+        "turns": 1,
+        "tokens": 493529,
+        "input": 488558,
+        "output": 4971,
+        "cacheRead": 465280,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 1
+      }
     }
   ],
   "usage": {
-    "rounds": 3,
-    "durationSec": 234.7,
-    "turns": 36,
-    "tokens": 303115,
-    "input": 276390,
-    "output": 26725,
-    "cacheRead": 1034339,
+    "rounds": 4,
+    "durationSec": 363.4,
+    "turns": 37,
+    "tokens": 796644,
+    "input": 764948,
+    "output": 31696,
+    "cacheRead": 1499619,
     "cacheWrite": 141413,
     "costUsd": 0.8862479,
     "estimatedUsd": 0,
-    "unpriced": 2
+    "unpriced": 3
   },
-  "wallSec": 273
+  "wallSec": 428
 }
