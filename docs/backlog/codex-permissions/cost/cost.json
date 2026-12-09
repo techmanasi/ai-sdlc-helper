@@ -1,7 +1,7 @@
 {
   "version": 1,
   "slug": "codex-permissions",
-  "generatedAt": "2026-12-08T08:35:40",
+  "generatedAt": "2026-12-09T11:57:55",
   "priced": true,
   "runs": [
     {
@@ -288,9 +288,9 @@
       "n": 6,
       "started": "2026-12-08T08:07:57",
       "from": "red-tests",
-      "ended": null,
-      "state": null,
-      "wallSec": 1663,
+      "ended": "2026-12-08T08:35:45",
+      "state": "done",
+      "wallSec": 1668,
       "stages": [
         {
           "stage": "Red tests",
@@ -358,6 +358,25 @@
         {
           "stage": "Finalise",
           "passes": 1,
+          "wallSec": 5,
+          "models": [],
+          "usage": {
+            "rounds": 0,
+            "durationSec": 0,
+            "turns": 0,
+            "tokens": 0,
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 0
+          }
+        },
+        {
+          "stage": "Resolve conflicts",
+          "passes": 1,
           "wallSec": 0,
           "models": [],
           "usage": {
@@ -387,6 +406,50 @@
         "costUsd": 1.071787,
         "estimatedUsd": 0,
         "unpriced": 4
+      }
+    },
+    {
+      "n": 7,
+      "started": "2026-12-09T11:56:25",
+      "from": "resolve-conflicts",
+      "ended": null,
+      "state": null,
+      "wallSec": 90,
+      "stages": [
+        {
+          "stage": "Resolve conflicts",
+          "passes": 1,
+          "wallSec": 89,
+          "models": [
+            "sonnet"
+          ],
+          "usage": {
+            "rounds": 2,
+            "durationSec": 35.8,
+            "turns": 17,
+            "tokens": 3931,
+            "input": 22,
+            "output": 3909,
+            "cacheRead": 416819,
+            "cacheWrite": 68865,
+            "costUsd": 0.35627590000000003,
+            "estimatedUsd": 0,
+            "unpriced": 0
+          }
+        }
+      ],
+      "usage": {
+        "rounds": 2,
+        "durationSec": 35.8,
+        "turns": 17,
+        "tokens": 3931,
+        "input": 22,
+        "output": 3909,
+        "cacheRead": 416819,
+        "cacheWrite": 68865,
+        "costUsd": 0.35627590000000003,
+        "estimatedUsd": 0,
+        "unpriced": 0
       }
     }
   ],
@@ -499,7 +562,7 @@
     {
       "stage": "Finalise",
       "passes": 1,
-      "wallSec": 0,
+      "wallSec": 5,
       "models": [],
       "usage": {
         "rounds": 0,
@@ -514,20 +577,41 @@
         "estimatedUsd": 0,
         "unpriced": 0
       }
+    },
+    {
+      "stage": "Resolve conflicts",
+      "passes": 2,
+      "wallSec": 89,
+      "models": [
+        "sonnet"
+      ],
+      "usage": {
+        "rounds": 2,
+        "durationSec": 35.8,
+        "turns": 17,
+        "tokens": 3931,
+        "input": 22,
+        "output": 3909,
+        "cacheRead": 416819,
+        "cacheWrite": 68865,
+        "costUsd": 0.35627590000000003,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
     }
   ],
   "usage": {
-    "rounds": 12,
-    "durationSec": 1343.8670909999998,
-    "turns": 134,
-    "tokens": 4320224,
-    "input": 4221408,
-    "output": 98816,
-    "cacheRead": 7759855,
-    "cacheWrite": 398289,
-    "costUsd": 3.039725,
+    "rounds": 14,
+    "durationSec": 1379.6670909999998,
+    "turns": 151,
+    "tokens": 4324155,
+    "input": 4221430,
+    "output": 102725,
+    "cacheRead": 8176674,
+    "cacheWrite": 467154,
+    "costUsd": 3.3960008999999998,
     "estimatedUsd": 0,
     "unpriced": 8
   },
-  "wallSec": 2706
+  "wallSec": 2801
 }
