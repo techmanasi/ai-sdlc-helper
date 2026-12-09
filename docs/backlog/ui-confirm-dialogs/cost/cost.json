@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "slug": "ui-confirm-dialogs",
+  "generatedAt": "2026-12-10T01:26:50",
+  "priced": true,
+  "runs": [
+    {
+      "n": 0,
+      "started": "2026-12-09T21:22:27.299Z",
+      "from": "",
+      "ended": null,
+      "state": "stopped",
+      "wallSec": 0,
+      "stages": [],
+      "usage": {
+        "rounds": 0,
+        "durationSec": 0,
+        "turns": 0,
+        "tokens": 0,
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
+    },
+    {
+      "n": 1,
+      "started": "2026-12-10T01:22:27",
+      "from": "spec",
+      "ended": "2026-12-10T01:22:33",
+      "state": "failed",
+      "wallSec": 6,
+      "stages": [
+        {
+          "stage": "Spec",
+          "passes": 1,
+          "wallSec": 3,
+          "models": [],
+          "usage": {
+            "rounds": 0,
+            "durationSec": 0,
+            "turns": 0,
+            "tokens": 0,
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 0
+          }
+        }
+      ],
+      "usage": {
+        "rounds": 0,
+        "durationSec": 0,
+        "turns": 0,
+        "tokens": 0,
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
+    },
+    {
+      "n": 2,
+      "started": "2026-12-10T01:23:48",
+      "from": "spec",
+      "ended": "2026-12-10T01:24:28",
+      "state": "paused",
+      "wallSec": 40,
+      "stages": [
+        {
+          "stage": "Spec",
+          "passes": 1,
+          "wallSec": 38,
+          "models": [
+            "gpt-6.1-terra"
+          ],
+          "usage": {
+            "rounds": 1,
+            "durationSec": 32.1,
+            "turns": 1,
+            "tokens": 148985,
+            "input": 147970,
+            "output": 1015,
+            "cacheRead": 133632,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 1
+          }
+        }
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 32.1,
+        "turns": 1,
+        "tokens": 148985,
+        "input": 147970,
+        "output": 1015,
+        "cacheRead": 133632,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 1
+      }
+    },
+    {
+      "n": 3,
+      "started": "2026-12-10T01:26:03",
+      "from": "spec",
+      "ended": null,
+      "state": null,
+      "wallSec": 47,
+      "stages": [
+        {
+          "stage": "Spec",
+          "passes": 1,
+          "wallSec": 45,
+          "models": [
+            "gpt-6.1-terra"
+          ],
+          "usage": {
+            "rounds": 1,
+            "durationSec": 40.1,
+            "turns": 1,
+            "tokens": 129929,
+            "input": 128402,
+            "output": 1527,
+            "cacheRead": 113408,
+            "cacheWrite": 0,
+            "costUsd": null,
+            "estimatedUsd": 0,
+            "unpriced": 1
+          }
+        }
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 40.1,
+        "turns": 1,
+        "tokens": 129929,
+        "input": 128402,
+        "output": 1527,
+        "cacheRead": 113408,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 1
+      }
+    }
+  ],
+  "stages": [
+    {
+      "stage": "Spec",
+      "passes": 3,
+      "wallSec": 86,
+      "models": [
+        "gpt-6.1-terra"
+      ],
+      "usage": {
+        "rounds": 2,
+        "durationSec": 72.2,
+        "turns": 2,
+        "tokens": 278914,
+        "input": 276372,
+        "output": 2542,
+        "cacheRead": 247040,
+        "cacheWrite": 0,
+        "costUsd": null,
+        "estimatedUsd": 0,
+        "unpriced": 2
+      }
+    }
+  ],
+  "usage": {
+    "rounds": 2,
+    "durationSec": 72.2,
+    "turns": 2,
+    "tokens": 278914,
+    "input": 276372,
+    "output": 2542,
+    "cacheRead": 247040,
+    "cacheWrite": 0,
+    "costUsd": null,
+    "estimatedUsd": 0,
+    "unpriced": 2
+  },
+  "wallSec": 93
+}
