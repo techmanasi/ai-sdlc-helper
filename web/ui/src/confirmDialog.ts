@@ -53,6 +53,16 @@ export async function confirmedCall(r: ConfirmRequest, api: ConfirmApi, ctx: { p
 export function actionLabel(r: ConfirmRequest): string {
   switch (r.action) { case 'stop': return 'Stop'; case 'undo': return 'Undo'; case 'restart': return 'Restart'; case 'discard-stage': return `Discard ${r.stage}`; case 'load-draft': return 'Replace'; default: return 'Discard'; }
 }
+export function confirmOutcome(r: ConfirmRequest, label: string, outcome: { ok?: boolean; out?: string[]; err?: string[] } | null | undefined): { toast?: string; clearChoices: boolean } {
+  if (outcome?.ok === false) throw new Error(`${label}: ${outcome.err?.join(' ') || 'refused'}`);
+  const message = outcome?.out?.[outcome.out.length - 1];
+  return { ...(message === undefined ? {} : { toast: message }), clearChoices: r.action === 'discard-run' };
+}
+export function confirmGuard(r: ConfirmRequest, context: { autoPending: boolean; canLaunch: boolean; limitError: string }): string | null {
+  if (r.action !== 'restart') return null;
+  if (context.autoPending) return 'Saving auto-accept; try again in a moment';
+  return context.canLaunch ? null : context.limitError;
+}
 export function loadDraft(edited: boolean, apply: () => void, ask: () => void): void { if (edited) ask(); else apply(); }
 export function returnTarget<T>(o: { navigated: boolean; opener: T | null; actions: readonly T[]; usable: (x: T) => boolean; heading: T | null; main: T | null }): T | null {
   if (!o.navigated) {

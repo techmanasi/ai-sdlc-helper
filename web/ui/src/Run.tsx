@@ -1,5 +1,5 @@
 import { ConfirmDialog, useConfirm } from './ConfirmModal';
-import { actionLabel, confirmedCall, type ConfirmRequest } from './confirmDialog';
+import { actionLabel, confirmedCall, confirmGuard, confirmOutcome, type ConfirmRequest } from './confirmDialog';
 // One run: its stages, the questions and refused actions it waits on, its environment, files and live output, and every
 // control the engine has (start, resume, restart from a stage, stop, discard). An item with no run shows its brief.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -429,17 +429,16 @@ export function Run({ slug }: { slug: string }) {
   }
 
   async function onConfirmed(r: ConfirmRequest) {
-    if (r.action === 'restart') {
-      if (autoPending !== null) throw new Error('Saving auto-accept; try again in a moment');
-      if (!canLaunch) throw new Error(limitError);
-    }
+    const guard = confirmGuard(r, { autoPending: autoPending !== null, canLaunch, limitError });
+    if (guard) throw new Error(guard);
     const label = actionLabel(r);
     setBusy(label);
     try {
-      const o = await confirmedCall(r, api, { project, slug, env: envObj }) as { ok?: boolean; out?: string[]; err?: string[] };
-      if (r.action === 'discard-run' && o.ok !== false) setEnv(withoutChoices);
-      if (o?.ok === false) { await load(true); throw new Error(`${label}: ${(o.err || []).join(' ') || 'refused'}`); }
-      if (o?.out?.length) toast(o.out[o.out.length - 1]);
+      const o = await confirmedCall(r, api, { project, slug, env: envObj }) as { ok?: boolean; out?: string[]; err?: string[] } | null | undefined;
+      if (o?.ok === false) await load(true);
+      const result = confirmOutcome(r, label, o);
+      if (result.clearChoices) setEnv(withoutChoices);
+      if (result.toast) toast(result.toast);
       await load(true);
     } finally { setBusy(''); }
   }
