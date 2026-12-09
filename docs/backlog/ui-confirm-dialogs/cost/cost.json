@@ -1,7 +1,7 @@
 {
   "version": 1,
   "slug": "ui-confirm-dialogs",
-  "generatedAt": "2026-12-10T01:26:50",
+  "generatedAt": "2026-12-10T01:29:50",
   "priced": true,
   "runs": [
     {
@@ -118,12 +118,12 @@
       "from": "spec",
       "ended": null,
       "state": null,
-      "wallSec": 47,
+      "wallSec": 227,
       "stages": [
         {
           "stage": "Spec",
           "passes": 1,
-          "wallSec": 45,
+          "wallSec": 56,
           "models": [
             "gpt-6.1-terra"
           ],
@@ -140,18 +140,39 @@
             "estimatedUsd": 0,
             "unpriced": 1
           }
+        },
+        {
+          "stage": "Plan",
+          "passes": 1,
+          "wallSec": 169,
+          "models": [
+            "sonnet"
+          ],
+          "usage": {
+            "rounds": 1,
+            "durationSec": 162.5,
+            "turns": 34,
+            "tokens": 24201,
+            "input": 18,
+            "output": 24183,
+            "cacheRead": 787299,
+            "cacheWrite": 141413,
+            "costUsd": 0.8862479,
+            "estimatedUsd": 0,
+            "unpriced": 0
+          }
         }
       ],
       "usage": {
-        "rounds": 1,
-        "durationSec": 40.1,
-        "turns": 1,
-        "tokens": 129929,
-        "input": 128402,
-        "output": 1527,
-        "cacheRead": 113408,
-        "cacheWrite": 0,
-        "costUsd": null,
+        "rounds": 2,
+        "durationSec": 202.6,
+        "turns": 35,
+        "tokens": 154130,
+        "input": 128420,
+        "output": 25710,
+        "cacheRead": 900707,
+        "cacheWrite": 141413,
+        "costUsd": 0.8862479,
         "estimatedUsd": 0,
         "unpriced": 1
       }
@@ -161,7 +182,7 @@
     {
       "stage": "Spec",
       "passes": 3,
-      "wallSec": 86,
+      "wallSec": 97,
       "models": [
         "gpt-6.1-terra"
       ],
@@ -178,20 +199,41 @@
         "estimatedUsd": 0,
         "unpriced": 2
       }
+    },
+    {
+      "stage": "Plan",
+      "passes": 1,
+      "wallSec": 169,
+      "models": [
+        "sonnet"
+      ],
+      "usage": {
+        "rounds": 1,
+        "durationSec": 162.5,
+        "turns": 34,
+        "tokens": 24201,
+        "input": 18,
+        "output": 24183,
+        "cacheRead": 787299,
+        "cacheWrite": 141413,
+        "costUsd": 0.8862479,
+        "estimatedUsd": 0,
+        "unpriced": 0
+      }
     }
   ],
   "usage": {
-    "rounds": 2,
-    "durationSec": 72.2,
-    "turns": 2,
-    "tokens": 278914,
-    "input": 276372,
-    "output": 2542,
-    "cacheRead": 247040,
-    "cacheWrite": 0,
-    "costUsd": null,
+    "rounds": 3,
+    "durationSec": 234.7,
+    "turns": 36,
+    "tokens": 303115,
+    "input": 276390,
+    "output": 26725,
+    "cacheRead": 1034339,
+    "cacheWrite": 141413,
+    "costUsd": 0.8862479,
     "estimatedUsd": 0,
     "unpriced": 2
   },
-  "wallSec": 93
+  "wallSec": 273
 }
