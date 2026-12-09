@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PLANNED_STEPS, STAGE_STEPS, STEP_DEFS, agentStep, recordedStep, stepLinkParts, stepText } from '../src/pipeline/steps.js';
 import { conflictingFiles } from '../src/pipeline/resolve-conflicts.js';
 import { Git } from '../src/pipeline/git.js';
-import { ciChecksUrl, prUrl, stepLink } from '../web/ui/src/stepWords.js';
+import { ciChecksUrl, prUrl, showsStepSync, stepLink } from '../web/ui/src/stepWords.js';
 import { stepBanner } from '../web/ui/src/stages.js';
 import { tmp } from './helpers.js';
 
@@ -126,5 +126,16 @@ describe('the files a PR conflicts in with its base', () => {
     expect(git('status', '--porcelain')).toBe('');
     expect(conflictingFiles(g, 'HEAD', 'HEAD~1')).toEqual([]);
     expect(conflictingFiles(g, 'HEAD', 'no-such-ref')).toBeNull();
+  });
+});
+
+describe('the Sync button inside a CI step', () => {
+  const pr = 'https://github.com/o/r/pull/7';
+  it('is offered on a started CI step of a run with a pull request, and nowhere else', () => {
+    for (const state of ['live', 'open', 'ok', 'done', 'bad', 'cut']) expect(showsStepSync('run-full-suite-in-ci', state, pr)).toBe(true);
+    expect(showsStepSync('wait-for-ci', 'open', pr)).toBe(true);
+    for (const state of ['todo', 'plan']) expect(showsStepSync('run-full-suite-in-ci', state, pr)).toBe(false);
+    expect(showsStepSync('run-lint', 'open', pr)).toBe(false);
+    expect(showsStepSync('run-full-suite-in-ci', 'open', null)).toBe(false);
   });
 });
