@@ -21,3 +21,7 @@ What title and confirm/cancel labels should replace the browser confirmation for
 Where should focus go after a successful action if its original button no longer exists, such as when the action navigates away or removes the run? Returning focus to the opener is impossible in that case.
 **Suggested:** Return focus to the opening button when it still exists; otherwise move focus to the destination page's main heading or main content after navigation, or to the nearest remaining action when staying on the page.
 **Answer:** Accepted the suggestion: Return focus to the opening button when it still exists; otherwise move focus to the destination page's main heading or main content after navigation, or to the nearest remaining action when staying on the page.
+
+## Review round 1: Implement skipped (2026-12-09)
+
+All findings were missing-test and their tests already pass on the current tree.

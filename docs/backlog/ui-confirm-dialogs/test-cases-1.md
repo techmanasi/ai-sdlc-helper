@@ -22,9 +22,17 @@ The automated cases exercise the planned DOM-free controller and the UI automati
 | C60 | Opening another request clears a prior error. |
 | C61 | Shift-Tab wraps from the first action to the last. |
 
-## Remaining review findings
+| C62 | A resolved stage-discard refusal displays its error, stays open and permits a successful retry. |
+| C63 | A refusal without details displays the fallback message. |
+| C64 | Success closes the dialog and returns the final output line as a toast. |
+| C65–C66 | A whole-run discard with an undefined or null outcome closes and clears choices. |
+| C67–C68 | A successful whole-run discard clears choices; a refusal throws before choices are cleared. |
+| C69–C74 | Each other action leaves choices intact on success. |
+| C75–C76 | Restart is blocked while auto-accept saves or the launch limit is reached; the error stays in the dialog and the API is not called. |
+| C77–C80 | Stop, Undo, stage Discard and run Discard bypass the restart guards. |
+| C81 | Restart is allowed when both guards pass. |
 
-The controller tests do not cover Run's handling of resolved API outcomes. Review requires tests for each run action refusing with an error, a refusal with no error, a successful outcome, restart blocked while auto-accept is saving or the launch limit is reached, and the run discard's choices reset on success but not refusal. Those behaviors currently live inside `Run`'s `onConfirmed`, not in an importable DOM-free module. Extracting them requires a source change outside this task's permitted files; the existing controller tests do not prove them. These findings remain open.
+The new red cases require DOM-free exports `confirmOutcome(request, label, outcome)` and `confirmGuard(request, context)` in `confirmDialog.ts`, and the Run component must use them. `confirmOutcome` returns `{ toast?: string, clearChoices: boolean }` or throws for a refusal. Component wiring remains a review item because the helper tests alone do not establish that Run calls them.
 
 ## Review and browser checks
 

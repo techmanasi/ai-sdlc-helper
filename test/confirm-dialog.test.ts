@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { actionLabel, confirmController, confirmText, confirmedCall, loadDraft, returnTarget } from '../web/ui/src/confirmDialog.js';
 import type { ConfirmRequest } from '../web/ui/src/confirmDialog.js';
+import * as confirmDialog from '../web/ui/src/confirmDialog.js';
 
 const where = { worktree: '/work/tree', branch: 'feature/demo' };
 const cases: { id: string; request: ConfirmRequest; title: string; warning: string; confirmLabel: string; safeLabel: string; busyLabel: string; method: string; args: unknown[] }[] = [
@@ -48,6 +49,84 @@ describe('confirmation actions', () => {
     await ctl.confirm(work);
     expect(ctl.state().request).toBeNull();
     for (const fn of Object.values({ ...api, applyDraft })) expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+type Outcome = { ok?: boolean; out?: string[]; err?: string[] } | null | undefined;
+type OutcomeResult = { toast?: string; clearChoices: boolean };
+type GuardContext = { autoPending: boolean; canLaunch: boolean; limitError: string };
+const helpers = confirmDialog as unknown as {
+  confirmOutcome: (request: ConfirmRequest, label: string, outcome: Outcome) => OutcomeResult;
+  confirmGuard: (request: ConfirmRequest, context: GuardContext) => string | null;
+};
+const guardContext: GuardContext = { autoPending: false, canLaunch: true, limitError: 'Launch limit reached' };
+
+describe('Run confirmation outcomes', () => {
+  it('C62 keeps a refused stage discard open and retries successfully', async () => {
+    const { ctl, api, ctx } = setup();
+    const request: ConfirmRequest = { action: 'discard-stage', stageKey: 'plan', stage: 'Plan' };
+    api.discardStage.mockResolvedValueOnce({ ok: false, err: ['busy'] }).mockResolvedValueOnce({ ok: true });
+    const work = async (r: ConfirmRequest) => helpers.confirmOutcome(r, actionLabel(r), await confirmedCall(r, api, ctx) as Outcome);
+    ctl.open(request);
+    await ctl.confirm(work);
+    expect(ctl.state()).toEqual({ request, busy: false, error: 'Discard Plan: busy' });
+    await ctl.confirm(work);
+    expect(api.discardStage).toHaveBeenCalledTimes(2);
+    expect(ctl.state()).toEqual({ request: null, busy: false, error: '' });
+  });
+  it('C63 reports a refusal without details', async () => {
+    const { ctl } = setup(); const request: ConfirmRequest = { action: 'discard-stage', stageKey: 'plan', stage: 'Plan' };
+    ctl.open(request);
+    await ctl.confirm(r => helpers.confirmOutcome(r, actionLabel(r), { ok: false }));
+    expect(ctl.state()).toEqual({ request, busy: false, error: 'Discard Plan: refused' });
+  });
+  it('C64 closes a successful action and returns its last output as toast', async () => {
+    const { ctl } = setup(); const request: ConfirmRequest = { action: 'stop' };
+    let result: OutcomeResult | undefined;
+    ctl.open(request);
+    await ctl.confirm(r => { result = helpers.confirmOutcome(r, actionLabel(r), { ok: true, out: ['a', 'b'] }); });
+    expect(ctl.state().request).toBeNull();
+    expect(result).toEqual({ toast: 'b', clearChoices: false });
+  });
+  it.each([{ id: 'C65', outcome: undefined }, { id: 'C66', outcome: null }])('$id accepts a discard with no response body', async ({ outcome }) => {
+    const { ctl } = setup(); const request: ConfirmRequest = { action: 'discard-run' };
+    let result: OutcomeResult | undefined;
+    ctl.open(request);
+    await ctl.confirm(r => { result = helpers.confirmOutcome(r, actionLabel(r), outcome); });
+    expect(ctl.state()).toEqual({ request: null, busy: false, error: '' });
+    expect(result?.clearChoices).toBe(true);
+  });
+  it('C67 clears saved choices for a successful whole-run discard', () => {
+    expect(helpers.confirmOutcome({ action: 'discard-run' }, 'Discard', { ok: true }).clearChoices).toBe(true);
+  });
+  it('C68 refuses a whole-run discard before choices can be cleared', () => {
+    expect(() => helpers.confirmOutcome({ action: 'discard-run' }, 'Discard', { ok: false, err: ['busy'] })).toThrow('Discard: busy');
+  });
+  it.each(cases.filter(c => c.request.action !== 'discard-run').map((c, i) => ({ ...c, caseId: `C${69 + i}` })))('$caseId does not clear choices for $id', ({ request }) => {
+    expect(helpers.confirmOutcome(request, actionLabel(request), { ok: true }).clearChoices).toBe(false);
+  });
+});
+
+describe('Run confirmation guards', () => {
+  it.each([
+    { id: 'C75', context: { ...guardContext, autoPending: true }, error: 'Saving auto-accept; try again in a moment' },
+    { id: 'C76', context: { ...guardContext, canLaunch: false }, error: 'Launch limit reached' },
+  ])('$id keeps a guarded restart open without calling the API', async ({ context, error }) => {
+    const { ctl, api, ctx } = setup(); const request: ConfirmRequest = { action: 'restart' };
+    ctl.open(request);
+    await ctl.confirm(r => {
+      const refusal = helpers.confirmGuard(r, context);
+      if (refusal) throw new Error(refusal);
+      return confirmedCall(r, api, ctx);
+    });
+    expect(ctl.state()).toEqual({ request, busy: false, error });
+    expect(api.restart).not.toHaveBeenCalled();
+  });
+  it.each(cases.filter(c => ['stop', 'undo', 'discard-stage', 'discard-run'].includes(c.request.action)).map((c, i) => ({ ...c, caseId: `C${77 + i}` })))('$caseId does not guard $id when restart is blocked', ({ request }) => {
+    expect(helpers.confirmGuard(request, { ...guardContext, autoPending: true, canLaunch: false })).toBeNull();
+  });
+  it('C81 permits restart when both launch guards pass', () => {
+    expect(helpers.confirmGuard({ action: 'restart' }, guardContext)).toBeNull();
   });
 });
 
