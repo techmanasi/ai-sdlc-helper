@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { confirmController, confirmText, confirmedCall, loadDraft, returnTarget } from '../web/ui/src/confirmDialog.js';
+import { actionLabel, confirmController, confirmText, confirmedCall, loadDraft, returnTarget } from '../web/ui/src/confirmDialog.js';
 import type { ConfirmRequest } from '../web/ui/src/confirmDialog.js';
 
 const where = { worktree: '/work/tree', branch: 'feature/demo' };
@@ -22,6 +22,9 @@ function setup() {
 }
 
 describe('confirmation actions', () => {
+  it.each(cases.map((c, i) => ({ ...c, caseId: `C${52 + i}`, label: ['Stop', 'Undo', 'Discard Plan', 'Restart', 'Discard', 'Discard', 'Replace'][i] })))('$caseId identifies $id for action feedback', ({ request, label }) => {
+    expect(actionLabel(request)).toBe(label);
+  });
   it.each(cases)('$id supplies exact dialog text and location', ({ request, title, warning, confirmLabel, safeLabel, busyLabel }) => {
     expect(confirmText(request)).toEqual({ title, warning, confirmLabel, safeLabel, busyLabel, worktree: request.action === 'load-draft' ? '' : where.worktree, branch: request.action === 'load-draft' ? '' : where.branch });
   });
@@ -49,6 +52,23 @@ describe('confirmation actions', () => {
 });
 
 describe('confirmation controller and helpers', () => {
+  it('C59 ignores confirmation and cancellation while closed', async () => {
+    const { ctl } = setup(); const work = vi.fn();
+    expect(ctl.cancel()).toBe(false);
+    await ctl.confirm(work);
+    expect(work).not.toHaveBeenCalled();
+    expect(ctl.state()).toEqual({ request: null, busy: false, error: '' });
+  });
+  it('C60 clears a previous error when opening another request', async () => {
+    const { ctl } = setup(); ctl.open(cases[0].request);
+    await ctl.confirm(vi.fn().mockRejectedValue(new Error('failed')));
+    ctl.open(cases[1].request);
+    expect(ctl.state()).toEqual({ request: cases[1].request, busy: false, error: '' });
+  });
+  it('C61 wraps Shift-Tab from the first action to the last', () => {
+    const { ctl } = setup(); ctl.open(cases[0].request);
+    expect(ctl.key({ key: 'Tab', shiftKey: true }, ['safe', 'confirm'], 'safe')).toEqual({ kind: 'focus', target: 'confirm' });
+  });
   it('C36 opens a request and publishes a new state', () => {
     const changed = vi.fn();
     const ctl = confirmController<ConfirmRequest>(changed);

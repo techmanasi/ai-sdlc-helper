@@ -17,6 +17,14 @@ The automated cases exercise the planned DOM-free controller and the UI automati
 | C44–C49 | Focus target selects usable opener, next action, previous action, navigation heading, navigation main, or fallback heading, respectively. |
 | C50 | Missing location is represented by empty values. |
 | C51 | Automation exposes the seven selectors and three confirmation commands. |
+| C52–C58 | Action feedback labels for Stop, Undo, stage Discard, Restart, run Discard, triage Discard and draft replacement. |
+| C59 | A closed controller rejects cancellation and does not run confirmation work. |
+| C60 | Opening another request clears a prior error. |
+| C61 | Shift-Tab wraps from the first action to the last. |
+
+## Remaining review findings
+
+The controller tests do not cover Run's handling of resolved API outcomes. Review requires tests for each run action refusing with an error, a refusal with no error, a successful outcome, restart blocked while auto-accept is saving or the launch limit is reached, and the run discard's choices reset on success but not refusal. Those behaviors currently live inside `Run`'s `onConfirmed`, not in an importable DOM-free module. Extracting them requires a source change outside this task's permitted files; the existing controller tests do not prove them. These findings remain open.
 
 ## Review and browser checks
 
