@@ -244,6 +244,7 @@ describe('the agent check before the baseline', () => {
     const e = await checkAgent(c.ctx, 'implement').catch(x => x);
     expect(e).toMatchObject({ code: 1, cause: 'error' });
     expect(e.reason).toMatch(/failed before the stage started: .*model not found/);
+    expect(fs.readFileSync(path.join(c.root, 'items/s/logs/errors.log'), 'utf8')).toContain('model not found: opus-9');
     const off = check({ rc: 2 }, { SDLC_AGENT_CHECK: 'off' });
     await checkAgent(off.ctx, 'implement');
     expect(off.spawn).not.toHaveBeenCalled();
