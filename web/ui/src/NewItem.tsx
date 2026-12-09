@@ -1,3 +1,5 @@
+import { ConfirmDialog, useConfirm } from './ConfirmModal';
+import { confirmedCall, loadDraft, type ConfirmRequest } from './confirmDialog';
 // A new backlog item: slug, type, title and the brief (the triage skill's sections as a template), with a preview.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, type DraftStatus, type SettingsView, type TriageDraft, type TriageEvent, type TriageItem, type TriageQuestion, type TriageRun, type TriageState } from './api';
@@ -47,7 +49,7 @@ export function mapPriority(v: string): { value: string; note: string } {
 type Draft = TriageDraft & { status: DraftStatus };
 
 /** The drawer of the triage agent: a report goes in; drafts come out, to load into the form one at a time. */
-function TriageDrawer({ known, onLoad, onClose, onRun }: { known: TriageRun | null; onLoad: (d: Draft) => void; onClose: () => void; onRun: (run: TriageRun | null) => void }) {
+function TriageDrawer({ known, onLoad, onClose, onRun }: { known: TriageRun | null; onLoad: (d: Draft, opener: HTMLElement) => void; onClose: () => void; onRun: (run: TriageRun | null) => void }) {
   const { project, toast } = useApp();
   const [run, setRun] = useState<TriageRun | null>(null);
   const [state, setState] = useState<TriageState | ''>('');
@@ -60,7 +62,7 @@ function TriageDrawer({ known, onLoad, onClose, onRun }: { known: TriageRun | nu
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [error, setError] = useState('');
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const confirmation = useConfirm();
   const [busy, setBusy] = useState(false);
   const streams = useRef<AbortController[]>([]);
 
@@ -173,7 +175,7 @@ function TriageDrawer({ known, onLoad, onClose, onRun }: { known: TriageRun | nu
               <div class="row">
                 <span class="mono grow">{d.slug}</span>
                 <span class="small muted">{d.status}</span>
-                <button class="btn btn-s" type="button" disabled={d.status !== 'pending'} onClick={() => onLoad(d)}>Load into form</button>
+                <button class="btn btn-s" type="button" disabled={d.status !== 'pending'} onClick={e => onLoad(d, e.currentTarget)}>Load into form</button>
                 <button class="btn btn-s" type="button" disabled={busy || d.status !== 'pending'} onClick={() => act(() => api.triageSkip(project, id, d.slug), () => toast(`Skipped ${d.slug}`))}>Skip</button>
               </div>
             ))}
@@ -189,16 +191,18 @@ function TriageDrawer({ known, onLoad, onClose, onRun }: { known: TriageRun | nu
               streams.current.forEach(a => a.abort()); streams.current = []; setLog([]);
               attach(signal => api.triageEvents(project, id, apply, signal));
             })}>Resume</button>}
-            {confirmDiscard ? (
-              <>
-                <span class="small">Delete the run, its worktree and its drafts?</span>
-                <button class="btn" type="button" disabled={busy} onClick={() => act(() => api.triageDiscard(project, id), () => { setConfirmDiscard(false); setRun(null); setState(''); setDrafts([]); setItems([]); setQuestions(null); setLog([]); })}>Yes, discard</button>
-                <button class="btn" type="button" onClick={() => setConfirmDiscard(false)}>No</button>
-              </>
-            ) : <button class="btn" type="button" disabled={busy} onClick={() => setConfirmDiscard(true)}>Discard</button>}
+            <button class="btn" type="button" disabled={busy} onClick={e => confirmation.ask({ action: 'discard-triage', runId: id, worktree: run.worktree }, e.currentTarget)}>Discard</button>
           </div>
         )}
       </div>
+      <ConfirmDialog {...confirmation} onConfirm={async (r: ConfirmRequest) => {
+        setBusy(true); setError('');
+        try {
+          await confirmedCall(r, api, { project });
+          setRun(null); setState(''); setDrafts([]); setItems([]); setQuestions(null); setLog([]);
+          await refresh();
+        } finally { setBusy(false); }
+      }} />
     </section>
   );
 }
@@ -258,11 +262,13 @@ export function NewItem({ taken, edit }: { taken: string[]; edit?: { slug: strin
   const locked = edit ? !loaded?.editable || busy : false;
 
   const edited = Boolean(slug || title || type !== 'feature' || priority !== 'P2 (normal)' || brief !== template('', 'feature', 'P2 (normal)'));
-  const onLoad = (d: Draft) => {
-    if (edited && !window.confirm('Replace the current form with the draft?')) return;
+  const confirmation = useConfirm<{ action: 'load-draft'; draft: Draft }>();
+  const applyDraft = (d: Draft) => {
     const mapped = mapPriority(d.priority);
     setSlug(d.slug); setType(d.type); setPriority(mapped.value); setPriorityNote(mapped.note); setTitle(d.title); setBrief(d.brief);
   };
+
+  const onLoad = (d: Draft, opener: HTMLElement) => loadDraft(edited, () => applyDraft(d), () => confirmation.ask({ action: 'load-draft', draft: d }, opener));
 
   const slugOk = /^[a-z0-9][a-z0-9-]*$/.test(slug);
   const slugFree = !taken.includes(slug);
@@ -438,6 +444,7 @@ export function NewItem({ taken, edit }: { taken: string[]; edit?: { slug: strin
         <a class="btn" href={`#${edit ? edit.back : '/board'}`} onClick={e => { e.preventDefault(); go(edit ? edit.back : '/board'); }}>Cancel</a>
         <span class="mono small muted" style={{ marginLeft: 'auto' }}>writes in the main working tree · not committed</span>
       </div>
+      <ConfirmDialog {...confirmation} onConfirm={r => confirmedCall(r, api, { project, applyDraft: () => applyDraft(r.draft) })} />
     </div>
   );
 }
