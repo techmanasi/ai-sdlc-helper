@@ -1,12 +1,12 @@
 # Cost of ui-confirm-dialogs
 
-Written by the pipeline at 2026-12-10 03:16 from `logs/attempts.jsonl`; updated with each stage's commit.
+Written by the pipeline at 2026-12-10 14:16 from `logs/attempts.jsonl`; updated with each stage's commit.
 `≈` marks dollars estimated from the model's list price (the agent reported tokens only); `free` is a model that cost
 nothing; `no price` is a round with tokens whose model has no known price.
 
-**Total: $4.38 · 4.14M tokens · 43m 36s run time · 23m 07s agent time · 9 runs**
+**Total: $4.38 · 4.64M tokens · 50m 46s run time · 25m 29s agent time · 10 runs**
 
-11 rounds with tokens and no price are not in the dollar figures.
+13 rounds with tokens and no price are not in the dollar figures.
 
 ## By stage, all runs
 
@@ -14,12 +14,12 @@ nothing; `no price` is a round with tokens whose model has no known price.
 | --- | --: | --: | --: | --: | --- | --: | --: | --: | --: | --: | --: |
 | Spec | 3 | 1m 37s | 1m 12s | 2 | gpt-6.1-terra | 276.4k | 2.5k | 247.0k | 0 | 278.9k | no price |
 | Plan | 1 | 2m 58s | 2m 43s | 1 | sonnet | 18 | 24.2k | 787.3k | 141.4k | 24.2k | $0.89 |
-| Red tests | 5 | 9m 49s | 7m 49s | 5 | gpt-6.1-terra | 2.22M | 16.8k | 2.08M | 0 | 2.24M | no price |
+| Red tests | 6 | 11m 25s | 9m 05s | 6 | gpt-6.1-terra | 2.64M | 19.1k | 2.46M | 0 | 2.66M | no price |
 | Implement | 3 | 20m 39s | 4m 30s | 3 | gpt-6.1-terra | 1.47M | 9.6k | 1.39M | 0 | 1.48M | no price |
-| Review | 9 | 8m 05s | 6m 53s | 6 | opus, gemini-4-hydrogen-medium | 77.8k | 42.1k | 2.54M | 291.5k | 119.9k | $3.49 |
-| Finalise | 2 | 7s | 0s | 0 | — | 0 | 0 | 0 | 0 | 0 | — |
-| Resolve conflicts | 1 | 0s | 0s | 0 | — | 0 | 0 | 0 | 0 | 0 | — |
-| **Total** |  | **43m 36s** | **23m 07s** | **17** |  | 4.04M | 95.2k | 7.04M | 432.9k | **4.14M** | **$4.38** |
+| Review | 10 | 9m 24s | 7m 59s | 7 | opus, gemini-4-hydrogen-medium | 146.3k | 50.8k | 2.54M | 291.5k | 197.1k | $3.49 |
+| Finalise | 2 | 4m 19s | 0s | 0 | — | 0 | 0 | 0 | 0 | 0 | — |
+| Resolve conflicts | 2 | 0s | 0s | 0 | — | 0 | 0 | 0 | 0 | 0 | — |
+| **Total** |  | **50m 46s** | **25m 29s** | **19** |  | 4.53M | 106.2k | 7.42M | 432.9k | **4.64M** | **$4.38** |
 
 ## By run
 
@@ -33,7 +33,8 @@ nothing; `no price` is a round with tokens whose model has no known price.
 | 5 | 2026-12-10 02:05 | review | failed | 8m 45s | 3 | 617.9k | $0.54 |
 | 6 | 2026-12-10 03:09 | review | failed | 6s | 0 | 0 | — |
 | 7 | 2026-12-10 03:11 | review | failed | 6s | 0 | 0 | — |
-| 8 | 2026-12-10 03:14 | review | running | 1m 42s | 1 | 87.4k | no price |
+| 8 | 2026-12-10 03:14 | review | failed | 5m 54s | 1 | 87.4k | no price |
+| 9 | 2026-12-10 14:13 | review | running | 2m 58s | 2 | 502.9k | no price |
 
 ### Run 1: 2026-12-10 01:22, from spec, failed
 
@@ -87,9 +88,17 @@ nothing; `no price` is a round with tokens whose model has no known price.
 | --- | --: | --: | --: | --- | --: | --: |
 | Review | 3s | 0s | 0 | — | 0 | — |
 
-### Run 8: 2026-12-10 03:14, from review, running
+### Run 8: 2026-12-10 03:14, from review, failed
 
 | Stage | Time | Agent time | Rounds | Models | Tokens | Cost |
 | --- | --: | --: | --: | --- | --: | --: |
 | Review | 1m 38s | 1m 24s | 1 | gemini-4-hydrogen-medium | 87.4k | no price |
-| Finalise | 1s | 0s | 0 | — | 0 | — |
+| Finalise | 4m 13s | 0s | 0 | — | 0 | — |
+| Resolve conflicts | 0s | 0s | 0 | — | 0 | — |
+
+### Run 9: 2026-12-10 14:13, from review, running
+
+| Stage | Time | Agent time | Rounds | Models | Tokens | Cost |
+| --- | --: | --: | --: | --- | --: | --: |
+| Review | 1m 19s | 1m 06s | 1 | gemini-4-hydrogen-medium | 77.1k | no price |
+| Red tests | 1m 36s | 1m 16s | 1 | — | 425.8k | no price |

@@ -1,5 +1,11 @@
 {
-  "verdict": "pass",
-  "blockers": [],
+  "verdict": "changes",
+  "blockers": [
+    {
+      "file": "web/ui/src/ConfirmModal.tsx",
+      "criterion": "Dialog behavior (modal isolation) & PR review P2: block the command palette shortcut while a confirmation dialog is open",
+      "reason": "In web/ui/src/ConfirmModal.tsx:34-40, onKeyDown delegates to ctl.key -> dialogKey, which returns { kind: 'none' } for Ctrl-K and Cmd-K. Because neither e.preventDefault() nor e.stopPropagation() is called for that shortcut, the keydown event bubbles from the dialog to the window listener in web/ui/src/App.tsx:155-158 and toggles the command palette, allowing navigation away while a confirmation is open (idle or busy). Put the shortcut-suppression decision in a plain web/ui/src module (web/ui/src/confirmDialog.ts) so ConfirmModal.tsx suppresses Ctrl-K and Cmd-K (preventDefault + stopPropagation) whenever a confirmation is open, both idle and busy, and add a test in test/confirm-dialog.test.ts using an event object whose key, ctrlKey, and metaKey are prototype getters (like a real KeyboardEvent)."
+    }
+  ],
   "missingTests": []
 }

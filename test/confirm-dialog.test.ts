@@ -140,6 +140,38 @@ describe('Run confirmation guards', () => {
 });
 
 describe('confirmation controller and helpers', () => {
+  it.each([
+    { id: 'C86', ctrl: true, meta: false, busy: false },
+    { id: 'C87', ctrl: false, meta: true, busy: false },
+    { id: 'C88', ctrl: true, meta: false, busy: true },
+    { id: 'C89', ctrl: false, meta: true, busy: true },
+  ])('$id suppresses the command palette shortcut while busy=$busy', async ({ ctrl, meta, busy }) => {
+    const { ctl } = setup();
+    ctl.open(cases[0].request);
+    let finish = () => {};
+    const pending = busy ? ctl.confirm(() => new Promise<void>(resolve => { finish = resolve; })) : undefined;
+    const preventDefault = vi.fn(); const stopPropagation = vi.fn();
+    class Shortcut {
+      get key() { return 'k'; }
+      get ctrlKey() { return ctrl; }
+      get metaKey() { return meta; }
+      preventDefault = preventDefault;
+      stopPropagation = stopPropagation;
+    }
+    const shortcut = (confirmDialog as unknown as { suppressConfirmShortcut: (event: Shortcut) => boolean }).suppressConfirmShortcut;
+    expect(shortcut(new Shortcut())).toBe(true);
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    expect(ctl.state().request).toEqual(cases[0].request);
+    finish(); await pending;
+  });
+  it('C90 leaves an ordinary key available to the dialog', () => {
+    const preventDefault = vi.fn(); const stopPropagation = vi.fn();
+    const shortcut = (confirmDialog as unknown as { suppressConfirmShortcut: (event: { key: string; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void; stopPropagation: () => void }) => boolean }).suppressConfirmShortcut;
+    expect(shortcut({ key: 'Tab', ctrlKey: false, metaKey: false, preventDefault, stopPropagation })).toBe(false);
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(stopPropagation).not.toHaveBeenCalled();
+  });
   it('C82 cancels on Escape with prototype-backed keyboard fields', async () => {
     const { ctl, api, applyDraft, work } = setup();
     ctl.open(cases[0].request);

@@ -21,7 +21,6 @@ The automated cases exercise the planned DOM-free controller and the UI automati
 | C59 | A closed controller rejects cancellation and does not run confirmation work. |
 | C60 | Opening another request clears a prior error. |
 | C61 | Shift-Tab wraps from the first action to the last. |
-
 | C62 | A resolved stage-discard refusal displays its error, stays open and permits a successful retry. |
 | C63 | A refusal without details displays the fallback message. |
 | C64 | Success closes the dialog and returns the final output line as a toast. |
@@ -35,8 +34,12 @@ The automated cases exercise the planned DOM-free controller and the UI automati
 | C83 | Tab from a prototype-backed keyboard event wraps from confirm to safe. |
 | C84 | Shift-Tab from a prototype-backed keyboard event wraps from safe to confirm. |
 | C85 | Escape from a prototype-backed keyboard event cannot dismiss a busy dialog. |
+| C86–C89 | Ctrl-K and Cmd-K from prototype-backed keyboard events prevent default and propagation while the dialog is idle and busy, respectively. |
+| C90 | An ordinary key is not suppressed by the command palette shortcut handler. |
 
 The new red cases require DOM-free exports `confirmOutcome(request, label, outcome)` and `confirmGuard(request, context)` in `confirmDialog.ts`, and the Run component must use them. `confirmOutcome` returns `{ toast?: string, clearChoices: boolean }` or throws for a refusal. Component wiring remains a review item because the helper tests alone do not establish that Run calls them.
+
+The shortcut cases require a DOM-free `suppressConfirmShortcut(event): boolean` export that calls both event methods for Ctrl-K or Cmd-K and returns whether it suppressed the event. The modal must invoke it for keydown while open; verify that wiring in the browser.
 
 ## Review and browser checks
 
