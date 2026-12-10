@@ -63,6 +63,12 @@ const treePaths = (ctx: Ctx): string[] => {
   const raw = ctx.git.run('ls-files', '-z', '-m', '-o', '-d', '--exclude-standard');
   return [...new Set(raw.split('\0').filter(Boolean))].filter(f => f !== ctx.backlog && !skip.some(s => f.startsWith(s)));
 };
+/** The files of the change that `git diff` leaves out because nothing committed them yet, as the Review prompt names them. */
+const newFilesNote = (ctx: Ctx): string => {
+  const untracked = new Set(ctx.git.run('ls-files', '-z', '-o', '--exclude-standard').split('\0').filter(Boolean));
+  const files = treePaths(ctx).filter(f => untracked.has(f)).sort();
+  return files.length ? `These files are new and not committed, so that diff does not show them. They are part of the change: read each one.\n${files.map(f => `- ${f}`).join('\n')}` : '';
+};
 const readOrNull = (ctx: Ctx, f: string): Buffer | null => { try { return fs.readFileSync(path.join(ctx.root, f)); } catch { return null; } };
 
 /** The files that are changed in the tree now (source and tests, not the run's documents and logs), with their contents. */
@@ -112,7 +118,7 @@ const reviewerStage = (i: number): AgentStage => (i === 1 ? 'review' : `review-$
 /** One Review round: one reviewer, or in multi mode several plus a summariser; returns the merged verdict. */
 async function reviewRound(ctx: Ctx, round: number): Promise<Verdict> {
   const { mode, reviewers } = ctx.config.review;
-  const base = { REVIEW_ROUND: String(round) };
+  const base = { REVIEW_ROUND: String(round), NEW_FILES: newFilesNote(ctx) };
   setAside(ctx, [`${ctx.docs}/review.json`]);
   ctx.status.attempt = '1/1';
   ctx.status.write();
