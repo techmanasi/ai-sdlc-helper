@@ -42,6 +42,10 @@ describe('Review findings are acted on', () => {
     expect(reds[0]).not.toContain('no argument gives NaN');
     expect(reds[1]).toContain('[blocker] src/sum.mjs: sum of nothing is 0: no argument gives NaN');
     expect(JSON.parse(read(f.dir, `${DOCS}/review.json`)).verdict).toBe('pass');
+    // Implement's new file is not committed at Review, so the prompt names it: `git diff` does not show it.
+    const review = r.prompts.split('== ').find(p => p.startsWith('review'))!;
+    expect(review).toContain('- src/sum.mjs');
+    expect(review).not.toContain(`- ${DOCS}/`);
     const rounds = readReviewRounds(f.dir, LOG);
     expect(rounds.map(x => [x.round, x.verdict])).toEqual([[1, 'changes'], [2, 'pass']]);
     expect(rounds[0].findings.map(x => x.status)).toEqual(['fixed']);
