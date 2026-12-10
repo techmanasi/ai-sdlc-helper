@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { confirmController, confirmText, returnTarget, type ConfirmRequest, type ConfirmState } from './confirmDialog.js';
+import { confirmController, confirmText, returnTarget, suppressConfirmShortcut, type ConfirmRequest, type ConfirmState } from './confirmDialog.js';
 import { focusable } from './dialog.js';
 import { ErrorBox, Spinner } from './ui';
 
@@ -19,6 +19,12 @@ export function ConfirmDialog<R extends ConfirmRequest>({ state, ctl, origin, on
   const open = state.request !== null;
   useEffect(() => {
     if (!open) return;
+    const suppress = (e: KeyboardEvent) => { suppressConfirmShortcut(e); };
+    window.addEventListener('keydown', suppress, true);
+    return () => window.removeEventListener('keydown', suppress, true);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
     root.current?.querySelector<HTMLElement>('.confirm-safe')?.focus();
     return () => { const saved = origin.current; setTimeout(() => {
       if (!saved) return;
@@ -32,6 +38,7 @@ export function ConfirmDialog<R extends ConfirmRequest>({ state, ctl, origin, on
   if (!state.request) return null;
   const t = confirmText(state.request);
   return <div class="overlay confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-warning" tabIndex={-1} ref={root} onClick={e => ctl.backdrop(e.target === e.currentTarget)} onKeyDown={e => {
+    if (suppressConfirmShortcut(e)) return;
     const wrappers = Array.from(root.current?.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]') || []).map(el => ({ el, disabled: el.matches(':disabled'), visible: el.getClientRects().length > 0, tabIndex: el.tabIndex }));
     const items = focusable(wrappers).map(x => x.el);
     const action = ctl.key(e, items, document.activeElement as HTMLElement | null);

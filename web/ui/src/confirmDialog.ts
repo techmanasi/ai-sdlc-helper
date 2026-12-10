@@ -17,6 +17,12 @@ export function confirmText(r: ConfirmRequest): ConfirmText {
   return { title, warning, confirmLabel, safeLabel, busyLabel, worktree: 'worktree' in r ? r.worktree || '' : '', branch: 'branch' in r ? r.branch || '' : '' };
 }
 export interface ConfirmState<R> { request: R | null; busy: boolean; error: string }
+export function suppressConfirmShortcut(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'preventDefault' | 'stopPropagation'>): boolean {
+  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k') return false;
+  e.preventDefault();
+  e.stopPropagation();
+  return true;
+}
 export function confirmController<R extends ConfirmRequest>(onChange: (s: ConfirmState<R>) => void) {
   let s: ConfirmState<R> = { request: null, busy: false, error: '' };
   const set = (next: ConfirmState<R>) => { s = next; onChange(s); };
