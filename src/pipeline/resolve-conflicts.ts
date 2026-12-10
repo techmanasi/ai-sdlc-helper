@@ -2,6 +2,7 @@
 // merge commits), resolve conflicts commit by commit, verify, and push with --force-with-lease (never a bare --force).
 // Documentation conflicts are resolved by keeping both sides; a code or test conflict goes to an agent, and any doubt
 // stops the stage without pushing and offers a follow-up backlog item (<slug>-resolve-conflict-N) the user may add.
+import { commitSyncedDocs } from './pr-link.js';
 import fs from 'node:fs';
 import { recordConflictChanges } from './test-list.js';
 import os from 'node:os';
@@ -962,6 +963,7 @@ async function resolveConflictsRound(ctx: Ctx, opts: { inline?: InlineResolve; m
     const shared = sharedReviewersText(REVIEWERS.slice(0, reviewerCount(ctx.env)).map(st => stageModelKey(ctx, st)));
     if (shared) ctx.out(`   WARNING: ${shared}; if the agent doubts a resolution, no reviewer will be asked. Give each its own agent or model.`);
   }
+  commitSyncedDocs(ctx);
   const questions = at(ctx, `${ctx.docs}/questions.md`);
   if (!inline && ctx.from === 'resolve-conflicts' && fs.existsSync(at(ctx, `${ctx.log}/${FOLLOW_UP}`)) && fs.existsSync(questions)) {
     stage(ctx, RESOLVE_STAGE);
