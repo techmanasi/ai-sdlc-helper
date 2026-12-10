@@ -52,6 +52,25 @@ export function commitPrLink(ctx: Pick<Ctx, 'root' | 'docs' | 'log' | 'env' | 'o
   }, [`${ctx.docs}/brief.md`], `chore(${ctx.slug}): link pull request`, 'the pull request link');
 }
 
+/**
+ * Commits what a Sync PR wrote while the run was going (the review comments, the CI failure): it leaves the commit to
+ * the run, and after Finalise nothing else would make one, so Resolve conflicts refused the checkout as uncommitted.
+ * Nothing changed makes no commit and no push.
+ */
+export function commitSyncedDocs(ctx: Pick<Ctx, 'root' | 'docs' | 'log' | 'out' | 'git' | 'slug' | 'branch'>): void {
+  const files = ['pr-comments.md', 'ci-failure.md'].map(f => `${ctx.docs}/${f}`);
+  let status: string;
+  try { status = ctx.git.run('status', '--porcelain', '--', ...files); } catch (e) { keepError(ctx, 'look for synced PR files', (e as Error).message); return; }
+  if (!status.trim()) return;
+  commitRunDoc({
+    git: (...a) => ctx.git.run(...a),
+    branch: ctx.branch,
+    keepError: (where, text) => keepError(ctx, where, text),
+    warn: l => ctx.out(l),
+    see: `${ctx.log}/errors.log`,
+  }, files, `chore(${ctx.slug}): sync PR comments`, 'what Sync PR brought');
+}
+
 /** What commitRunDoc needs of the checkout it commits in. */
 export interface RunDocCheckout {
   /** Runs git in the checkout; throws with git's message when it fails. */
