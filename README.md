@@ -10,6 +10,40 @@ It works with the project's own language, test framework and database: it detect
 
 A recorded run in a small demo project, sped up.
 
+## Red tests, the test lock and Review
+
+Red tests writes failing tests first, then locks them: Implement has to make them pass without changing them. The Red tests tile shows the lock. It opens when the tests are to be written or repaired again (Review findings, Test repair, or a retry from Red tests or earlier) and closes once they are locked again.
+
+![The stage tiles twice: Red tests marked "locked" while Review runs, then "unlocked" while its second round writes a test for a Review finding](docs/images/test-lock.png)
+
+### The review loop
+
+When Review asks for changes, the findings go back to Red tests and Implement, and Review runs again (`review.maxLoops`, 2 by default). In this recording Review finds a regular expression that gets very slow on long input; the lock opens, a test for it is written and locked, the code is fixed and the second round passes.
+
+![A run in which Review sends a finding back: Red tests unlocks, adds a test and locks again, Implement fixes the code and Review passes](docs/images/review-loop.gif)
+
+### Independent reviewers
+
+With `review.mode: "multi"`, several reviewers (`review.reviewers`: 2 to 5, 2 by default) each write their own report and a summariser merges them. Each can use its own agent and model (stages `review`, `review-2` … and `review-summary`), and no two of them, the summariser included, may use the same one:
+
+```json
+{
+  "review": { "mode": "multi", "reviewers": 3 },
+  "agent": {
+    "stages": {
+      "review": { "model": "sonnet" },
+      "review-2": { "harness": "codex", "model": "gpt-6.1-terra" },
+      "review-3": { "model": "opus" },
+      "review-summary": { "model": "haiku" }
+    }
+  }
+}
+```
+
+![Three reviewers on one run: two report the same blocker, the third passes, the summary merges them, and a second round passes after the fix](docs/images/independent-reviewers.gif)
+
+The images above come from real runs in small demo projects; the animations are sped up.
+
 ## Requirements
 - Node 18.18 or newer to run the tool. Your project may use any Node version: when it asks for another one (`.nvmrc`, `.node-version`, `.tool-versions`, `volta.node` or `engines.node`), its commands run through fnm, Volta, nvm or npx.
 - git.
