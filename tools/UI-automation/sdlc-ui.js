@@ -8,10 +8,17 @@
 // Plain browser script, no imports, no build: it sets `globalThis.sdlcUI` and returns it.
 (function sdlcUiTool(root) {
   'use strict';
-  const VERSION = 2;
+  const VERSION = 3;
 
   /** Every hook into the UI's markup (web/ui/src). Class and id names only; buttons are found by their label. */
   const SELECTORS = {
+    confirmDialog: '.confirm-overlay[role="dialog"]',
+    confirmTitle: '#confirm-title',
+    confirmWarning: '#confirm-warning',
+    confirmWorktree: '.confirm-worktree',
+    confirmBranch: '.confirm-branch',
+    confirmSafe: '.confirm-safe',
+    confirmGo: '.confirm-go',
     main: 'main.main',
     project: '#proj',
     version: '.brand .muted',
@@ -971,10 +978,28 @@
     return editorDialog();
   }
 
+  function confirmDialog() {
+    const dialog = $(SELECTORS.confirmDialog);
+    if (!dialog) return null;
+    const safe = $(SELECTORS.confirmSafe, dialog), go = $(SELECTORS.confirmGo, dialog);
+    return { title: text($(SELECTORS.confirmTitle, dialog)), warning: text($(SELECTORS.confirmWarning, dialog)), worktree: text($(SELECTORS.confirmWorktree, dialog)), branch: text($(SELECTORS.confirmBranch, dialog)), safe: text(safe), confirm: text(go), busy: go?.getAttribute('aria-disabled') === 'true', errors: $$(SELECTORS.error, dialog).map(text) };
+  }
+  function confirmClick(selector) {
+    const dialog = $(SELECTORS.confirmDialog);
+    if (!dialog) throw new Error('No confirmation dialog');
+    const button = $(selector, dialog);
+    if (!button || button.getAttribute('aria-disabled') === 'true') throw new Error('Confirmation is busy');
+    button.click();
+  }
+  function confirmAccept() { confirmClick(SELECTORS.confirmGo); }
+  function confirmCancel() { confirmClick(SELECTORS.confirmSafe); }
+
   /** A short summary of the current screen: start here. */
   function snapshot() {
     const r = route();
     const base = { route: r, top: top(), toasts: toasts(), errors: errors() };
+    const confirm = confirmDialog();
+    if (confirm) base.confirm = confirm;
     if (r.startsWith('/run/') && base.errors.length && !$(SELECTORS.heroTitle)) return base;
     if (r.startsWith('/run/')) return { ...base, run: run() };
     if (r === '/completed') return { ...base, tasks: completedTabs(), panels: panelTitles() };
@@ -994,7 +1019,7 @@
   const api = {
     VERSION, SELECTORS,
     // frame
-    route, go, top, toasts, errors, snapshot, waitFor, sleep,
+    route, go, top, toasts, errors, snapshot, waitFor, sleep, confirmDialog, confirmAccept, confirmCancel,
     // generic
     click, buttons, findButton, panel, panelTitles, setValue, setChecked, text,
     // board

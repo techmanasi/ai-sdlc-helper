@@ -1,3 +1,5 @@
+import { ConfirmDialog, useConfirm } from './ConfirmModal';
+import { actionLabel, confirmedCall, confirmGuard, confirmOutcome, type ConfirmRequest } from './confirmDialog';
 // One run: its stages, the questions and refused actions it waits on, its environment, files and live output, and every
 // control the engine has (start, resume, restart from a stage, stop, discard). An item with no run shows its brief.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -237,7 +239,7 @@ export function Run({ slug }: { slug: string }) {
   /** Why "Open in editor" failed (the server spawns the editor; its error shows here, not as a toast). */
   const [editorErr, setEditorErr] = useState('');
   const syncLabel = useSyncLabel(busy === 'Sync PR', project, slug);
-  const [confirm, setConfirm] = useState('');
+  const confirmation = useConfirm();
   /** A run-level override picked but not confirmed yet: a popup explains what it overrides before it is applied. */
   const [forceAsk, setForceAsk] = useState<{ key: string; value: string } | null>(null);
   const [answers, setAnswers] = useState<Record<number, string>>({});
@@ -423,7 +425,7 @@ export function Run({ slug }: { slug: string }) {
   });
 
   async function act(label: string, work: () => Promise<{ ok?: boolean; out?: string[]; err?: string[] } | unknown>) {
-    setBusy(label); setConfirm('');
+    setBusy(label);
     try {
       const o = await work() as { ok?: boolean; out?: string[]; err?: string[] };
       if (o && o.ok === false) toast(`${label}: ${(o.err || []).join(' ') || 'refused'}`);
@@ -431,6 +433,21 @@ export function Run({ slug }: { slug: string }) {
       await load(true);
     } catch (e) { toast(`${label}: ${(e as Error).message}`); }
     setBusy('');
+  }
+
+  async function onConfirmed(r: ConfirmRequest) {
+    const guard = confirmGuard(r, { autoPending: autoPending !== null, canLaunch, limitError });
+    if (guard) throw new Error(guard);
+    const label = actionLabel(r);
+    setBusy(label);
+    try {
+      const o = await confirmedCall(r, api, { project, slug, env: envObj }) as { ok?: boolean; out?: string[]; err?: string[] } | null | undefined;
+      if (o?.ok === false) await load(true);
+      const result = confirmOutcome(r, label, o);
+      if (result.clearChoices) setEnv(withoutChoices);
+      if (result.toast) toast(result.toast);
+      await load(true);
+    } finally { setBusy(''); }
   }
 
   function launch(label: string, work: () => Promise<unknown>) {
@@ -901,12 +918,8 @@ export function Run({ slug }: { slug: string }) {
             <button class="btn btn-p" type="button" disabled={running || !!busy} onClick={() => launch(startLabel, () => startRun(v.state === 'not started' ? undefined : v.state === 'refused' ? v.resumeFrom || undefined : resumeKey, envObj))}>{busy === startLabel ? <><Spinner /> Starting…</> : startLabel}</button>
           )}
           <button class="btn" type="button" id="open-pick" aria-expanded={picking} aria-controls="resume-pick" disabled={v.state === 'not started' || !!busy} onClick={() => { setPick(defaultPick(options)); setPicking(!picking); }}>Resume at… {picking ? '▴' : '▾'}</button>
-          {confirm === 'stop'
-            ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => act('Stop', () => api.stop(project, slug))}>{busy === 'Stop' ? <><Spinner /> Stopping…</> : 'Confirm stop'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep running</button></>
-            : <button class="btn" type="button" disabled={!running || !!busy} onClick={() => setConfirm('stop')}>Stop</button>}
-          {v.undo && (confirm === 'undo'
-            ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => act('Undo', async () => { const o = await api.undo(project, slug); setConfirm(''); return o; })}>{busy === 'Undo' ? <><Spinner /> Undoing…</> : 'Confirm undo'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep it</button></>
-            : <button class="btn" type="button" disabled={!!busy} title={`Put the branch and files back as they were before the last start (${v.undo.from}, ${v.undo.at}). Stops the run if it is running; what is thrown away is saved in git.`} onClick={() => setConfirm('undo')}>Undo last start</button>)}
+          <button class="btn" type="button" disabled={!running || !!busy} onClick={e => confirmation.ask({ action: 'stop', worktree: v.worktree, branch: v.branch }, e.currentTarget)}>Stop</button>
+          {v.undo && <button class="btn" type="button" disabled={!!busy} title={`Put the branch and files back as they were before the last start (${v.undo.from}, ${v.undo.at}). Stops the run if it is running; what is thrown away is saved in git.`} onClick={e => confirmation.ask({ action: 'undo', worktree: v.worktree, branch: v.branch }, e.currentTarget)}>Undo last start</button>}
           {v.worktree && (
             <span class="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
               <button class="btn" type="button" disabled={!!busy} onClick={openInEditor}>{busy === 'Open in editor' ? <><Spinner /> Opening…</> : 'Open in editor'}</button>
@@ -952,20 +965,9 @@ export function Run({ slug }: { slug: string }) {
         )}
         <div class="row" style={{ alignItems: 'center' }}>
           <span class="small s-failed">Whole run</span>
-          {confirm === 'restart'
-            ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => launch('Restart', () => api.restart(project, slug, undefined, envObj))}>{busy === 'Restart' ? <><Spinner /> Restarting…</> : 'Confirm: discard and start again'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep it</button></>
-            : <button class="btn btn-d" type="button" disabled={v.state === 'not started' || !!busy} onClick={() => setConfirm('restart')}>Restart whole run from Spec…</button>}
-          {confirm === 'discard'
-            ? <><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => act('Discard', async () => {
-              const o = await api.discard(project, slug);
-              if (o.ok !== false) setEnv(withoutChoices);
-              return o;
-            })}>{busy === 'Discard' ? <><Spinner /> Discarding…</> : 'Confirm discard'}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep it</button></>
-            : <button class="btn btn-d" type="button" disabled={v.state === 'not started' || !!busy} onClick={() => setConfirm('discard')}>Discard entire run…</button>}
+          <button class="btn btn-d" type="button" disabled={v.state === 'not started' || !!busy} onClick={e => confirmation.ask({ action: 'restart', worktree: v.worktree, branch: v.branch }, e.currentTarget)}>Restart whole run from Spec…</button>
+          <button class="btn btn-d" type="button" disabled={v.state === 'not started' || !!busy} onClick={e => confirmation.ask({ action: 'discard-run', worktree: v.worktree, branch: v.branch }, e.currentTarget)}>Discard entire run…</button>
         </div>
-        {confirm === 'restart' && <p class="small s-failed" style={{ margin: 0 }}>Deletes the worktree at {v.worktree || 'its folder'} and the branch {v.branch} (its tip is saved), then starts over from Spec.</p>}
-        {confirm === 'discard' && <p class="small s-failed" style={{ margin: 0 }}>Deletes the worktree at {v.worktree || 'its folder'}, the branch {v.branch} (its tip is saved) and the run record.</p>}
-        {confirm.startsWith('discard-stage:') && <p class="small s-failed" style={{ margin: 0 }}>Deletes only the files {STAGES.find(x => x.key === confirm.slice(14))?.name} made and have not been committed. The other stages, their files and the logs stay; start the run again from that stage afterwards.</p>}
       </div>
 
       <Panel title="Stages" extra={<span class="small muted">Pick a stage to see its steps and set its agent, model and effort (they apply when the run starts or resumes)</span>}>
@@ -1064,9 +1066,7 @@ export function Run({ slug }: { slug: string }) {
                   {s.key === 'test-repair' && v.models['test-audit'] && <span class="row small" style={{ gap: '4px', alignItems: 'center' }}>{overrideBadge}<span class="mono small muted">audit: {v.models['test-audit'].model} · {v.models['test-audit'].effort}</span></span>}
                   {v.stageFiles[s.name] && <span class="small muted">{v.stageFiles[s.name].length} files</span>}
                   {s.key && s.key !== 'finalise' && s.name === (v.discardable ?? v.stage) && !running && v.state !== 'not started' && v.state !== 'done' && (v.stageFiles[s.name]?.length || st === 'paused' || st === 'failed') && (
-                    confirm === `discard-stage:${s.key}`
-                      ? <span class="row" style={{ gap: '4px' }}><button class="btn btn-d" type="button" disabled={!!busy} onClick={() => act(`Discard ${s.name}`, () => api.discardStage(project, slug, s.key))}>{busy === `Discard ${s.name}` ? <><Spinner /> Discarding…</> : `Confirm: discard ${s.name}`}</button><button class="btn" type="button" disabled={!!busy} onClick={() => setConfirm('')}>Keep it</button></span>
-                      : <button class="btn btn-s" type="button" disabled={!!busy} onClick={() => setConfirm(`discard-stage:${s.key}`)}>Discard {s.name}…</button>
+                    <button class="btn btn-s" type="button" disabled={!!busy} onClick={e => confirmation.ask({ action: 'discard-stage', stageKey: s.key, stage: s.name, worktree: v.worktree, branch: v.branch }, e.currentTarget)}>Discard {s.name}…</button>
                   )}
                   {s.name === 'Finalise' && v.deniedPermissions && v.deniedPermissions.length > 0 && <span class="small s-failed">{v.deniedPermissions.length} denied</span>}
                  </div>
@@ -1740,6 +1740,7 @@ export function Run({ slug }: { slug: string }) {
           </div>
         </div>
       )}
+      <ConfirmDialog {...confirmation} onConfirm={onConfirmed} />
     </div>
   );
 }

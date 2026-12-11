@@ -144,3 +144,11 @@ describe('tools/UI-automation/sdlc-ui.js', () => {
     expect(hooks('.a .b-c #d [aria-label="Name"] input[type="x"]')).toEqual({ classes: ['a', 'b-c'], ids: ['d'], labels: ['Name'] });
   });
 });
+
+describe('shared confirmation automation', () => {
+  test('C51 exposes confirmation selectors and commands', () => {
+    const { api } = load();
+    expect(api.SELECTORS).toMatchObject({ confirmDialog: '.confirm-overlay[role="dialog"]', confirmTitle: '#confirm-title', confirmWarning: '#confirm-warning', confirmWorktree: '.confirm-worktree', confirmBranch: '.confirm-branch', confirmSafe: '.confirm-safe', confirmGo: '.confirm-go' });
+    for (const name of ['confirmDialog', 'confirmAccept', 'confirmCancel']) expect(api.help()).toContain(name);
+  });
+});
