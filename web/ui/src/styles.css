@@ -576,3 +576,6 @@ a.rchip { text-decoration: none; display: inline-block; }
 .dropdown-btn { position: relative; }
 .dropdown-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--wait, #e3b341); }
 .dropdown-panel .cli { min-width: min(620px, calc(100vw - 64px)); }
+
+.btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.confirm-path { margin: 0; overflow-wrap: anywhere; }
