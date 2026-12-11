@@ -6,7 +6,11 @@ import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
 import type http from 'node:http';
 
-export const COOKIE = 'sdlc_t';
+/**
+ * The sign-in cookie of the server at <host> (`127.0.0.1:4510`). Browsers keep cookies by host and not by port, so with
+ * one name two servers on this machine would sign each other out.
+ */
+export const cookieName = (host = ''): string => `sdlc_t_${/:(\d+)$/.exec(host)?.[1] || ''}`;
 export const TOKEN_HEADER = 'x-sdlc-token';
 const MAX_BODY = 1024 * 1024;
 
@@ -33,7 +37,7 @@ export function same(a: string, b: string): boolean {
 export const hasToken = (req: http.IncomingMessage, token: string): boolean => {
   const header = req.headers[TOKEN_HEADER];
   if (typeof header === 'string' && same(header, token)) return true;
-  const prefix = COOKIE + '=';
+  const prefix = cookieName(req.headers.host) + '=';
   const cookie = (req.headers.cookie || '').split(';').map(c => c.trim()).reverse().find(c => c.startsWith(prefix));
   if (!cookie) return false;
   try { return same(decodeURIComponent(cookie.slice(prefix.length)), token); }

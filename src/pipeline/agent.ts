@@ -250,7 +250,7 @@ export function promptValues(ctx: Ctx): Record<string, string> {
   return {
     DOCS: ctx.docs, LOG: ctx.log, TEST_DIR: testDir(ctx.config.suites[0]), TEST_CMD: ctx.layout.testCmd, TEST_FILE_CMD: ctx.testFileCmd, FETCH_CMD: ctx.fetchCmd,
     LINT_NOTE: lintNote(ctx), LINT_TESTS_NOTE: lintTestsNote(ctx), RED_SHA: ctx.origRedSha || ctx.redSha, SLUG: ctx.slug, TEST_FRAMEWORK: testFramework(ctx.config), TEST_FILES: ctx.layout.testFiles || `${testDir(ctx.config.suites[0])}/`,
-    REVIEW_ROUND: '1', REVIEW_FILE: 'review.json', REVIEW_FINDINGS: '', REVIEW_INPUTS: '', HANDOFF: ctx.handoff?.text ?? '', ...ctx.promptExtra,
+    REVIEW_ROUND: '1', REVIEW_FILE: 'review.json', REVIEW_FINDINGS: '', REVIEW_INPUTS: '', NEW_FILES: '', HANDOFF: ctx.handoff?.text ?? '', ...ctx.promptExtra,
   };
 }
 
@@ -524,7 +524,11 @@ export async function checkAgent(ctx: Ctx, stage: AgentStage): Promise<void> {
   // With limit waiting on, the stage's own agent waits for the reset, so the check does not stop the run.
   if (limit && limitWait(ctx.env).retry > 0) { ctx.out(`   agent check: ${who} hit the usage limit (${limitText(limit, failure)}); the stage's agent waits for the reset`); return; }
   if (limit) stop(ctx, `agent check: ${who} hit the usage limit before the stage started: ${limitText(limit, failure)}`, 1, undefined, 'limit');
-  if (failure) stop(ctx, `agent check: ${who} failed before the stage started: ${failure.summary || `exit ${rc}`}`, 1, undefined, 'error');
+  if (failure) {
+    const line = `agent check: ${who} failed before the stage started: ${failure.summary || `exit ${rc}`}`;
+    keepError(ctx, 'agent check', [line, ...failure.details].join('\n'));
+    stop(ctx, line, 1, undefined, 'error');
+  }
   ctx.out(`   agent check: ${who} answered in ${Math.round((Date.now() - started) / 1000)}s`);
 }
 

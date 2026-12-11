@@ -34,3 +34,8 @@ export function stepLink(id: string | undefined, text: string, urls: StepUrls | 
   const url = parts ? urls?.[parts.to] : null;
   return parts && url ? { ...parts, url } : null;
 }
+
+/** The steps that wait on the pull request's CI: their pill carries a Sync button, once the step has started. */
+const CI_STEPS = ['run-full-suite-in-ci', 'wait-for-ci'];
+export const showsStepSync = (id: string | undefined, state: string, pr: string | null | undefined): boolean =>
+  !!pr && !!id && CI_STEPS.includes(id) && state !== 'todo' && state !== 'plan';

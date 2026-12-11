@@ -234,6 +234,10 @@ export function stopKind(v: RunView): StopKindView | null {
   const attempts = v.attempts || [];
   if (TIMED_OUT.test(attempts[attempts.length - 1]?.error || '') && !GATE_WORDS.test(diagnosis)) return build('process');
 
+  // The red gate of a Review fix loop (src/pipeline/hints.ts). Checked before Repository: its text quotes the review
+  // findings, whose words (branch, worktree) say nothing about why the run stopped.
+  if (/^Review fix loop \(round \d+\):/.test(diagnosis)) return build('stage-check');
+
   // 6. Repository: the stop was about the branch, the merge or the conflict, not the code. The structured marks come
   // first; the text is only read when the record names no kind, and then only for clearly git-specific words.
   if (recovery?.stage === 'Resolve conflicts') return build('repository');

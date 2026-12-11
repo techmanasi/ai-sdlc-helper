@@ -8,6 +8,11 @@ describe('handoffBlocks', () => {
     expect(b.note).toBe('keep it small');
     expect(b.label('Plan')).toBe('Instruction for the Plan agent (optional)');
   });
+  test('a finished run shows no old finding', () => {
+    const handoff = { to: 'red-tests', finding: { from: 'Red tests', reason: 'RED GATE FAILED' } };
+    expect(handoffBlocks({ handoff, state: 'done' }).finding).toBe('');
+    expect(handoffBlocks({ handoff, state: 'failed' }).finding).toContain('RED GATE FAILED');
+  });
   test('no handoff gives empty parts', () => {
     expect(handoffBlocks({ handoff: null })).toMatchObject({ finding: '', note: '' });
     expect(handoffBlocks({ handoff: { to: 'spec', user: { note: 'x', at: 't' } } }).finding).toBe('');

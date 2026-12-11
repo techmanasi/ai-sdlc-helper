@@ -15,10 +15,11 @@ export interface HandoffBlocks {
   label: (stageName: string) => string;
 }
 
-export function handoffBlocks(v: { handoff?: HandoffView | null }): HandoffBlocks {
+export function handoffBlocks(v: { handoff?: HandoffView | null; state?: string }): HandoffBlocks {
   const h = v.handoff;
   return {
-    finding: h?.finding ? `From the pipeline (${h.finding.from}): ${h.finding.reason}` : '',
+    // A finished run got past whatever the pipeline once stopped for.
+    finding: h?.finding && v.state !== 'done' ? `From the pipeline (${h.finding.from}): ${h.finding.reason}` : '',
     note: h?.user?.note ?? '',
     label: stageName => `Instruction for the ${stageName} agent (optional)`,
   };

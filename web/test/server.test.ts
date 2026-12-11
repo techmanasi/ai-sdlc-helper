@@ -526,9 +526,18 @@ describe('editing a project\'s setup', () => {
 describe('release regressions', () => {
   test('authentication tolerates unrelated malformed cookies and rejects an invalid token cookie', async () => {
     const session = (cookie: string, token = false) => request('GET', '/api/session', { token, headers: { cookie } });
-    expect((await session(`prefs=100%; sdlc_t=${server.token}`)).status).toBe(200);
-    expect((await session('sdlc_t=%', true)).status).toBe(200);
-    expect((await session('sdlc_t=%')).status).toBe(401);
+    const name = `sdlc_t_${new URL(server.url).port}`;
+    expect((await session(`prefs=100%; ${name}=${server.token}`)).status).toBe(200);
+    expect((await session(`${name}=%`, true)).status).toBe(200);
+    expect((await session(`${name}=%`)).status).toBe(401);
+  });
+
+  test("another server's cookie on the same host does not sign this one out", async () => {
+    const port = Number(new URL(server.url).port);
+    const mine = `sdlc_t_${port}=${server.token}`;
+    const theirs = `sdlc_t_${port + 1}=someone-else`;
+    expect((await request('GET', '/api/session', { token: false, headers: { cookie: `${mine}; ${theirs}` } })).status).toBe(200);
+    expect((await request('GET', '/api/session', { token: false, headers: { cookie: theirs } })).status).toBe(401);
   });
 
   test('malformed paths give a client error on API and static routes', async () => {

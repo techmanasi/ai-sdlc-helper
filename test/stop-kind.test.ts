@@ -287,3 +287,10 @@ describe('a timeout', () => {
       recovery: { stage: 'Implement', diagnosis: 'GREEN GATE FAILED: 3 failing tests' } }))).toBe('stage-check');
   });
 });
+
+describe("a Review fix loop's red gate", () => {
+  test('is a stage check, whatever words the findings it quotes carry', () => {
+    const diagnosis = 'Review fix loop (round 2): the Red tests agent added or changed no test file; [missing test] the branch and worktree are kept';
+    expect(stopKind(view({ state: 'failed', recovery: { stage: 'Red tests', diagnosis } as RunView['recovery'] }))?.kind).toBe('stage-check');
+  });
+});

@@ -14,6 +14,7 @@ describe('explaining a failed agent', () => {
     ['claude', 'Not logged in · Please run /login', 'claude is not signed in: run claude auth login'],
     ['codex', 'Reconnecting... 2/5 (unexpected status 401 Unauthorized: Missing bearer or basic authentication in header)', 'codex is not signed in: run codex login'],
     ['agy', 'authentication failed or timed out', 'agy is not signed in: run agy and sign in'],
+    ['agy', 'Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.', 'agy is not signed in: run agy and sign in, or verify your account'],
     ['opencode', 'spawn opencode ENOENT', 'opencode is not installed or not on PATH: install OpenCode'],
   ])('%s: %s', (agent, said, expected) => {
     const line = explainAgentFailure(agent, said);

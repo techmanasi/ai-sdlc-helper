@@ -20,8 +20,7 @@
     "stages": {
       "spec": {
         "harness": "agy",
-        "model": "gemini-4-hydrogen-medium",
-        "effort": "medium"
+        "model": "gemini-4-hydrogen-medium"
       },
       "plan": {
         "harness": "claude",
@@ -35,8 +34,7 @@
       },
       "implement": {
         "harness": "agy",
-        "model": "gemini-4-hydrogen-medium",
-        "effort": "medium"
+        "model": "gemini-4-hydrogen-medium"
       },
       "test-repair": {
         "harness": "claude",

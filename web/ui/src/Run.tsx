@@ -27,7 +27,7 @@ import { isMarkdownPath } from './markdown';
 import { addEnvKey, quickKeys, reviewLimitOptions, setEnvValue } from './env';
 import { autoAcceptDefault, autoAcceptState } from './autoAccept.js';
 import { usePoll } from './usePoll';
-import { StepLinks, StepText } from './StepText';
+import { StepLinks, StepSyncAction, StepText } from './StepText';
 import { ciChecksUrl, prUrl } from './stepWords';
 import { useSyncLabel } from './useSyncLabel';
 import { useStream } from './useStream';
@@ -416,6 +416,13 @@ export function Run({ slug }: { slug: string }) {
     if (problem) return Promise.reject(new Error(problem));
     return api.start(project, slug, stage, env, note);
   };
+
+  /** The manual PR status sync: the Sync PR button of the PR panel and the Sync inside the CI step. */
+  const syncPrNow = () => act('Sync PR', async () => {
+    const r = await api.syncPr(project, slug);
+    toast(r.ok ? `PR ${r.pr.isDraft ? 'is a draft' : r.pr.state ? `is ${r.pr.state.toLowerCase()}` : 'status unknown'}${r.pr.ci && r.pr.ci !== 'none' ? `, CI ${r.pr.ci}` : ''}${r.pr.conflicts === 'conflicting' ? ', conflicts with the base' : ''}; ${r.count} comment(s)${r.notes?.length ? `; ${r.notes.join('; ')}` : ''}${r.err?.length ? `; ${r.err.join(' ')}` : ''}` : `Sync failed: ${(r.err || []).join(' ')}`);
+    return {};
+  });
 
   async function act(label: string, work: () => Promise<{ ok?: boolean; out?: string[]; err?: string[] } | unknown>) {
     setBusy(label);
@@ -889,7 +896,7 @@ export function Run({ slug }: { slug: string }) {
         {v.ci && (
           <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
             <span class="tag mono">CI</span>
-            {v.ci.pr && <a href={v.ci.pr} target="_blank" rel="noreferrer" class="tag mono" style={{ textDecoration: 'underline' }}>PR ↗</a>}
+            {v.ci.pr && !v.pr && <a href={v.ci.pr} target="_blank" rel="noreferrer" class="tag mono" style={{ textDecoration: 'underline' }}>PR ↗</a>}
             {v.ci.pr && <span class="tag mono">{v.ci.prDraft ? 'draft' : 'ready'}</span>}
             <span class={`tag mono ${v.ci.state.startsWith('green') ? 's-done' : v.ci.state.startsWith('red') ? 's-failed' : v.ci.state.startsWith('running') || v.ci.state === 'waiting' ? 's-running' : 's-paused'}`}>
               {v.ci.state}{v.ci.reason ? ` (${v.ci.reason})` : ''}
@@ -965,6 +972,7 @@ export function Run({ slug }: { slug: string }) {
 
       <Panel title="Stages" extra={<span class="small muted">Pick a stage to see its steps and set its agent, model and effort (they apply when the run starts or resumes)</span>}>
         <StepLinks.Provider value={{ ci: ciChecksUrl(v.ci), pr: prUrl(v.ci?.pr ?? v.pr) }}>
+        <StepSyncAction.Provider value={prUrl(v.ci?.pr ?? v.pr) ? { pr: prUrl(v.ci?.pr ?? v.pr)!, busy: busy === 'Sync PR', disabled: !!busy, run: syncPrNow } : null}>
         <StageRail
           status={<StepBar v={v} />} stages={railStages} timeline={v.timeline} step={v.state === 'running' ? v.step : undefined} attempts={implementAttempts} attemptMax={attemptMax} reviewRounds={v.reviewRounds} locked={!!lock} lockOpen={lockOpen}
           shown={shownKey} followed={followedKey} pr={prBadge(v)} phone={phone} phoneOpen={phoneIsOpen} onSelect={pickStage}
@@ -1143,6 +1151,7 @@ export function Run({ slug }: { slug: string }) {
               );
           }}
         />
+        </StepSyncAction.Provider>
         </StepLinks.Provider>
       </Panel>
 
@@ -1367,11 +1376,7 @@ export function Run({ slug }: { slug: string }) {
                       type="button"
                       disabled={!!busy}
                       title="Ask GitHub now for the PR's state, its CI status and its review comments"
-                      onClick={() => act('Sync PR', async () => {
-                        const r = await api.syncPr(project, slug);
-                        toast(r.ok ? `PR ${r.pr.isDraft ? 'is a draft' : r.pr.state ? `is ${r.pr.state.toLowerCase()}` : 'status unknown'}${r.pr.ci && r.pr.ci !== 'none' ? `, CI ${r.pr.ci}` : ''}${r.pr.conflicts === 'conflicting' ? ', conflicts with the base' : ''}; ${r.count} comment(s)${r.notes?.length ? `; ${r.notes.join('; ')}` : ''}${r.err?.length ? `; ${r.err.join(' ')}` : ''}` : `Sync failed: ${(r.err || []).join(' ')}`);
-                        return {};
-                      })}
+                      onClick={syncPrNow}
                     >
                       {busy === 'Sync PR' ? <><Spinner /> {syncLabel || 'Syncing'}…</> : 'Sync PR'}
                     </button>
@@ -1424,12 +1429,12 @@ export function Run({ slug }: { slug: string }) {
                     )}
                     {v.prState === 'OPEN' && v.prDraft === true && (
                       <div class="banner">
-                        This pull request is a <strong>Draft PR</strong>: it is not ready for review yet. Use <strong>Mark as Ready for review</strong> above when it is.
+                        <span>This pull request is a <strong>Draft PR</strong>: it is not ready for review yet. Use <strong>Mark as Ready for review</strong> above when it is.</span>
                       </div>
                     )}
                     {v.prState === 'OPEN' && v.prDraft !== true && (
                       <div class="banner">
-                        Pull Request is open. Task will automatically move to <strong>Completed</strong> once this PR is merged on GitHub.
+                        <span>Pull Request is open. Task will automatically move to <strong>Completed</strong> once this PR is merged on GitHub.</span>
                       </div>
                     )}
                     {v.prState === 'MERGED' && (

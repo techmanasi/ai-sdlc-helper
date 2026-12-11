@@ -552,6 +552,19 @@ describe('discard and restart', () => {
     return { wt, tip: git(repo, 'rev-parse', `sdlc/${slug}`) };
   }
 
+  test('discarding a run whose folder is gone leaves every other worktree\'s entry alone', async () => {
+    const { wt } = await finishedRunWithWork();
+    const other = `${wt}-other`;
+    git(repo, 'worktree', 'add', '-q', '-b', 'mine', other);
+    fs.renameSync(other, `${other}-unmounted`);
+    fs.renameSync(wt, `${wt}-moved`);
+
+    expect((await cli(['discard', 'alpha', '--yes'])).status).toBe(0);
+    const listed = git(repo, 'worktree', 'list', '--porcelain');
+    expect(listed).toContain('branch refs/heads/mine');
+    expect(listed).not.toContain('branch refs/heads/sdlc/alpha');
+  });
+
   test('discard needs --yes (exit 6); with it the worktree, branch and record go, and the saved tip brings the work back', async () => {
     const { wt, tip } = await finishedRunWithWork();
     let r = await cli(['discard', 'alpha']);
@@ -568,6 +581,8 @@ describe('discard and restart', () => {
     expect(fs.readFileSync(path.join(reg(), 'alpha.discarded'), 'utf8').trim()).toBe(`git branch sdlc/alpha ${tip}`);
     expect(git(repo, 'worktree', 'list').split('\n')).toHaveLength(1);
     expect(git(repo, 'status', '--porcelain')).toBe('');
+    git(repo, 'reflog', 'expire', '--expire=now', '--all');
+    git(repo, 'gc', '-q', '--prune=now');
     git(repo, 'branch', 'sdlc/alpha', tip);
     expect(git(repo, 'log', '-1', '--format=%s', 'sdlc/alpha')).toBe('stray work');
 

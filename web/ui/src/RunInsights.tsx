@@ -4,7 +4,7 @@ import { memo } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { stepText } from 'ai-sdlc-helper/steps';
-import { StepText } from './StepText';
+import { StepSync, StepText } from './StepText';
 import type { AttemptRound, LockOpen, LockView, RunView, StageRound, StepSpan, Timeline, UsageTotals } from './api';
 import { cacheShare, costCell, costModeShown, costNotes, durationText, hasUsage, lockSentence, openSentence, readCostMode, saveCostMode, tileCostText, tileLine, tokensText, usageText, type CostMode, type TileState, totalCells } from './insights';
 import { attemptGroups, attemptGroupsLabel, attemptRowDetails, doneFoldLabel, edgeScrollTarget, fixLoopBadge, foldDone, hiddenCounts, mayAutoScroll, paneTone, prBadge, roundLabel, roundMarks, roundMarksLabel, scrollTarget, shownGroups, stepPills, type AttemptGroup, type AttemptMark, type NumberedAttempt } from './stagePane';
@@ -96,6 +96,7 @@ export function AttemptRows({ items, max, onOpenLog, label = 'Implement attempts
                   {pills.map((pill, i) => <li key={`${i}-${pill.label}`} class={`step step-${pill.state}`} data-attempt-state={pill.state}>
                     <span class="step-dot" aria-hidden="true">{pill.state === 'live' ? <Spinner /> : { ok: '✓', bad: '✗', todo: '○', cut: '⏸' }[pill.state]}</span>
                     <span class="step-label"><StepText id={pill.id} text={pill.label} /></span>
+                    <StepSync id={pill.id} state={pill.state} />
                     {pill.time && <span class="step-time mono">· {pill.time}</span>}
                     {mode !== 'off' && pill.tokens != null && <span class="mono">· {pill.tokens === 0 ? '0' : tokensText(pill.tokens)}</span>}
                   </li>)}
@@ -407,6 +408,7 @@ export function StepList({ round, state, plan = [], updated }: { round?: StageRo
         <li class={`step step-${pill.state}`}>
           <span class="step-dot" aria-hidden="true">{pill.state === 'open' ? <Spinner /> : pill.state === 'cut' ? <span class="step-stop" /> : pill.state === 'done' ? '✓' : pill.state === 'bad' ? '✗' : null}</span>
           <span class="step-label"><StepText id={pill.id} text={pill.label} /></span>
+          <StepSync id={pill.id} state={pill.state} />
           {pill.time && <span class="step-time mono">{pill.time}</span>}
         </li>
       ))}

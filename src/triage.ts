@@ -109,10 +109,12 @@ const gitEnv = (cwd: string, env: NodeJS.ProcessEnv, args: string[]) =>
 
 /** Removes a triage worktree and its branch; what is not there is skipped. */
 export function removeTriageWorktree(ctx: RunContext, worktree: string, branch: string): void {
-  if (exists(worktree) && gitEnv(ctx.root, ctx.env, ['worktree', 'remove', '--force', worktree]).status !== 0) {
+  // This worktree's entry only, never `git worktree prune`: that also drops any other worktree whose folder is out of reach.
+  const remove = () => gitEnv(ctx.root, ctx.env, ['worktree', 'remove', '--force', worktree]).status;
+  if (remove() !== 0 && exists(worktree)) {
     fs.rmSync(worktree, { recursive: true, force: true });
+    remove();
   }
-  gitEnv(ctx.root, ctx.env, ['worktree', 'prune']);
   gitEnv(ctx.root, ctx.env, ['branch', '-D', branch]);
 }
 

@@ -16,7 +16,7 @@ import {
   closeGoneRuns, loadOpencodePrices, parseReviewLimit, REVIEW_LIMIT_ENV, REVIEW_LIMIT_REQUIREMENT,
   inspectCodeSearch, executableBuild, codeIndexers, fileErrors, applyPatch, runBehaviourErrors, runEnvSet, type RunBehaviour, writeWaitSignal,
 } from 'ai-sdlc-helper';
-import { COOKIE, HttpError, decodePathPart, openEventStream, guard, hasToken, readBody, same, sendJson, sendStatic, writeEvent } from './http.js';
+import { cookieName, HttpError, decodePathPart, openEventStream, guard, hasToken, readBody, same, sendJson, sendStatic, writeEvent } from './http.js';
 import { triageRoutes } from './triage.js';
 import { createRunStreams, type RunSource, type StreamTimings } from './watch.js';
 import { BOARD_WATCH_TIMINGS, createBoardWatch, type BoardWatch, type BoardWatchTimings } from './board-watch.js';
@@ -1017,7 +1017,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       if (url.pathname === '/' && url.searchParams.has('t')) {
         const t = url.searchParams.get('t') || '';
         if (!same(t, token)) throw new HttpError(401, 'wrong token: open the URL that ai-sdlc-helper ui printed');
-        res.writeHead(302, { 'Set-Cookie': `${COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/`, Location: '/' });
+        res.writeHead(302, { 'Set-Cookie': `${cookieName(req.headers.host)}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/`, Location: '/' });
         return res.end();
       }
       if (env.SDLC_DEV === '1' && url.pathname === '/__dev/signin-url') {
