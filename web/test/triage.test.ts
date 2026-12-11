@@ -172,7 +172,7 @@ const stateOf = async (srv?: RunningServer) => (await get(T, srv)).json.run?.sta
 const waitState = (s: string, srv?: RunningServer) => until(() => stateOf(srv), v => v === s);
 const waitEv = (st: Stream, name: string, n = 1) => until(() => of(st, name).length, v => v >= n);
 const runId = async () => (await get(T)).json.run.runId as string;
-const pointers = () => JSON.parse(fs.readFileSync(path.join(repo, '.git/sdlc-runs/triage.json'), 'utf8'));
+const pointers = () => JSON.parse(fs.readFileSync(path.join(repo, '.git/sdlc-runs/_triage-pointers.json'), 'utf8'));
 const branches = () => git(repo, 'branch', '--list');
 
 /** Starts an interactive run and waits for the item choice. */
@@ -194,7 +194,7 @@ describe('POST /triage: bad input and conflicts', () => {
     expect((await post('/api/projects/nope/triage', { report: 'x' })).status).toBe(404);
     expect(fs.existsSync(wtBase())).toBe(false);
     expect(branches()).not.toContain('triage');
-    expect(fs.existsSync(path.join(repo, '.git/sdlc-runs/triage.json'))).toBe(false);
+    expect(fs.existsSync(path.join(repo, '.git/sdlc-runs/_triage-pointers.json'))).toBe(false);
   });
 
   it('a second run while one is active is 409', async () => {
@@ -343,7 +343,7 @@ describe('finishing without drafts', () => {
     await until(() => stateOf(), v => v === null);
     expect(fs.existsSync(wtBase()) ? fs.readdirSync(wtBase()).filter(f => f.startsWith('triage-')) : []).toEqual([]);
     expect(branches()).not.toContain('triage-');
-    expect(fs.existsSync(path.join(repo, '.git/sdlc-runs/triage.json')) ? pointers()[repo] : undefined).toBeUndefined();
+    expect(fs.existsSync(path.join(repo, '.git/sdlc-runs/_triage-pointers.json')) ? pointers()[repo] : undefined).toBeUndefined();
   }
   it('no items proposed: done 0 and everything removed', async () => {
     scenario({ items: [] });
@@ -559,7 +559,7 @@ describe('server restart', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify({ runId: id, state, quick: false, worktree: wt, branch: `sdlc/triage-${id}`, backlogDir: 'Docs/backlog', pid, current: { phase: 'split' }, sessions: {}, items: [], kept: [], drafts: {}, created: '', updated: '' }));
     fs.writeFileSync(path.join(dir, 'events.jsonl'), '');
-    const file = path.join(root, '.git/sdlc-runs/triage.json');
+    const file = path.join(root, '.git/sdlc-runs/_triage-pointers.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ [root]: { runId: id, worktree: wt } }));
   }

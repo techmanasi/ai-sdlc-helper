@@ -120,11 +120,17 @@ export function writeRecord(reg: string, rec: RunRecord): void {
 export const startOf = (rec: Partial<RunRecord>): string | undefined =>
   (rec.supervisor && rec.supervisor.pid === rec.pid && typeof rec.supervisor.start === 'string' && rec.supervisor.start) || undefined;
 
+/** Older dashboards kept their project-to-worktree map in the file for the valid slug "triage". */
+export function isTriagePointerMap(value: unknown): boolean {
+  return !!value && typeof value === 'object' && !Array.isArray(value) && Object.entries(value).every(([root, p]) =>
+    path.isAbsolute(root) && p && typeof p === 'object' && typeof p.runId === 'string' && typeof p.worktree === 'string');
+}
+
 /** The slugs that have a record, sorted. */
 export function recordedSlugs(reg: string): string[] {
   let names: string[] = [];
   try { names = fs.readdirSync(reg); } catch { return []; }
-  return names.filter(n => n.endsWith('.json')).map(n => n.slice(0, -5)).filter(s => SLUG.test(s)).sort();
+  return names.filter(n => n.endsWith('.json')).map(n => n.slice(0, -5)).filter(s => SLUG.test(s) && (s !== 'triage' || !isTriagePointerMap(readRecord(reg, s)))).sort();
 }
 
 /** A record's run is going on: state running and its supervisor alive. */
