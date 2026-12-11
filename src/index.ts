@@ -51,7 +51,8 @@ export {
 } from './runs/index.js';
 export { keepError } from './pipeline/errors.js';
 export { addNotice, recentNotices, clearNotices, type Notice } from './runs/notices.js';
-export { alive, killTree, readRecord, recordedSlugs, registryDir, primeRepoPaths, runState, type RunRecord } from './runs/records.js';
+export { procStart } from './runs/proc.js';
+export { isTriagePointerMap, alive, killTree, readRecord, recordedSlugs, registryDir, primeRepoPaths, runState, type RunRecord } from './runs/records.js';
 export { readRunOptions, saveRunOptions, type SavedRunOptions } from './runs/options.js';
 export { choicesIn, mergeChoices, type RunChoices } from './runs/choices.js';
 export {
@@ -86,7 +87,7 @@ export { FROM_STAGES, AGENT_STAGES, type From, type AgentStage } from './pipelin
 export type { StatusLine, WaitSignal } from './pipeline/status.js';
 export { writeWaitSignal } from './pipeline/status.js';
 export {
-  triage, triageAgent, triageModelArgs, triagePrompt, indexItems, commitTriage, triageTools, TRIAGE_DIR, newRunId, triageRunDir, createTriageWorktree, removeTriageWorktree,
+  triage, triageAgent, triageModelArgs, triagePrompt, indexItems, commitTriage, triageTools, validTriageTarget, TRIAGE_DIR, newRunId, triageRunDir, createTriageWorktree, removeTriageWorktree,
   triageSplitPrompt, triageItemPrompt, triageAnsweredMessage, triageContinueMessage, parseTriageItems, buildTriageDraft,
   pendingTriageQuestions, answerTriageQuestions, parseStreamLine,
   type RunClaude, type TriageResult, type TriageItem, type TriageDraft, type TriageQuestion, type TriageState, type DraftStatus, type TriageStreamPart,

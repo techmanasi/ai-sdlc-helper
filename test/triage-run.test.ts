@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { describe, it, expect } from 'vitest';
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { Socket } from 'node:net';
+import { triageRoutes } from '../web/server/triage.js';
+import { describe, it, expect, vi } from 'vitest';
 import * as engine from '../src/index.js';
 import { runContext } from '../src/runs/index.js';
 import { parseQuestions } from '../src/runs/view.js';
@@ -244,5 +247,75 @@ describe('createTriageWorktree and removeTriageWorktree', () => {
     git(dir, 'branch', `${ctx.branchPrefix}triage-run-4`);
     expect(() => createTriageWorktree(ctx, 'run-4')).toThrow(/branch .* already exists/);
     expect(fs.existsSync(path.join(ctx.wtBase, 'triage-run-4'))).toBe(false);
+  });
+});
+
+describe('dashboard triage registry', () => {
+  function fixture() {
+    const { dir, env } = repo();
+    const ctx = runContext(dir, env);
+    const runId = newRunId();
+    const { branch, worktree } = createTriageWorktree(ctx, runId);
+    const pointer = { runId, worktree, branch };
+    const run = { ...pointer, backlogDir: ctx.backlogDir, pid: 0, state: 'running' };
+    const file = path.join(worktree, triageRunDir(ctx.backlogDir, runId), 'run.json');
+    const registry = '_triage-pointers.json';
+    const project = { name: 'test', path: dir };
+    const routes = triageRoutes({ claude: '', env, project: async () => project, projects: async () => [project], contextFor: () => ctx });
+    const discard = () => {
+      const req = new IncomingMessage(new Socket());
+      req.method = 'POST';
+      return routes.handle(req, new ServerResponse(req), ['projects', 'test', 'triage', 'discard'], new URL('http://localhost'), { runId });
+    };
+    write(path.dirname(file), 'run.json', run);
+    return { ctx, dir, registry, run, pointer, file, routes, discard };
+  }
+
+  it('refuses and logs Discard when run.json names another existing directory', async () => {
+    const { ctx, dir, registry, run, pointer, file, discard } = fixture();
+    write(ctx.reg, registry, { [dir]: pointer });
+    const other = tmp();
+    write(other, 'keep', 'untouched');
+    fs.writeFileSync(file, JSON.stringify({ ...run, worktree: other }));
+    await expect(discard()).rejects.toThrow('run.json disagrees');
+    expect(fs.readFileSync(path.join(other, 'keep'), 'utf8')).toBe('untouched');
+    expect(fs.readFileSync(path.join(ctx.reg, 'errors.log'), 'utf8')).toContain('run.json disagrees');
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('treats a reused registry pid as interrupted and never signals it on Discard', async () => {
+    const { ctx, dir, registry, run, pointer, file, routes, discard } = fixture();
+    const bin = tmp();
+    fs.writeFileSync(path.join(bin, 'ps'), '#!/bin/sh\necho "S actual-start"\n', { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}${path.delimiter}${process.env.PATH}`);
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    try {
+      write(ctx.reg, registry, { [dir]: { ...pointer, pid: 12345, start: 'earlier-start' } });
+      fs.writeFileSync(file, JSON.stringify({ ...run, pid: 54321 }));
+      await routes.recover();
+      expect(JSON.parse(fs.readFileSync(file, 'utf8')).state).toBe('interrupted');
+      // Discard must also be safe when it is the first operation after restart.
+      fs.writeFileSync(file, JSON.stringify({ ...run, pid: 54321 }));
+      await discard();
+      expect(kill.mock.calls).toEqual([[12345, 0], [12345, 0]]);
+    } finally {
+      kill.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('preserves a triage.json run record during recovery and migrates only a legacy pointer map', async () => {
+    const { ctx, dir, file, pointer, routes, registry } = fixture();
+    const record = JSON.stringify({ slug: 'triage', worktree: dir, pid: 0, state: 'exited', exit_code: '0' }, null, 2);
+    write(ctx.reg, 'triage.json', { [dir]: { runId: pointer.runId, worktree: pointer.worktree } });
+    await routes.recover();
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).state).toBe('interrupted');
+    expect(engine.recordedSlugs(ctx.reg)).toEqual([]);
+    const fresh = fixture();
+    write(fresh.ctx.reg, 'triage.json', record);
+    await fresh.routes.recover();
+    expect(fs.readFileSync(path.join(fresh.ctx.reg, 'triage.json'), 'utf8')).toBe(record);
+    expect(engine.recordedSlugs(fresh.ctx.reg)).toEqual(['triage']);
+    expect(fs.existsSync(path.join(ctx.reg, registry))).toBe(true);
   });
 });
