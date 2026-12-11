@@ -149,7 +149,14 @@ function dropStash(ctx: Ctx, s: StashInfo): void {
   const git = ctx.git;
   const rows = git.lines('stash', 'list', '--format=%H');
   const i = rows.findIndex(h => h.trim() === s.sha);
-  if (i >= 0) { try { git.run('stash', 'drop', '-q', `stash@{${i}}`); } catch (e) { keep(ctx, 'stash drop', cleanMessage(e)); } }
+  if (i >= 0) {
+    const position = `stash@{${i}}`;
+    if (git.tryRun('rev-parse', '--verify', position)?.trim() !== s.sha) {
+      log(ctx, `${position} changed before the drop. No stash was dropped. Your applied stash is kept at ${s.ref}.`);
+      return;
+    }
+    try { git.run('stash', 'drop', '-q', position); } catch (e) { keep(ctx, 'stash drop', cleanMessage(e)); }
+  }
   try { git.run('update-ref', '-d', s.ref); } catch (e) { keep(ctx, 'stash ref', cleanMessage(e)); }
   try { patchRecord(registryDir(ctx.root), ctx.slug, { stash: undefined }); } catch (e) { keep(ctx, 'run record: stash', cleanMessage(e)); }
 }

@@ -7,7 +7,7 @@ import { execFileAsync, spawnSync } from '../trace.js';
 import { commitRunDoc } from '../pipeline/pr-link.js';
 import { keepError } from '../pipeline/errors.js';
 import { isRunning, readRecord } from './records.js';
-import { liveBranch, runWorktree, type RunContext } from './index.js';
+import { insideWorktree, liveBranch, runWorktree, type RunContext } from './index.js';
 
 const real = (p: string): string => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 
@@ -45,6 +45,15 @@ export interface SavedRunDoc {
   err: string[];
 }
 
+function unsafeDocPath(dir: string, rel: string): string | null {
+  const file = path.join(dir, rel);
+  if (!insideWorktree(dir, rel)) return `refusing a path outside the worktree: ${file}`;
+  try {
+    if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return `refusing a symlink: ${file}`;
+    return null;
+  } catch (e) { return `${file}: ${(e as Error).message}`; }
+}
+
 /**
  * Saves <o.file> for <slug> on the run's branch (see SaveRunDoc):
  * - a worktree of a run that is not running: written there, committed (only that file) and pushed;
@@ -58,7 +67,9 @@ export interface SavedRunDoc {
 export function saveRunDoc(ctx: RunContext, slug: string, o: SaveRunDoc): SavedRunDoc {
   const rec = readRecord(ctx.reg, slug);
   const wt = ownWorktree(ctx, slug);
-  const where = wt ? { root: wt, log: path.join(ctx.backlogDir, slug, 'logs') } : { root: ctx.reg, log: '' };
+  const logDir = path.join(ctx.backlogDir, slug, 'logs');
+  const logFile = path.join(logDir, 'errors.log');
+  const where = wt && !unsafeDocPath(wt, logFile) ? { root: wt, log: logDir } : { root: ctx.reg, log: '' };
   const see = path.join(where.root, where.log, 'errors.log');
   const rel = path.join(ctx.backlogDir, slug, o.file);
   const err: string[] = [];
@@ -69,9 +80,15 @@ export function saveRunDoc(ctx: RunContext, slug: string, o: SaveRunDoc): SavedR
   };
   const put = (dir: string): string | null => {
     const file = path.join(dir, rel);
+    const problem = unsafeDocPath(dir, rel);
+    if (problem) return problem;
     try {
       if (o.text === null) fs.rmSync(file, { force: true });
-      else { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, o.text); }
+      else {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW);
+        try { fs.writeFileSync(fd, o.text); } finally { fs.closeSync(fd); }
+      }
       return null;
     } catch (e) { return `${file}: ${(e as Error).message}`; }
   };
