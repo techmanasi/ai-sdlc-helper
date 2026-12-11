@@ -89,7 +89,7 @@ function worktreeProblem(ctx: RunContext, wt: string, slug: string, rec: Partial
  * Whether <file>, named relative to <wt>, stays inside it once symlinks are resolved: a stage record can name
  * anything, and a discard removes what it names.
  */
-function insideWorktree(wt: string, file: string): boolean {
+export function insideWorktree(wt: string, file: string): boolean {
   const root = path.resolve(wt);
   const target = path.resolve(root, file);
   const rel = path.relative(root, target);
@@ -781,11 +781,12 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
   const live = liveBranchOf(ctx, slug, rec);
   const branch = live.branch;
   if (!opts.stop && isRunning(rec)) return fail(4, `${slug} is running: stop it first, or pass --stop`);
-  const tip = branchExists(ctx, branch) ? git(ctx.root, ['rev-parse', branch], ctx.env).stdout.trim() : '';
+  const branchRef = `refs/heads/${branch}`;
+  const hasBranch = branchExists(ctx, branch);
   const hasWt = exists(path.join(wt, '.git'));
   // A choice saved before the first start is all there may be: it is discarded too, behind --yes like the rest.
   const choices = !opts.keepOptions && exists(runOptionsFile(ctx.reg, slug));
-  if (!hasWt && !tip && !rec && !exists(wt)) {
+  if (!hasWt && !hasBranch && !rec && !exists(wt)) {
     if (!choices) return { ...fail(1, `Nothing to discard for ${slug}`), nothingToDiscard: true };
     const what = [`Discard ${slug}: its saved run options (auto-accept); it has no worktree, branch or run record`];
     if (!opts.yes) return { code: 6, out: [...what, 'Nothing deleted. Run again with --yes to discard it.'], err: [] };
@@ -793,12 +794,12 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
     return { code: 0, out: [...what, `Discarded ${slug}'s saved run options.`], err: [] };
   }
   const base = rec?.base || pickBase(ctx);
-  const ahead = tip && base ? Number(git(ctx.root, ['rev-list', '--count', `${base}..${branch}`], ctx.env).stdout.trim() || 0) : 0;
+  const ahead = hasBranch && base ? Number(git(ctx.root, ['rev-list', '--count', `${base}..${branchRef}`], ctx.env).stdout.trim() || 0) : 0;
   // --no-optional-locks: a status read must not take index.lock while the pipeline may be committing in this worktree.
   const dirty = hasWt ? git(wt, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=all'], ctx.env).stdout.split('\n').filter(Boolean).length : 0;
   const out = [`Discard ${slug}: worktree ${wt}, branch ${branch} (${ahead} commit(s) not in ${base || 'the base'}, ${dirty} uncommitted file(s)), run record${choices ? ', saved run options (auto-accept)' : ''}`];
   // Not read from the run itself: say which branch goes and where its name came from (still that one branch only).
-  if (tip && (live.from === 'record' || live.from === 'default')) {
+  if (hasBranch && (live.from === 'record' || live.from === 'default')) {
     out.push(`The branch to delete, ${branch}, is ${live.from === 'record' ? "the run record's" : `the default name (${ctx.branchPrefix}${slug})`}: the run's worktree does not say which branch it is on.`);
   }
   if (!opts.yes) return { code: 6, out: [...out, 'Nothing deleted. Run again with --yes to discard it.'], err: [] };
@@ -833,6 +834,9 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
   if (remove.status !== 0 && !(missing && /is not a working tree/.test(remove.stderr))) {
     return fail(1, `Could not remove worktree ${wt}: ${remove.stderr.trim()}. Inspect the worktree before retrying.`);
   }
+  const current = git(ctx.root, ['show-ref', '--verify', '--hash', branchRef], ctx.env);
+  if (current.status !== 0 && hasBranch) return fail(1, `Could not read the tip of ${branch}: ${current.stderr.trim()}`);
+  const tip = current.stdout.trim();
   if (tip) {
     // A ref keeps the branch's commits from git's cleanup, so the command printed below keeps working.
     const kept = git(ctx.root, ['update-ref', `refs/sdlc-discarded/${slug}/${Date.now()}-${tip.slice(0, 12)}`, tip], ctx.env);

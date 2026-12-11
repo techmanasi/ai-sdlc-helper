@@ -87,6 +87,30 @@ describe('Sync PR commits its files on the run\'s branch', () => {
     expect(fs.existsSync(path.join(root, DOCS, 'pr-comments.md'))).toBe(false);
   });
 
+  test('a symlinked comments file is refused in the Sync PR result and the run log', async () => {
+    gh();
+    const target = path.join(base, 'outside.txt');
+    fs.writeFileSync(target, 'original');
+    fs.symlinkSync(target, path.join(wt, DOCS, 'pr-comments.md'));
+    const result = await syncPr(runContext(root, env), SLUG);
+    expect(fs.readFileSync(target, 'utf8')).toBe('original');
+    expect(result.err?.join(' ')).toContain('refusing a symlink');
+    expect(fs.readFileSync(path.join(wt, DOCS, 'logs/errors.log'), 'utf8')).toContain('refusing a symlink');
+  });
+
+  test('a document folder outside the worktree is refused and logged in the registry', async () => {
+    gh();
+    const outside = path.join(base, 'outside');
+    fs.renameSync(path.join(wt, DOCS), outside);
+    fs.symlinkSync(outside, path.join(wt, DOCS));
+    const ctx = runContext(root, env);
+    const result = await syncPr(ctx, SLUG);
+    expect(result.err?.join(' ')).toContain('outside the worktree');
+    expect(fs.existsSync(path.join(outside, 'pr-comments.md'))).toBe(false);
+    expect(fs.existsSync(path.join(outside, 'logs/errors.log'))).toBe(false);
+    expect(fs.readFileSync(path.join(ctx.reg, 'errors.log'), 'utf8')).toContain('outside the worktree');
+  });
+
   test('the same comments again make no commit', async () => {
     gh();
     const ctx = runContext(root, env);
