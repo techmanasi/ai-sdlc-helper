@@ -6,7 +6,7 @@ import { Socket } from 'node:net';
 import { triageRoutes } from '../web/server/triage.js';
 import { describe, it, expect, vi } from 'vitest';
 import * as engine from '../src/index.js';
-import { runContext } from '../src/runs/index.js';
+import { runContext, start } from '../src/runs/index.js';
 import { parseQuestions } from '../src/runs/view.js';
 import {
   answerTriageQuestions, buildTriageDraft, createTriageWorktree, newRunId, parseStreamLine, parseTriageItems,
@@ -302,6 +302,15 @@ describe('dashboard triage registry', () => {
       kill.mockRestore();
       vi.unstubAllEnvs();
     }
+  });
+
+  it('keeps the full legacy pointer map when Start writes a record for the slug triage', () => {
+    const { ctx, dir, pointer, registry } = fixture();
+    const legacy = JSON.stringify({ [dir]: pointer }, null, 2);
+    write(ctx.reg, 'triage.json', legacy);
+    expect(start(ctx, 'triage').err.join(' ')).toContain('Missing Docs/backlog/triage/brief.md');
+    expect(fs.readFileSync(path.join(ctx.reg, registry), 'utf8')).toBe(legacy);
+    expect(JSON.parse(fs.readFileSync(path.join(ctx.reg, 'triage.json'), 'utf8'))).toMatchObject({ slug: 'triage', state: 'exited' });
   });
 
   it('preserves a triage.json run record during recovery and migrates only a legacy pointer map', async () => {
