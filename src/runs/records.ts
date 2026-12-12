@@ -91,6 +91,21 @@ export function readRecord(reg: string, slug: string): Partial<RunRecord> | null
   try { const v = JSON.parse(text); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
 
+/** Publish the old pointer file before any writer replaces triage.json with a run record. */
+export function preserveTriagePointers(reg: string): void {
+  const pointers = path.join(reg, '_triage-pointers.json');
+  if (fs.existsSync(pointers)) return;
+  const legacy = recordFile(reg, 'triage');
+  try {
+    if (!isTriagePointerMap(JSON.parse(fs.readFileSync(legacy, 'utf8')))) return;
+    // Both writers replace files by rename. Linking publishes the complete old file without overwriting a newer map.
+    fs.linkSync(legacy, pointers);
+  } catch (err) {
+    if (err instanceof SyntaxError || ['ENOENT', 'EEXIST'].includes((err as NodeJS.ErrnoException).code || '')) return;
+    throw err;
+  }
+}
+
 let writes = 0;
 
 /** Changes fields of the run record of <slug> when it exists (never makes one); false when there is none to change. */
@@ -110,6 +125,7 @@ export function patchRecord(reg: string, slug: string, patch: Partial<RunRecord>
  */
 export function writeRecord(reg: string, rec: RunRecord): void {
   fs.mkdirSync(reg, { recursive: true });
+  if (rec.slug === 'triage') preserveTriagePointers(reg);
   const f = recordFile(reg, rec.slug);
   const tmp = `${f}.${process.pid}.${writes++}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(rec)}\n`);
@@ -120,11 +136,17 @@ export function writeRecord(reg: string, rec: RunRecord): void {
 export const startOf = (rec: Partial<RunRecord>): string | undefined =>
   (rec.supervisor && rec.supervisor.pid === rec.pid && typeof rec.supervisor.start === 'string' && rec.supervisor.start) || undefined;
 
+/** Older dashboards kept their project-to-worktree map in the file for the valid slug "triage". */
+export function isTriagePointerMap(value: unknown): boolean {
+  return !!value && typeof value === 'object' && !Array.isArray(value) && Object.entries(value).every(([root, p]) =>
+    path.isAbsolute(root) && p && typeof p === 'object' && typeof p.runId === 'string' && typeof p.worktree === 'string');
+}
+
 /** The slugs that have a record, sorted. */
 export function recordedSlugs(reg: string): string[] {
   let names: string[] = [];
   try { names = fs.readdirSync(reg); } catch { return []; }
-  return names.filter(n => n.endsWith('.json')).map(n => n.slice(0, -5)).filter(s => SLUG.test(s)).sort();
+  return names.filter(n => n.endsWith('.json')).map(n => n.slice(0, -5)).filter(s => SLUG.test(s) && (s !== 'triage' || !isTriagePointerMap(readRecord(reg, s)))).sort();
 }
 
 /** A record's run is going on: state running and its supervisor alive. */
