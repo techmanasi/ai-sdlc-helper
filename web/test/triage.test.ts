@@ -490,6 +490,32 @@ describe('stop, resume and discard', () => {
     next.abort();
   });
 
+  it('can discard an unreadable run after restart using its registered worktree and branch', async () => {
+    const { st, id } = await toChoosing();
+    await server.close();
+    await st.closed;
+    const { worktree, branch } = pointers()[repo];
+    fs.writeFileSync(path.join(worktree, 'Docs/backlog/.triage', id, 'run.json'), '{');
+    const other = path.join(wtBase(), 'other');
+    git(repo, 'worktree', 'add', '-b', 'other', other);
+    fs.writeFileSync(path.join(other, 'keep'), 'untouched');
+
+    server = await boot();
+    expect((await get(T)).json.run).toMatchObject({ runId: id, worktree });
+    for (const request of [() => post(T, { report: 'again' }), () => post(`${T}/resume`, { runId: id })]) {
+      const refused = await request();
+      expect(refused.status).toBe(409);
+      expect(refused.json.error).toContain('Use Discard');
+    }
+    expect((await post(`${T}/discard`, { runId: id }))).toEqual({ status: 200, json: { ok: true } });
+    expect(fs.existsSync(worktree)).toBe(false);
+    expect(git(repo, 'worktree', 'list', '--porcelain')).not.toContain(worktree);
+    expect(git(repo, 'branch', '--list', branch)).toBe('');
+    expect(pointers()[repo]).toBeUndefined();
+    expect(fs.readFileSync(path.join(other, 'keep'), 'utf8')).toBe('untouched');
+    expect(fs.readFileSync(path.join(repo, '.git/sdlc-runs/errors.log'), 'utf8')).toContain(`Discarding ${id}`);
+  });
+
   it('discard kills a running agent', async () => {
     scenario({ sleepMs: { split: 30000 } });
     const st = sse('POST', T, { report: 'x' });

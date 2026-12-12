@@ -91,6 +91,21 @@ export function readRecord(reg: string, slug: string): Partial<RunRecord> | null
   try { const v = JSON.parse(text); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
 
+/** Publish the old pointer file before any writer replaces triage.json with a run record. */
+export function preserveTriagePointers(reg: string): void {
+  const pointers = path.join(reg, '_triage-pointers.json');
+  if (fs.existsSync(pointers)) return;
+  const legacy = recordFile(reg, 'triage');
+  try {
+    if (!isTriagePointerMap(JSON.parse(fs.readFileSync(legacy, 'utf8')))) return;
+    // Both writers replace files by rename. Linking publishes the complete old file without overwriting a newer map.
+    fs.linkSync(legacy, pointers);
+  } catch (err) {
+    if (err instanceof SyntaxError || ['ENOENT', 'EEXIST'].includes((err as NodeJS.ErrnoException).code || '')) return;
+    throw err;
+  }
+}
+
 let writes = 0;
 
 /** Changes fields of the run record of <slug> when it exists (never makes one); false when there is none to change. */
@@ -110,6 +125,7 @@ export function patchRecord(reg: string, slug: string, patch: Partial<RunRecord>
  */
 export function writeRecord(reg: string, rec: RunRecord): void {
   fs.mkdirSync(reg, { recursive: true });
+  if (rec.slug === 'triage') preserveTriagePointers(reg);
   const f = recordFile(reg, rec.slug);
   const tmp = `${f}.${process.pid}.${writes++}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(rec)}\n`);

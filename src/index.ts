@@ -52,7 +52,7 @@ export {
 export { keepError } from './pipeline/errors.js';
 export { addNotice, recentNotices, clearNotices, type Notice } from './runs/notices.js';
 export { procStart } from './runs/proc.js';
-export { isTriagePointerMap, alive, killTree, readRecord, recordedSlugs, registryDir, primeRepoPaths, runState, type RunRecord } from './runs/records.js';
+export { preserveTriagePointers, isTriagePointerMap, alive, killTree, readRecord, recordedSlugs, registryDir, primeRepoPaths, runState, type RunRecord } from './runs/records.js';
 export { readRunOptions, saveRunOptions, type SavedRunOptions } from './runs/options.js';
 export { choicesIn, mergeChoices, type RunChoices } from './runs/choices.js';
 export {

@@ -15,7 +15,7 @@ import { forceEnv, resolve, worktreeBase, type Force } from '../config/settings.
 import { findContaining, readRegistry, type ProjectOverrides } from '../registry/projects.js';
 import { forgetStage, stageWork, worktreeChanges } from '../changes/index.js';
 import {
-  alive, isRunning, killTree, mainTree, projectRoot, now, readRecord, recordFile, recordedSlugs, registryDir, runState, startOf, writeRecord, type RunRecord,
+  alive, isRunning, killTree, mainTree, preserveTriagePointers, projectRoot, now, readRecord, recordFile, recordedSlugs, registryDir, runState, startOf, writeRecord, type RunRecord,
 } from './records.js';
 import { startSupervisor, type SetupStep } from './supervisor.js';
 import { dropRunOptions, readRunOptions, runOptionsFile, saveRunOptions } from './options.js';
@@ -543,6 +543,8 @@ export function start(ctx: RunContext, slug: string, opts: StartOptions = {}): O
     }
     const chosen = Object.entries(choices).map(([k, v]) => `${k}=${v}`).join(' ');
     if (chosen) fs.appendFileSync(log, `this run's own choices: ${chosen}\n`);
+    // The supervisor also writes triage.json when it exits. Preserve the legacy map before spawning it.
+    if (slug === 'triage') preserveTriagePointers(ctx.reg);
     let pid: number;
     try {
       pid = startSupervisor({
@@ -839,10 +841,23 @@ export async function discard(ctx: RunContext, slug: string, opts: DiscardOption
   const tip = current.stdout.trim();
   if (tip) {
     // A ref keeps the branch's commits from git's cleanup, so the command printed below keeps working.
-    const kept = git(ctx.root, ['update-ref', `refs/sdlc-discarded/${slug}/${Date.now()}-${tip.slice(0, 12)}`, tip], ctx.env);
+    const keptRef = (sha: string) => `refs/sdlc-discarded/${slug}/${Date.now()}-${sha.slice(0, 12)}`;
+    const kept = git(ctx.root, ['update-ref', keptRef(tip), tip], ctx.env);
     if (kept.status !== 0) return fail(1, `Could not keep the tip of ${branch}: ${kept.stderr.trim()}`);
-    const deleted = git(ctx.root, ['branch', '-D', branch], ctx.env);
-    if (deleted.status !== 0) return fail(1, `Could not remove branch ${branch}: ${deleted.stderr.trim()}`);
+    // update-ref does not have git branch's protection for branches checked out in another worktree.
+    const worktrees = git(ctx.root, ['worktree', 'list', '--porcelain', '-z'], ctx.env);
+    if (worktrees.status !== 0) return fail(1, `Could not check worktrees before removing ${branch}: ${worktrees.stderr.trim()}`);
+    if (worktrees.stdout.split('\0').includes(`branch ${branchRef}`)) return fail(1, `Could not remove branch ${branch}: checked out in another worktree`);
+    const deleted = git(ctx.root, ['update-ref', '-d', branchRef, tip], ctx.env);
+    if (deleted.status !== 0) {
+      const after = git(ctx.root, ['show-ref', '--verify', '--hash', branchRef], ctx.env);
+      const newer = after.stdout.trim();
+      if (after.status !== 0 || !newer || newer === tip) return fail(1, `Could not remove branch ${branch}: ${deleted.stderr.trim()}`);
+      const ref = keptRef(newer);
+      const saved = git(ctx.root, ['update-ref', ref, newer], ctx.env);
+      if (saved.status !== 0) return fail(1, `Branch ${branch} moved and was left in place. Could not keep ${newer}: ${saved.stderr.trim()}`);
+      return fail(1, `Branch ${branch} moved during discard and was left in place. Kept its newer tip at ${ref} (${newer}).`);
+    }
   }
   for (const ext of ['json', 'interrupt', 'wrapper.log', 'setup-pending']) fs.rmSync(regFile(ctx, slug, ext), { force: true });
   // The undo pointer of the discarded run must not offer an undo on the next run of this item, and is kept, not deleted:
