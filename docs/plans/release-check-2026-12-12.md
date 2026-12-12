@@ -18,3 +18,21 @@ Round 1 ran on main at 6493aea: a read-only codex review (gpt-6.2-astra) of ever
 Neither reviewer called findings 1, 2, 3, 6 or 8 a blocker; they differ on 5 and 7. Findings 1, 2, 3, 5, 6 and 7 are fixed in #326 and #327; 4 and 8 are parked, with reasons above.
 
 Smoke test: the packaged build installs and runs on Node 18.14 with the `engines` warning (`>=18.18`, which `doctor` also states). A Node 18.18 was not available to test.
+
+## Round 2 findings (feature branch at 6d9771b: main plus the round 1 fixes)
+
+Codex reported 9 blockers; a fresh Opus and a fresh Sonnet reviewed them independently and agreed: **none is a release blocker**. Each needs a hand-moved worktree or checkout, a hostile agent, a race of milliseconds, Windows (README: untested), or an item named `triage` with an old pending run. Both confirmed the code paths are real.
+
+| # | Finding | Opus | Sonnet | Decision |
+|---|---|---|---|---|
+| 1 | Triage Discard's `rm -rf` fallback after `git worktree move` plus a restored backup | partly | partly | Accepted: it deletes only the tool's own `triage-<id>` folder, already validated |
+| 2 | An unreadable triage `run.json` leaves Start, Resume and Discard at 409 with no way out in the UI | confirmed, low likelihood | partly | Fix: Discard works from the validated registry pointer when `run.json` is unreadable |
+| 3 | A CLI start of an item named `triage` overwrites an old pending triage registry | confirmed, very narrow | partly | Fix: migrate the old registry before the record is written |
+| 4 | Windows: no process start time, so Discard can kill a reused pid | confirmed, Windows only | partly | Parked with the untested-Windows note |
+| 5 | Stash drop still has a millisecond gap | partly | partly | Accepted: the commit stays reachable through the run's saved ref |
+| 6 | Discard's `git branch -D` is unconditional after the tip is kept | partly | partly | Fix: delete the branch only if it is still at the kept tip |
+| 7 | Sync PR writes into any directory at the recorded worktree path | partly | partly | Accepted: needs a hand-swapped checkout holding the tool's own file |
+| 8 | Review rollback writes through a symlink | confirmed, hostile agent | partly | Accepted: an agent that can create a symlink can already do more |
+| 9 | `rg --pre` (also `git grep -O`, `sort --compress-program`) runs a program under `Bash(rg:*)` | confirmed, hardening | partly | Parked with finding 4 of round 1: the same agents can write code and run the test command |
+
+Also noted, not a blocker: the Claude launcher falls back to the permission mode `bypass`, which Claude does not accept, when a caller passes no mode. Every caller passes one today.
