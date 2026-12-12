@@ -13,8 +13,8 @@ Round 1 ran on main at 6493aea: a read-only codex review (gpt-6.2-astra) of ever
 | 5 | Triage Discard trusts the worktree and branch recorded inside the agent-writable `run.json`, and falls back to `rm -rf` | blocker | partly | Fix: use the registry's path, check it is the triage worktree of that run, delete only what `git worktree list` knows |
 | 6 | Triage recovery and Discard signal a pid without its start time | confirmed, narrow | confirmed, very unlikely | Fix: record and compare the start time |
 | 7 | A valid slug `triage` shares `.git/sdlc-runs/triage.json` with the dashboard's triage registry; startup recovery rewrites the run record as `{}` | not a blocker | blocker | Fix: the registry gets its own file name; the slug stays valid |
-| 8 | The dev server hands its sign-in URL to any local client | confirmed, dev only | confirmed, dev only | Fix: Vite reads the sign-in file instead of an open endpoint |
+| 8 | The dev server hands its sign-in URL to any local client | confirmed, dev only | confirmed, dev only | Parked: dev only (`scripts/` is not in the package; the endpoint exists only with `SDLC_DEV=1`). The fix written for it (branch `fix/rc-dev-signin`, not pushed) opens a new browser window on every server restart and lands on the API port instead of Vite, which changes the maintainers' dev loop and was not tried in a browser. Needs a decision on how the dev page should sign in |
 
-Neither reviewer called findings 1, 2, 3, 6 or 8 a blocker; they differ on 5 and 7. All but 4 are small and are fixed so the next round starts clean.
+Neither reviewer called findings 1, 2, 3, 6 or 8 a blocker; they differ on 5 and 7. Findings 1, 2, 3, 5, 6 and 7 are fixed in #326 and #327; 4 and 8 are parked, with reasons above.
 
 Smoke test: the packaged build installs and runs on Node 18.14 with the `engines` warning (`>=18.18`, which `doctor` also states). A Node 18.18 was not available to test.
