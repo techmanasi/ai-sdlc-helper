@@ -266,7 +266,7 @@ describe('interactive run', () => {
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'items.json'), 'utf8'))).toHaveLength(3);
     expect(git(repo, 'rev-list', '--count', `sdlc/triage-${id}`)).toBe(git(repo, 'rev-list', '--count', 'main'));
     expect(git(wt, 'status', '--porcelain')).not.toContain('.triage');
-    expect(pointers()[repo]).toEqual({ runId: id, worktree: wt });
+    expect(pointers()[repo]).toMatchObject({ runId: id, worktree: wt, branch: `sdlc/triage-${id}` });
     st.abort();
   });
 

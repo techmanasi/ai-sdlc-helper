@@ -85,7 +85,7 @@ function readPointers(root: string): Pointers {
     const v = JSON.parse(fs.readFileSync(pointerFile(root), 'utf8'));
     if (isObject(v)) data = v as Pointers;
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return {}; // not JSON or unreadable: as before, no pointer
     let legacy: unknown;
     try { legacy = JSON.parse(fs.readFileSync(path.join(registryDir(root), 'triage.json'), 'utf8')); } catch { return {}; }
     if (isTriagePointerMap(legacy)) data = legacy as Pointers;
