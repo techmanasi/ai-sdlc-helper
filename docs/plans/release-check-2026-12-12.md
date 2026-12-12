@@ -36,3 +36,7 @@ Codex reported 9 blockers; a fresh Opus and a fresh Sonnet reviewed them indepen
 | 9 | `rg --pre` (also `git grep -O`, `sort --compress-program`) runs a program under `Bash(rg:*)` | confirmed, hardening | partly | Parked with finding 4 of round 1: the same agents can write code and run the test command |
 
 Also noted, not a blocker: the Claude launcher falls back to the permission mode `bypass`, which Claude does not accept, when a caller passes no mode. Every caller passes one today.
+
+## Outcome
+
+Round 2 findings 2, 3 and 6 were fixed in #328 and merged into this branch. Both independent reviewers found no release blocker in round 2, so there is no round 3. Parked, with reasons above: round 1 findings 4 and 8, round 2 findings 4 and 9. Not tested: Windows, Node 18.18.
