@@ -12,6 +12,9 @@ export interface TileAgentInput {
   /** The run's status.json models, by stage key (review-2 … are the further reviewers). */
   models?: Readonly<Record<string, StageModelRecord>>;
   setting?: StageAgentSetting;
+  /** A pending stage picker change applies the next time this stage starts. */
+  pick?: StageAgentSetting;
+  running?: boolean;
 }
 
 const DEFAULT_HARNESS = 'claude';
@@ -41,6 +44,10 @@ function extraAgents(key: string, models: Readonly<Record<string, StageModelReco
  */
 export function tileAgentText(input: TileAgentInput): string {
   if (input.key === 'finalise') return 'no agent';
+  if (input.pick && !input.running) {
+    const harness = input.pick.harness || input.setting?.harness || DEFAULT_HARNESS;
+    return joined(harness, input.pick.model) + extraAgents(input.key, input.models);
+  }
   const ran = [...(input.rounds || [])].reverse().find(r => r.agent);
   const record = input.models?.[input.key];
   const base = ran?.agent ? joined(ran.agent, ran.model)
