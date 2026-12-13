@@ -476,10 +476,22 @@ export function Run({ slug }: { slug: string }) {
   const spanOf = (name: string) => v.timeline?.stages.find(x => x.stage === name);
   const lock = verifiedLock(v);
   const lockOpen = openLock(v);
+  const pendingPick = (key: string) => {
+    const agentKey = AGENT_ENV(key);
+    const modelKey = envKey('MODEL', key);
+    const harness = envObj[agentKey] || '';
+    const model = envObj[modelKey] || '';
+    if (harness !== (v.choices?.[agentKey] || '') || model !== (v.choices?.[modelKey] || '')) return { harness, model };
+  };
   const railStages: RailStage[] = STAGES.map((s, i) => ({
     name: s.name, key: s.key, afterPr: s.key === 'resolve-conflicts',
     state: skipped(s.name, states[i], v.timeline?.stages, v.stageFiles) ? 'skipped' as const : states[i],
-    model: tileAgentText({ key: s.key, rounds: spanOf(s.name)?.rounds, models: v.models, setting: stageAgentSetting(catalog?.config?.agent, s.key, catalog?.stageDefaults) }), files: v.stageFiles[s.name]?.length || 0,
+    model: tileAgentText({
+      key: s.key, rounds: spanOf(s.name)?.rounds, models: v.models,
+      setting: stageAgentSetting(catalog?.config?.agent, s.key, catalog?.stageDefaults),
+      pick: pendingPick(s.key), running: running && v.stage === s.name,
+    }),
+    files: v.stageFiles[s.name]?.length || 0,
   })).filter(s => !s.afterPr || resolveShown(v));
   const paneStages = railStages.map(r => ({ key: r.key, name: r.name, state: r.state }));
   const followedKey = followedStage(paneStages, { state: v.state, stage: v.stage });

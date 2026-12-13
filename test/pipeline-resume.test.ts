@@ -1,5 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnAgentProcess } from '../src/pipeline/agent.js';
+import { runTimeline } from '../src/runs/timeline.js';
+import { tileAgentText } from '../web/ui/src/tileAgent.js';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   DOCS, LOG, SLUG, filesIn, fixture, git, pipeline, read, statusOf, subjects,
@@ -11,6 +14,38 @@ afterEach(() => new Promise<void>(resolve => { setImmediate(resolve); }));
 vi.setConfig({ testTimeout: 300_000 });
 
 describe('resuming', () => {
+  test.each([
+    { source: 'stage pick', pick: 'opus', force: '', expected: 'opus' },
+    { source: 'forced model', pick: 'opus', force: 'haiku', expected: 'haiku' },
+    { source: 'built-in model', pick: '', force: '', expected: 'sonnet' },
+  ])('a running Implement tile follows the resumed agent with a $source', async ({ pick, force, expected }) => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const first = await pipeline(f, { AGENT_IMPLEMENT: 'codex', SDLC_AGENT_CHECK: 'off' });
+    expect(first.status).toBe(1);
+    const rounds = () => {
+      const rows = read(f.dir, `${LOG}/attempts.jsonl`).trim().split('\n').map(line => JSON.parse(line));
+      return runTimeline(rows).stages.find(stage => stage.stage === 'Implement')!.rounds;
+    };
+    expect(tileAgentText({ key: 'implement', rounds: rounds() })).toBe('codex · default');
+
+    let tile = '';
+    const resumed = await pipeline(f, { MODEL_IMPLEMENT: pick }, {
+      from: 'implement', model: force, spawnAgent: req => {
+        const status = statusOf(f.dir);
+        if (status.stage === 'Implement') {
+          expect(req.args.slice(req.args.indexOf('--model'), req.args.indexOf('--model') + 2)).toEqual(['--model', expected]);
+          expect(status.models.implement.harnessModel).toBe(expected);
+          tile = tileAgentText({ key: 'implement', running: true, rounds: rounds(), models: status.models });
+        }
+        return spawnAgentProcess(req);
+      },
+    });
+    expect(resumed.status).toBe(0);
+    expect(rounds().slice(-1)[0]).toMatchObject({ startedBy: 'resume', agent: 'claude', model: expected });
+    expect(tile).toBe(`claude · ${expected}`);
+  });
+
   test('a resumed Implement reads a fresh tests.log, and tests the developer committed meanwhile are not a guard failure', async () => {
     const f = fixture();
     let r = await pipeline(f, { MAX_ATTEMPTS: '1', FAKE_NO_IMPL: '1' });
@@ -170,7 +205,7 @@ describe('Test repair', () => {
     let r = await pipeline(f, { ...CLAIMING, FAKE_REPAIR_FAILS: '1' });
     expect(r.status).toBe(1);
     expect(r.calls).toEqual(['spec', 'plan', 'red-tests', 'implement', 'test-repair']);
-    expect(r.stdout).toContain(`== 4b Test repair (only because the Implement agent claimed test defects)\n`);
+    expect(r.stdout).toContain(`== Test repair (only because the Implement agent claimed test defects)\n`);
     expect(r.stdout).toContain(`   !! agent 'test-repair' failed, see ${LOG}/test-repair.log\nResume at Test repair once fixed: ai-sdlc-helper pipeline ${SLUG} --from test-repair\n`);
     expect(statusOf(f.dir)).toMatchObject({ state: 'failed', stage: 'Test repair' });
 

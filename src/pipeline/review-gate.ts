@@ -248,7 +248,7 @@ export async function reviewLoop(ctx: Ctx, syncStage?: RoundSync): Promise<void>
   for (;;) {
     const round = rounds.length + 1;
     if (cycled) await sync('review');
-    stage(ctx, `5/6 Review${round > 1 ? ` (round ${round})` : ''}`);
+    stage(ctx, `Review${round > 1 ? ` (round ${round})` : ''}`);
     await tick();
     await checkStageAgent(ctx, ctx.config.review.mode === 'multi' ? reviewerStage(1) : 'review');
     const v = await reviewRound(ctx, round);

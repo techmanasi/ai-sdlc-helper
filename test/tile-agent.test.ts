@@ -8,6 +8,16 @@ describe('the agent and model on a stage tile', () => {
       .toBe('agy · gemini-4-hydrogen-medium');
   });
 
+  it('shows pending picks until the stage is running, including a return to the configured agent', () => {
+    const input = { key: 'implement', rounds: [{ agent: 'claude', model: 'sonnet' }], setting: { harness: 'codex', model: 'gpt-5' } };
+    const pick = { harness: 'agy', model: 'gemini' };
+    expect(tileAgentText({ ...input, pick })).toBe('agy · gemini');
+    expect(tileAgentText({ ...input, pick: { harness: 'agy' } })).toBe('agy · default');
+    expect(tileAgentText({ ...input, pick: { harness: '', model: 'o3' } })).toBe('codex · o3');
+    expect(tileAgentText({ ...input, pick: {} })).toBe('codex · default');
+    expect(tileAgentText({ ...input, pick, running: true })).toBe('claude · sonnet');
+  });
+
   it('before a stage runs, names the agent and model the run recorded for it', () => {
     expect(tileAgentText({ key: 'plan', models: { plan: { model: 'opus', effort: 'medium', harness: 'codex', harnessModel: 'gpt-6.1-sol' } } }))
       .toBe('codex · gpt-6.1-sol');

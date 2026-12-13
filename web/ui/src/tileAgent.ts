@@ -12,6 +12,9 @@ export interface TileAgentInput {
   /** The run's status.json models, by stage key (review-2 … are the further reviewers). */
   models?: Readonly<Record<string, StageModelRecord>>;
   setting?: StageAgentSetting;
+  /** A pending stage picker change applies the next time this stage starts. */
+  pick?: StageAgentSetting;
+  running?: boolean;
 }
 
 const DEFAULT_HARNESS = 'claude';
@@ -36,13 +39,17 @@ function extraAgents(key: string, models: Readonly<Record<string, StageModelReco
 }
 
 /**
- * "<agent> · <model>" for the tile of <key>: the last finished round that names one; else the run's record of the
- * stage (set when the run started); else the project setting. Finalise runs no agent.
+ * An idle stage shows its pending pick or last finished round. A running stage shows the current run's
+ * recorded selection. The project setting supplies the fallback when the run has no record.
  */
 export function tileAgentText(input: TileAgentInput): string {
   if (input.key === 'finalise') return 'no agent';
-  const ran = [...(input.rounds || [])].reverse().find(r => r.agent);
+  if (input.pick && !input.running) {
+    const harness = input.pick.harness || input.setting?.harness || DEFAULT_HARNESS;
+    return joined(harness, input.pick.model) + extraAgents(input.key, input.models);
+  }
   const record = input.models?.[input.key];
+  const ran = input.running && record?.harness ? undefined : [...(input.rounds || [])].reverse().find(r => r.agent);
   const base = ran?.agent ? joined(ran.agent, ran.model)
     : record ? recordedText(record, input.setting)
       : joined(input.setting?.harness || DEFAULT_HARNESS, input.setting?.model);

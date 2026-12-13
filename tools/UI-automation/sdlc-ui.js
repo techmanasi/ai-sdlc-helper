@@ -339,6 +339,7 @@
   }
 
   // ---- run page ----
+  /** model reads the displayed agent and model, including pending picks for idle stages. */
   function stages() {
     return $$(SELECTORS.tile).map(t => ({
       name: text($(SELECTORS.tileName, t)),
