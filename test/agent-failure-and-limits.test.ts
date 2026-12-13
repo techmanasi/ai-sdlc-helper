@@ -157,7 +157,7 @@ describe('Universal Agent Error & Quota Handling', () => {
   it('stageRecoveryHint diagnoses agent failures and quotas across stages', () => {
     const runOut = [
       'SDLC: task-1 on branch sdlc/task-1',
-      '== 4/6 Implement (green gate, max 4 attempts)',
+      '== Implement (green gate, max 4 attempts)',
       ' attempt 1',
       '   -> agent: impl-1',
       "   !! agent 'impl-1' failed, see Docs/backlog/task-1/logs/impl-1.log",
@@ -179,7 +179,7 @@ describe('Universal Agent Error & Quota Handling', () => {
 
     const quotaRunOut = [
       'SDLC: task-2 on branch sdlc/task-2',
-      '== 1/6 Spec',
+      '== Spec',
       '   -> agent: spec-1',
       "   !! agent 'spec-1' quota / usage limit reached: quota exceeded",
     ];
@@ -198,7 +198,7 @@ describe('Universal Agent Error & Quota Handling', () => {
 
     const modelFailRunOut = [
       'SDLC: config-modal-keyboard on branch sdlc/config-modal-keyboard',
-      '== 4/6 Implement (green gate, max 4 attempts)',
+      '== Implement (green gate, max 4 attempts)',
       ' attempt 1',
       '   -> agent: impl-1',
       "   !! agent 'impl-1' failed, see docs/backlog/config-modal-keyboard/logs/impl-1.log",

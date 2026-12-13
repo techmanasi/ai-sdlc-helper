@@ -47,10 +47,10 @@ export function markStage(ctx: Ctx, stage: string): void {
   }
 }
 
-/** Starts a stage: its header ("== 1/6 Spec"), the previous stage's files, and the status ("Spec"). */
+/** Starts a stage: its header ("== Spec"), the previous stage's files, and the status ("Spec"). */
 export function stage(ctx: Ctx, title: string): void {
   stopIfAborted(ctx);
-  const name = title.replace(/^[0-9a-z]+(\/[0-9]+)? /, '').replace(/ \(.*/, '');
+  const name = title.replace(/ \(.*/, '');
   beginStageRound(ctx, name);
   ctx.out('');
   ctx.out(`== ${title}`);
@@ -294,7 +294,7 @@ function settleWaiting(ctx: Ctx, questions: string): void {
 
 /** Spec: the agent writes specs-1.md, or questions.md (the run pauses for answers). */
 export async function specStage(ctx: Ctx): Promise<void> {
-  stage(ctx, '1/6 Spec');
+  stage(ctx, 'Spec');
   await tick();
   await checkStageAgent(ctx, 'spec');
   const questions = at(ctx, `${ctx.docs}/questions.md`);
@@ -330,7 +330,7 @@ export async function specStage(ctx: Ctx): Promise<void> {
 
 /** Plan: the agent writes plan-1.md, or questions.md for open technical questions (the run pauses for answers). */
 export async function planStage(ctx: Ctx): Promise<void> {
-  stage(ctx, '2/6 Plan');
+  stage(ctx, 'Plan');
   await tick();
   if (!exists(at(ctx, `${ctx.docs}/specs-1.md`))) stop(ctx, `FROM=${ctx.from} but ${ctx.docs}/specs-1.md is missing: run Spec first`);
   await checkStageAgent(ctx, 'plan');
@@ -396,7 +396,7 @@ export async function redTestsStage(
   ctx: Ctx,
   fix?: { round: number; findings: string[]; blockers: string[] },
 ): Promise<{ failing: boolean }> {
-  stage(ctx, '3/6 Red tests (red gate)');
+  stage(ctx, 'Red tests (red gate)');
   await tick();
   if (!exists(at(ctx, `${ctx.docs}/plan-1.md`))) stop(ctx, `FROM=${ctx.from} but ${ctx.docs}/plan-1.md is missing: run Plan first`);
   await checkStageAgent(ctx, 'red-tests');
@@ -641,7 +641,7 @@ export function resumeAtTests(ctx: Ctx): void {
   ctx.lockSha = ctx.git.head();
   const firstRed = (ctx.git.findCommits ? ctx.git.findCommits([redPattern(ctx.slug)])[0] : '') || '';
   if (ctx.from === 'test-repair') {
-    stage(ctx, '4b Test repair (only because the Implement agent claimed test defects)');
+    stage(ctx, 'Test repair (only because the Implement agent claimed test defects)');
     ctx.redSha = ctx.git.findCommit([redPattern(ctx.slug)]);
     const errs = resumecheck(ctx.keys, ctx.redSha, `${ctx.docs}/test-issues.md`, ctx.slug, ctx.lockSha);
     if (errs.length) { ctx.err(errs.map(e => `REJECT: ${e}`).join('\n')); stop(ctx, null); }
@@ -657,7 +657,7 @@ export function resumeAtTests(ctx: Ctx): void {
 /** Implement: up to maxAttempts agent runs until the tests and the integration suite pass; the tests must not change. */
 export async function implementStage(ctx: Ctx): Promise<boolean> {
   const { maxAttempts } = ctx.limits;
-  stage(ctx, `4/6 Implement (green gate, max ${maxAttempts} attempts)`);
+  stage(ctx, `Implement (green gate, max ${maxAttempts} attempts)`);
   await tick();
   const issues = at(ctx, `${ctx.docs}/test-issues.md`);
   if (exists(issues)) ctx.out('WARNING: test-issues.md exists and is moved to the logs/previous folder; use FROM=test-repair to resume at Test repair');
@@ -969,7 +969,7 @@ function retryUnclaimed(ctx: Ctx): void {
  * more checks, an independent auditor, then the tests are committed and locked again. Any reject restores the tests.
  */
 export async function testRepairStage(ctx: Ctx): Promise<void> {
-  stage(ctx, '4b Test repair (only because the Implement agent claimed test defects)');
+  stage(ctx, 'Test repair (only because the Implement agent claimed test defects)');
   // Same as Review: a run resumed at Test repair is a new process that has not asked about CI yet.
   if (ctx.config.tests.fullSuite === 'ci' && ctx.ciAvailable === undefined) await openCi(ctx);
   await tick();
@@ -1058,7 +1058,7 @@ export async function testRepairStage(ctx: Ctx): Promise<void> {
 
 /** Finalise: commits the cycle's files, ticks the backlog item, and optionally creates a PR. */
 export async function finaliseStage(ctx: Ctx): Promise<void> {
-  stage(ctx, '6/6 Finalise');
+  stage(ctx, 'Finalise');
   await tick();
   ctx.status.attempt = '1/1';
   ctx.status.write();

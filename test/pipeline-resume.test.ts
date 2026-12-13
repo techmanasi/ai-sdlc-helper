@@ -170,7 +170,7 @@ describe('Test repair', () => {
     let r = await pipeline(f, { ...CLAIMING, FAKE_REPAIR_FAILS: '1' });
     expect(r.status).toBe(1);
     expect(r.calls).toEqual(['spec', 'plan', 'red-tests', 'implement', 'test-repair']);
-    expect(r.stdout).toContain(`== 4b Test repair (only because the Implement agent claimed test defects)\n`);
+    expect(r.stdout).toContain(`== Test repair (only because the Implement agent claimed test defects)\n`);
     expect(r.stdout).toContain(`   !! agent 'test-repair' failed, see ${LOG}/test-repair.log\nResume at Test repair once fixed: ai-sdlc-helper pipeline ${SLUG} --from test-repair\n`);
     expect(statusOf(f.dir)).toMatchObject({ state: 'failed', stage: 'Test repair' });
 
