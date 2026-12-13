@@ -7,7 +7,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
-  alive, answerTriageQuestions, buildTriageDraft, createTriageWorktree, killTree, newRunId, triageAgent, triageModelArgs, parseStreamLine, parseTriageItems,
+  alive, answerTriageQuestions, buildTriageDraft, createTriageWorktree, preserveTriagePointers, keepError, killTree, newRunId,
+  procStart, triageAgent, triageModelArgs, validTriageTarget, parseStreamLine, parseTriageItems,
   pendingTriageQuestions, registryDir, removeTriageWorktree, renderSkill, triageAnsweredMessage, triageContinueMessage,
   triageItemPrompt, triageRunDir, triageSplitPrompt, triageTools, type DraftStatus, type RunContext, type TriageItem, type TriageState,
 } from 'ai-sdlc-helper';
@@ -43,15 +44,16 @@ interface RunJson {
   updated: string;
 }
 
-interface Pointer { runId: string; worktree: string }
+interface Pointer { runId: string; worktree: string; branch?: string; pid?: number; start?: string }
 type Pointers = Record<string, Pointer>;
 
 /** One agent process; `ending` is set when we stop it ourselves, so its exit is not a failure. */
-interface Session { child: ChildProcess; ending: boolean }
+interface Session { child: ChildProcess; start: string; ending: boolean }
 
 interface Live {
   root: string;
   ctx: RunContext;
+  pointer: Pointer;
   run: RunJson;
   listeners: Set<http.ServerResponse>;
   session: Session | null;
@@ -64,9 +66,9 @@ const START_WAIT_MS = 10000;
 const now = () => new Date().toISOString();
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
-// --- Registry pointer: <git common dir>/sdlc-runs/triage.json, { <project root>: { runId, worktree } } ---
+// --- Registry pointer: <git common dir>/sdlc-runs/_triage-pointers.json, { <project root>: { runId, worktree } } ---
 
-const pointerFile = (root: string) => path.join(registryDir(root), 'triage.json');
+const pointerFile = (root: string) => path.join(registryDir(root), '_triage-pointers.json');
 const pointerKey = (root: string) => path.resolve(root);
 
 function writePointers(root: string, pointers: Pointers): void {
@@ -79,10 +81,12 @@ function writePointers(root: string, pointers: Pointers): void {
 /** The pointers, without those whose worktree is gone (the file is rewritten then). */
 function readPointers(root: string): Pointers {
   let data: Pointers = {};
+  const file = pointerFile(root);
+  if (!fs.existsSync(file)) preserveTriagePointers(path.dirname(file));
   try {
-    const v = JSON.parse(fs.readFileSync(pointerFile(root), 'utf8'));
+    const v = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (isObject(v)) data = v as Pointers;
-  } catch { /* none, or not JSON */ }
+  } catch { return {}; }
   let dropped = false;
   for (const [k, v] of Object.entries(data)) {
     if (!isObject(v) || typeof v.worktree !== 'string' || typeof v.runId !== 'string' || !fs.existsSync(v.worktree)) { delete data[k]; dropped = true; }
@@ -104,17 +108,31 @@ function removePointer(root: string): void {
 const runDirOf = (worktree: string, backlogDir: string, runId: string) => path.join(worktree, triageRunDir(backlogDir, runId));
 const runDirAbs = (run: RunJson) => runDirOf(run.worktree, run.backlogDir, run.runId);
 
+function refuseRun(ctx: RunContext, runId: string, reason: string): never {
+  const message = `Refused triage run '${runId}': ${reason}`;
+  keepError({ root: ctx.reg, log: '' }, 'triage', message);
+  throw new HttpError(409, message);
+}
+
 function readRunFile(ctx: RunContext, ptr: Pointer): RunJson | null {
-  try { return JSON.parse(fs.readFileSync(path.join(runDirOf(ptr.worktree, ctx.backlogDir, ptr.runId), 'run.json'), 'utf8')); } catch { return null; }
+  const branch = ptr.branch ?? `${ctx.branchPrefix}triage-${ptr.runId}`;
+  if (!validTriageTarget(ctx, ptr.runId, ptr.worktree, branch)) refuseRun(ctx, ptr.runId, 'invalid registry worktree or branch');
+  let run: RunJson;
+  try { run = JSON.parse(fs.readFileSync(path.join(runDirOf(ptr.worktree, ctx.backlogDir, ptr.runId), 'run.json'), 'utf8')); } catch { return null; }
+  if (!run || run.runId !== ptr.runId || run.worktree !== ptr.worktree || run.branch !== branch || run.backlogDir !== ctx.backlogDir)
+    refuseRun(ctx, ptr.runId, 'run.json disagrees with the registered triage target');
+  return run;
+}
+
+function writeRunFile(run: RunJson): void {
+  const file = path.join(runDirAbs(run), 'run.json');
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(run, null, 2));
+  fs.renameSync(`${file}.tmp`, file);
 }
 
 function saveRun(run: RunJson): void {
   run.updated = now();
-  const file = path.join(runDirAbs(run), 'run.json');
-  try {
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(run, null, 2));
-    fs.renameSync(`${file}.tmp`, file);
-  } catch { /* the worktree is gone (discarded) */ }
+  try { writeRunFile(run); } catch { /* the worktree is gone (discarded) */ }
 }
 
 /** Whether <slug> has a draft; `in` would also see Object.prototype keys such as `constructor`, which are valid slugs. */
@@ -136,20 +154,25 @@ const sseBlock = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.
 export function triageRoutes(host: TriageHost) {
   const live = new Map<string, Live>();
 
+  const unreadable = 'run.json is missing or unreadable. Use Discard to remove this run.';
+
   function liveOf(ctx: RunContext, ptr: Pointer): Live {
-    const known = live.get(ptr.runId);
-    if (known) return known;
     const run = readRunFile(ctx, ptr);
-    if (!run) throw new HttpError(404, `no triage run '${ptr.runId}'`);
-    const entry: Live = { root: ctx.root, ctx, run, listeners: new Set(), session: null };
+    const known = live.get(ptr.runId);
+    if (!run) refuseRun(ctx, ptr.runId, unreadable);
+    if (known && known.root === ctx.root) {
+      known.pointer = ptr;
+      return known;
+    }
+    const entry: Live = { root: ctx.root, ctx, run, pointer: ptr, listeners: new Set(), session: null };
     live.set(ptr.runId, entry);
     return entry;
   }
 
-  function runOf(ctx: RunContext, runId: unknown): Live {
+  function registeredPointer(ctx: RunContext, runId: unknown): Pointer {
     const ptr = pointerOf(ctx.root);
     if (!ptr || ptr.runId !== runId) throw new HttpError(404, `no triage run '${String(runId)}'`);
-    return liveOf(ctx, ptr);
+    return ptr;
   }
 
   // --- SSE ---
@@ -189,6 +212,11 @@ export function triageRoutes(host: TriageHost) {
     emit(e, 'done', { code });
   }
 
+  function removeRegisteredWorktree(ctx: RunContext, { runId, worktree, branch }: Pointer): void {
+    try { removeTriageWorktree(ctx, worktree, branch ?? `${ctx.branchPrefix}triage-${runId}`, runId); }
+    catch (err) { refuseRun(ctx, runId, (err as Error).message); }
+  }
+
   function finishDone(e: Live): void {
     const { run } = e;
     if (run.state === 'done') return; // two marks that both awaited their event can both see every draft marked
@@ -196,7 +224,7 @@ export function triageRoutes(host: TriageHost) {
     run.pid = 0;
     saveRun(run);
     emit(e, 'done', { code: 0 });
-    removeTriageWorktree(e.ctx, run.worktree, run.branch);
+    removeRegisteredWorktree(e.ctx, e.pointer);
     removePointer(e.root);
     live.delete(run.runId);
   }
@@ -212,9 +240,11 @@ export function triageRoutes(host: TriageHost) {
     run.current = current;
     saveRun(run);
     const child = spawn(host.claude, args, { cwd: run.worktree, env: host.env, stdio: ['ignore', 'pipe', 'pipe'] });
-    const session: Session = { child, ending: false };
+    const session: Session = { child, start: procStart(child.pid), ending: false };
     e.session = session;
     run.pid = child.pid ?? 0;
+    e.pointer = { ...e.pointer, pid: run.pid, start: session.start };
+    setPointer(e.root, e.pointer);
     saveRun(run);
 
     let began!: () => void;
@@ -249,7 +279,14 @@ export function triageRoutes(host: TriageHost) {
     child.stderr!.on('data', (d: string) => { errLines.push(...d.split('\n').filter(l => l.trim())); errLines.splice(0, Math.max(0, errLines.length - 20)); });
 
     // A session that has ended is forgotten, so a later Discard never signals its pid (which the system may have reused).
-    const forget = () => { if (e.session === session) e.session = null; };
+    const forget = () => {
+      if (e.session !== session) return;
+      e.session = null;
+      if (live.get(run.runId) === e) {
+        e.pointer = { ...e.pointer, pid: 0, start: '' };
+        setPointer(e.root, e.pointer);
+      }
+    };
     child.on('error', err => {
       if (settled) return;
       settled = true;
@@ -368,17 +405,20 @@ export function triageRoutes(host: TriageHost) {
     return Promise.resolve();
   }
 
+  function stopRegisteredAgent(ctx: RunContext, ptr: Pointer, legacyPid?: number): void {
+    if (ptr.pid === undefined && legacyPid && alive(legacyPid))
+      refuseRun(ctx, ptr.runId, 'the legacy registry has no agent pid. Stop the original agent before retrying.');
+    if (ptr.pid && alive(ptr.pid, ptr.start)) killTree(ptr.pid, 'SIGKILL');
+  }
+
   function stopSession(e: Live, signal: NodeJS.Signals): void {
     const s = e.session;
-    // No session of ours, but a recorded agent that is still alive (it outlived an earlier server): that one is stopped.
-    if (!s) {
-      if (alive(e.run.pid)) killTree(e.run.pid, 'SIGKILL');
-      return;
-    }
+    if (!s) return stopRegisteredAgent(e.ctx, e.pointer, e.run.pid);
     s.ending = true;
     const pid = s.child.pid ?? 0;
+    if (!alive(pid, s.start)) return;
     killTree(pid, signal);
-    if (signal !== 'SIGKILL') setTimeout(() => { if (alive(pid)) killTree(pid, 'SIGKILL'); }, KILL_AFTER_MS).unref();
+    if (signal !== 'SIGKILL') setTimeout(() => { if (alive(pid, s.start)) killTree(pid, 'SIGKILL'); }, KILL_AFTER_MS).unref();
   }
 
   // --- Routes ---
@@ -396,7 +436,11 @@ export function triageRoutes(host: TriageHost) {
     const p = await host.project(name);
     if (renderSkill('triage', p.path, { env: host.env }) === null) throw new HttpError(400, 'the triage prompt is missing from this installation');
     const ctx = host.contextFor(p);
-    if (pointerOf(ctx.root)) throw new HttpError(409, `a triage run is already active for ${p.name}`);
+    const active = pointerOf(ctx.root);
+    if (active) {
+      if (!readRunFile(ctx, active)) refuseRun(ctx, active.runId, unreadable);
+      throw new HttpError(409, `a triage run is already active for ${p.name}`);
+    }
 
     const agent = triageAgent(p.path, host.env, body.model);
     if (agent.problem) throw new HttpError(400, agent.problem);
@@ -404,6 +448,7 @@ export function triageRoutes(host: TriageHost) {
     const runId = newRunId();
     let made: { worktree: string; branch: string };
     try { made = createTriageWorktree(ctx, runId); } catch (err) { throw new HttpError(400, (err as Error).message); }
+    const ptr = { runId, worktree: made.worktree, branch: made.branch, pid: 0 };
     const run: RunJson = {
       runId, state: 'running', quick: body.quick === true, ...(agent.model ? { model: agent.model } : {}), ...(agent.effort ? { effort: agent.effort } : {}),
       worktree: made.worktree, branch: made.branch, backlogDir: ctx.backlogDir, pid: 0, current: { phase: 'split' },
@@ -415,15 +460,15 @@ export function triageRoutes(host: TriageHost) {
       fs.writeFileSync(path.join(dir, '.gitignore'), '*\n');
       fs.writeFileSync(path.join(dir, 'report.md'), report);
       fs.writeFileSync(path.join(dir, 'events.jsonl'), '');
-      fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify(run, null, 2));
-      setPointer(ctx.root, { runId, worktree: made.worktree });
+      writeRunFile(run);
+      setPointer(ctx.root, ptr);
     } catch (err) {
-      removeTriageWorktree(ctx, made.worktree, made.branch);
+      removeTriageWorktree(ctx, made.worktree, made.branch, runId);
       try { removePointer(ctx.root); } catch { /* none was written */ }
       throw new HttpError(400, (err as Error).message);
     }
 
-    const e: Live = { root: ctx.root, ctx, run, listeners: new Set(), session: null };
+    const e: Live = { root: ctx.root, ctx, run, pointer: ptr, listeners: new Set(), session: null };
     live.set(runId, e);
     openStream(res, e);
     e.listeners.add(res);
@@ -453,7 +498,7 @@ export function triageRoutes(host: TriageHost) {
     const send = (v: unknown) => sendJson(res, 200, v);
     const forEntry = async (runId: unknown) => {
       const ctx = host.contextFor(await host.project(name));
-      return runOf(ctx, runId);
+      return liveOf(ctx, registeredPointer(ctx, runId));
     };
 
     if (!action) {
@@ -462,7 +507,7 @@ export function triageRoutes(host: TriageHost) {
       const ctx = host.contextFor(await host.project(name));
       const ptr = pointerOf(ctx.root);
       const known = ptr ? live.get(ptr.runId)?.run ?? readRunFile(ctx, ptr) : null;
-      return send({ run: known ? summary(known) : null });
+      return send({ run: known ? summary(known) : ptr && { runId: ptr.runId, worktree: ptr.worktree, state: 'failed', slugs: [], drafts: [] } });
     }
     if (action === 'events') {
       if (method !== 'GET') throw new HttpError(405, 'use GET');
@@ -549,13 +594,22 @@ export function triageRoutes(host: TriageHost) {
     }
 
     if (action === 'discard') {
-      const e = await forEntry(body.runId);
-      stopSession(e, 'SIGKILL');
-      removeTriageWorktree(e.ctx, e.run.worktree, e.run.branch);
-      removePointer(e.root);
-      for (const l of e.listeners) l.end();
-      e.listeners.clear();
-      live.delete(e.run.runId);
+      const ctx = host.contextFor(await host.project(name));
+      const ptr = registeredPointer(ctx, body.runId);
+      const run = readRunFile(ctx, ptr);
+      const e = live.get(ptr.runId);
+      if (!run) keepError({ root: ctx.reg, log: '' }, 'triage', `Discarding ${ptr.runId} from its registered pointer because run.json is missing or unreadable`);
+      if (e?.root === ctx.root) {
+        e.pointer = ptr;
+        stopSession(e, 'SIGKILL');
+      } else stopRegisteredAgent(ctx, ptr, run?.pid);
+      removeRegisteredWorktree(ctx, ptr);
+      removePointer(ctx.root);
+      if (e?.root === ctx.root) {
+        for (const l of e.listeners) l.end();
+        e.listeners.clear();
+        live.delete(ptr.runId);
+      }
       return send({ ok: true });
     }
 
@@ -568,8 +622,13 @@ export function triageRoutes(host: TriageHost) {
       let ctx: RunContext;
       try { ctx = host.contextFor(p); } catch { continue; }
       const ptr = pointerOf(ctx.root);
-      const run = ptr ? readRunFile(ctx, ptr) : null;
-      if (run && run.state === 'running' && !alive(run.pid)) {
+      if (!ptr) continue;
+      let run: RunJson | null;
+      try { run = readRunFile(ctx, ptr); } catch (err) {
+        if (err instanceof HttpError) continue; // readRunFile logged the refusal; the route reports it to the user.
+        throw err;
+      }
+      if (run && run.state === 'running' && !alive(ptr.pid ?? run.pid, ptr.start)) {
         run.state = 'interrupted';
         run.pid = 0;
         saveRun(run);

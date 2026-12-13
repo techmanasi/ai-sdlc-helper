@@ -107,8 +107,15 @@ export const triageRunDir = (backlogDir: string, runId: string): string => `${ba
 const gitEnv = (cwd: string, env: NodeJS.ProcessEnv, args: string[]) =>
   spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 });
 
+export function validTriageTarget(ctx: RunContext, runId: string, worktree: string, branch: string): boolean {
+  const name = `triage-${runId}`;
+  return SLUG.test(runId) && worktree === path.join(ctx.wtBase, name) && branch === ctx.branchPrefix + name
+    && !fs.lstatSync(worktree, { throwIfNoEntry: false })?.isSymbolicLink();
+}
+
 /** Removes a triage worktree and its branch; what is not there is skipped. */
-export function removeTriageWorktree(ctx: RunContext, worktree: string, branch: string): void {
+export function removeTriageWorktree(ctx: RunContext, worktree: string, branch: string, runId = path.basename(worktree).slice('triage-'.length)): void {
+  if (!validTriageTarget(ctx, runId, worktree, branch)) throw new Error(`Refused to remove invalid triage worktree or branch for ${runId}`);
   // This worktree's entry only, never `git worktree prune`: that also drops any other worktree whose folder is out of reach.
   const remove = () => gitEnv(ctx.root, ctx.env, ['worktree', 'remove', '--force', worktree]).status;
   if (remove() !== 0 && exists(worktree)) {
@@ -132,7 +139,7 @@ export function createTriageWorktree(ctx: RunContext, runId: string): { worktree
   fs.mkdirSync(path.dirname(wt), { recursive: true });
   const add = gitEnv(ctx.root, ctx.env, ['worktree', 'add', wt, '-b', branch, base]);
   if (add.status !== 0) {
-    removeTriageWorktree(ctx, wt, branch);
+    removeTriageWorktree(ctx, wt, branch, runId);
     throw new Error(`git worktree add ${wt} failed: ${add.stderr.trim().split('\n').pop()}`);
   }
   try {
@@ -154,7 +161,7 @@ export function createTriageWorktree(ctx: RunContext, runId: string): { worktree
       }
     }
   } catch (e) {
-    removeTriageWorktree(ctx, wt, branch);
+    removeTriageWorktree(ctx, wt, branch, runId);
     throw e;
   }
   return { worktree: wt, branch, base };

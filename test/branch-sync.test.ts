@@ -288,6 +288,28 @@ describe('local branch', () => {
     expect(sh(repo, 'for-each-ref', 'refs/sdlc/stash')).not.toBe('');
     expect(lines.join('\n')).toContain('BRANCH SYNC');
   });
+  it('keeps both stashes if another worktree pushes after the position lookup', async () => {
+    setup('pushed');
+    const sibling = path.join(root, 'sibling');
+    sh(repo, 'worktree', 'add', '--detach', sibling);
+    onGithub('sdlc/foo', 'app.txt', 'ONE\ntwo\nthree\n');
+    write(repo, 'app.txt', 'one\ntwo\nTHREE\n');
+    const list = ctx.git.lines.bind(ctx.git);
+    vi.spyOn(ctx.git, 'lines').mockImplementation((...args) => {
+      const rows = list(...args);
+      if (args.join(' ') === 'stash list --format=%H') {
+        write(sibling, 'app.txt', 'sibling change');
+        sh(sibling, 'stash', 'push', '-m', 'sibling');
+      }
+      return rows;
+    });
+    await sync();
+    const stashes = sh(repo, 'stash', 'list', '--format=%gs').split('\n');
+    expect(stashes).toHaveLength(2);
+    expect(stashes[0]).toContain('sibling');
+    expect(stashes[1]).toContain('sdlc:foo:');
+    expect(lines.join('\n')).toContain('No stash was dropped');
+  });
   it("another worktree's stash@{0} is left alone", async () => {
     setup('pushed');
     write(repo, 'keep.txt', 'theirs\n');
